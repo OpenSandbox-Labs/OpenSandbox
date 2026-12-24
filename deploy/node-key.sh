@@ -2,7 +2,7 @@
 # 在 Worker 本机生成身份。私钥只写入受保护的配置目录，标准输出仅供管理员登记公钥。
 set -euo pipefail
 umask 077
-dir=${RELAY_CONFIG_DIR:-${RELAY_STATE:-.state}}
+dir=${OPENSANDBOX_CONFIG_DIR:-${OPENSANDBOX_STATE:-.state}}
 key="$dir/node.pem"
 if [[ ! -e "$key" ]]; then
   tmp=$(mktemp "$dir/.node.XXXXXXXX")

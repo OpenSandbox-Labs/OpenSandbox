@@ -9,16 +9,16 @@ import { assert, root, client, request, testReplica, sleep } from './runtime.mjs
 import { verifyStorageUi } from './s3-web.mjs'
 
 const env=process.env
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.ok(isIPv4(env.RELAY_S3_IP)&&/^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(env.RELAY_S3_IP))
-const configPath=join(env.RELAY_STATE,'runs',env.RELAY_NAMESPACE,'s3.json')
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.ok(isIPv4(env.OPENSANDBOX_S3_IP)&&/^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(env.OPENSANDBOX_S3_IP))
+const configPath=join(env.OPENSANDBOX_STATE,'runs',env.OPENSANDBOX_NAMESPACE,'s3.json')
 const config=JSON.parse(readFileSync(configPath,'utf8'))
-assert.equal(config.port,Number(env.RELAY_PORT)+2)
+assert.equal(config.port,Number(env.OPENSANDBOX_PORT)+2)
 const active=new Set()
 let deferResponse
 const local=createServer(socket=>{
-  const other=connect(9000,env.RELAY_S3_IP)
+  const other=connect(9000,env.OPENSANDBOX_S3_IP)
   active.add(socket)
   function close(){active.delete(socket);socket.destroy();other.destroy()}
   socket.on('close',close).on('error',close)

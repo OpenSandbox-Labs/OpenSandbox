@@ -1,7 +1,7 @@
 // 空池收到两次创建后扩到上限，窗口过期只回收空位。手动调整覆盖动态策略。
 import { randomBytes } from 'node:crypto'
 import { assert, client, until } from './runtime.mjs'
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client(), baseline=await owner.quota()
 const template=await owner.ui('templates',{name:'adaptive-'+randomBytes(5).toString('hex'),cpuCount:0.5})
 const path='templates/'+template.id, warm=path+'/prewarm', ids=[]

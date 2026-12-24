@@ -20,18 +20,18 @@ mod seed;
 
 // 首次动态启用时给新命令传递与启动时相同的代理参数。
 pub(crate) const PROXY_ENV: [&str; 13] = [
-    "RELAY_OUTBOUND=1",
+    "OPENSANDBOX_OUTBOUND=1",
     "http_proxy=http://127.0.0.1:18761",
     "https_proxy=http://127.0.0.1:18761",
     "HTTP_PROXY=http://127.0.0.1:18761",
     "HTTPS_PROXY=http://127.0.0.1:18761",
     "NO_PROXY=localhost,127.0.0.1",
     "no_proxy=localhost,127.0.0.1",
-    "CURL_CA_BUNDLE=/tmp/relay-outbound.crt",
-    "SSL_CERT_FILE=/tmp/relay-outbound.crt",
-    "REQUESTS_CA_BUNDLE=/tmp/relay-outbound.crt",
-    "GIT_SSL_CAINFO=/tmp/relay-outbound.crt",
-    "NODE_EXTRA_CA_CERTS=/tmp/relay-outbound.crt",
+    "CURL_CA_BUNDLE=/tmp/opensandbox-outbound.crt",
+    "SSL_CERT_FILE=/tmp/opensandbox-outbound.crt",
+    "REQUESTS_CA_BUNDLE=/tmp/opensandbox-outbound.crt",
+    "GIT_SSL_CAINFO=/tmp/opensandbox-outbound.crt",
+    "NODE_EXTRA_CA_CERTS=/tmp/opensandbox-outbound.crt",
     "NODE_USE_ENV_PROXY=1",
 ];
 const HOME: &str = "/home/user";
@@ -41,7 +41,7 @@ const MAX_REPLY: u64 = 2 * 1024 * 1024;
 fn memfd(data: &[u8]) -> Result<File> {
     let fd = unsafe {
         libc::memfd_create(
-            c"relay".as_ptr(),
+            c"opensandbox".as_ptr(),
             libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
         )
     };
@@ -146,7 +146,7 @@ impl Engine {
             cmd.arg("--ignore-cgroups");
         }
         #[cfg(test)]
-        if std::env::var_os("RELAY_TRACE_RUNSC").is_some() {
+        if std::env::var_os("OPENSANDBOX_TRACE_RUNSC").is_some() {
             cmd.arg("--debug")
                 .arg(format!("--debug-log={}/", self.root.display()));
         }
@@ -238,7 +238,7 @@ impl Engine {
                 "--user=1000:1000",
                 "--cwd=/home/user",
                 sid,
-                "/bin/relay-guest",
+                "/bin/opensandbox-guest",
             ]
         };
         let reply = self.invoke(&args, &serde_json::to_vec(body)?, timeout, false)?;
@@ -265,7 +265,7 @@ impl Engine {
         } else if client.try_exists()? || bundle.join("browser.json").try_exists()? {
             // 浏览器模板的 PID 1 需要短暂切换身份。端口进程只能继承无能力的普通用户规格。
             let mut doc: V = serde_json::from_reader(File::open(client)?)?;
-            doc["args"] = json!(["/bin/relay-guest", "port", port.to_string()]);
+            doc["args"] = json!(["/bin/opensandbox-guest", "port", port.to_string()]);
             spec = tempfile::NamedTempFile::new_in(bundle)?;
             serde_json::to_writer(&mut spec, &doc)?;
             cmd.args(["exec", &format!("--process={}", spec.path().display()), sid]);
@@ -275,7 +275,7 @@ impl Engine {
                 "--user=1000:1000",
                 "--cwd=/home/user",
                 sid,
-                "/bin/relay-guest",
+                "/bin/opensandbox-guest",
                 "port",
                 &port.to_string(),
             ]);
@@ -382,9 +382,9 @@ impl Engine {
         }
         let mem = c.shape.memory as u64 * MIB;
         let mut spec = json!({
-            "ociVersion":"1.0.2","root":{"path":image,"readonly":true},"hostname":"relay",
+            "ociVersion":"1.0.2","root":{"path":image,"readonly":true},"hostname":"opensandbox",
             "process":{"terminal":false,"user":{"uid":1000,"gid":1000},
-                "args":["/bin/relay-guest","kernel"],"env":env,"cwd":HOME,
+                "args":["/bin/opensandbox-guest","kernel"],"env":env,"cwd":HOME,
                 "noNewPrivileges":true,"capabilities":{},
                 "rlimits":[{"type":"RLIMIT_NOFILE","hard":256,"soft":256},{"type":"RLIMIT_NPROC","hard":64,"soft":64}]},
             "mounts":mounts,
@@ -400,12 +400,12 @@ impl Engine {
             // runsc 默认把容器启动能力复制给后续 exec。显式使用独立、无能力的 OCI
             // 进程描述文件，既不传播引导身份，也不把客户输入写入节点目录。
             let mut client = process.clone();
-            client["args"] = json!(["/bin/relay-guest"]);
+            client["args"] = json!(["/bin/opensandbox-guest"]);
             disk::atomic(&bundle.join("client.json"), &client)?;
             client["user"]["uid"] = json!(1001);
             client["cwd"] = json!("/");
             disk::atomic(&bundle.join("browser.json"), &client)?;
-            process["args"] = json!(["/bin/relay-guest", "browser-init"]);
+            process["args"] = json!(["/bin/opensandbox-guest", "browser-init"]);
             process["cwd"] = json!("/");
             process["capabilities"] = json!({"bounding":["CAP_SETUID"],"permitted":["CAP_SETUID"],"effective":["CAP_SETUID"],"inheritable":["CAP_SETUID"],"ambient":["CAP_SETUID"]});
         }

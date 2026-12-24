@@ -4,31 +4,31 @@ set -Eeuo pipefail
 trap 'echo "演练失败，检查 $BASH_SOURCE 第 $LINENO 行" >&2' ERR
 umask 077
 cd "$(dirname "$0")/.."
-bin=$PWD/target/debug/relay
+bin=$PWD/target/debug/opensandbox
 [[ $EUID == 0 && -x $bin && -f .cache/image ]]
 exec 9>.cache/disaster.lock
 flock -n 9
-unset RELAY_DATABASE_URL RELAY_REDIS_URL RELAY_TLS_PUBLIC_PORT
+unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_TLS_PUBLIC_PORT
 # 该演练在全量测试末尾，避开部署机的临时源端口段，防止先前的出站连接与容器发布的端口冲突。
-export RELAY_PG_PORT=28432 RELAY_REDIS_PORT=29379 RELAY_PORT=21287 RELAY_WORKER_PORT=21290
-export RELAY_TLS_PORT=0 RELAY_NODE=node-local RELAY_URL=http://127.0.0.1:21287
+export OPENSANDBOX_PG_PORT=28432 OPENSANDBOX_REDIS_PORT=29379 OPENSANDBOX_PORT=21287 OPENSANDBOX_WORKER_PORT=21290
+export OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_NODE=node-local OPENSANDBOX_URL=http://127.0.0.1:21287
 # 上轮服务关闭后可立即重跑。TIME_WAIT 不代表仍有业务持有监听端口。
-if [[ -n $(ss -H -nta exclude time-wait "( sport = :$RELAY_PG_PORT or sport = :$RELAY_REDIS_PORT or sport = :$RELAY_PORT or sport = :$RELAY_WORKER_PORT )") ]]; then
+if [[ -n $(ss -H -nta exclude time-wait "( sport = :$OPENSANDBOX_PG_PORT or sport = :$OPENSANDBOX_REDIS_PORT or sport = :$OPENSANDBOX_PORT or sport = :$OPENSANDBOX_WORKER_PORT )") ]]; then
   echo '演练端口被占用，未启动服务。' >&2; exit 1
 fi
-base=$(mktemp -d /tmp/relay-dr.XXXXXXXX)
+base=$(mktemp -d /tmp/opensandbox-dr.XXXXXXXX)
 suffix=$(openssl rand -hex 6)
-export RELAY_STATE="$base/source" RELAY_NAMESPACE="relay_test_$suffix"
-mkdir -m 700 "$RELAY_STATE" "$RELAY_STATE/runs"
-echo "relay-dr-$suffix" > "$RELAY_STATE/project"
+export OPENSANDBOX_STATE="$base/source" OPENSANDBOX_NAMESPACE="opensandbox_test_$suffix"
+mkdir -m 700 "$OPENSANDBOX_STATE" "$OPENSANDBOX_STATE/runs"
+echo "opensandbox-dr-$suffix" > "$OPENSANDBOX_STATE/project"
 source deploy/recovery/compose.sh
-src=$RELAY_STATE
+src=$OPENSANDBOX_STATE
 disk=$src/runs
-node_dir=runs/$RELAY_NAMESPACE/worker/$RELAY_NODE
+node_dir=runs/$OPENSANDBOX_NAMESPACE/worker/$OPENSANDBOX_NODE
 pg= redis= failed= mounted= started= created= lost_worker=
-relay() { "$bin" "$@" 9>&-; }
+opensandbox() { "$bin" "$@" 9>&-; }
 verify() {
-  [[ $project == "relay-dr-$suffix" && $(<"$src/project") == "$project" ]]
+  [[ $project == "opensandbox-dr-$suffix" && $(<"$src/project") == "$project" ]]
   [[ $(owned_service "$1") == "${!1}" ]]
 }
 stop_db() {
@@ -59,15 +59,15 @@ capacity() {
 recover_worker() {
   # Worker 的监听端口会先关闭。运行中的阻塞任务退出前，旧 PID 可能仍在回收。
   local pid
-  read -r pid _ < "$src/runs/$RELAY_NAMESPACE/worker-$RELAY_NODE.pid"
+  read -r pid _ < "$src/runs/$OPENSANDBOX_NAMESPACE/worker-$OPENSANDBOX_NODE.pid"
   [[ $pid =~ ^[0-9]+$ ]]
   for _ in {1..300}; do [[ ! -e /proc/$pid/exe ]] && break; sleep .1; done
-  relay worker-up
+  opensandbox worker-up
   lost_worker=
 }
-shutdown_relay() {
-  relay api-down
-  relay worker-down
+shutdown_opensandbox() {
+  opensandbox api-down
+  opensandbox worker-down
   started=
 }
 cleanup() {
@@ -78,10 +78,10 @@ cleanup() {
   if [[ -n $started ]]; then
     # 断库可能已让 Worker 退出，重新接管同一份节点盘后再正常停止并释放客体挂载。
     if [[ -n $lost_worker ]]; then recover_worker; fi
-    shutdown_relay
+    shutdown_opensandbox
   fi
   if [[ -n $mounted ]]; then own_mount; umount "$disk"; fi
-  export RELAY_STATE=$src
+  export OPENSANDBOX_STATE=$src
   if [[ -n $created ]]; then
     [[ -n $pg ]] || pg=$(owned_service pg)
     [[ -n $redis ]] || redis=$(owned_service redis)
@@ -89,7 +89,7 @@ cleanup() {
     verify redis
     compose down --volumes --timeout 5
   fi
-  [[ $base =~ ^/tmp/relay-dr\.[a-zA-Z0-9]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
+  [[ $base =~ ^/tmp/opensandbox-dr\.[a-zA-Z0-9]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
   ! grep -Fq " $base/" /proc/self/mountinfo || { echo '存在残留挂载，保留目录' >&2; exit 1; }
   rm -rf --one-file-system -- "$base"
   exit "$result"
@@ -103,7 +103,7 @@ printf 'requirepass %s\nmaxmemory 128mb\nmaxmemory-policy noeviction\nsave ""\na
   "$(<"$src/redis-token")" > "$src/redis.conf"
 chmod 0444 "$src/pg-root" "$src/pg-user" "$src/redis.conf"
 [[ -z $(daemon ps -aq --filter "label=com.docker.compose.project=$project") ]]
-[[ -z $(daemon volume ls -q --filter "name=^${project}_relay-db$") ]]
+[[ -z $(daemon volume ls -q --filter "name=^${project}_opensandbox-db$") ]]
 [[ -z $(daemon network ls -q --filter "name=^${project}_default$") ]]
 mount -t tmpfs -o mode=0700,size=1024m,nosuid,nodev "$project" "$disk"
 mounted=1
@@ -115,8 +115,8 @@ redis=$(owned_service redis)
 start_db pg
 start_db redis
 started=1
-relay worker-up
-relay api-up
+opensandbox worker-up
+opensandbox api-up
 check() { node tests/disaster.mjs "$1" "$base"; }
 now() { date +%s%3N; }
 
@@ -151,7 +151,7 @@ capacity 64
 check disk
 capacity 1024
 check pause
-shutdown_relay
+shutdown_opensandbox
 backup=$base/backup
 mkdir "$backup"
 bash deploy/recovery/postgres.sh backup "$backup/postgres"
@@ -160,12 +160,12 @@ mkdir -p "$backup/node/$sid"
 rsync -a --one-file-system "$src/$node_dir/identity" "$src/$node_dir/volumes" "$backup/node/"
 rsync -a --one-file-system "$src/$node_dir/$sid/snapshot" "$backup/node/$sid/"
 install -m 0600 "$src/session.key" "$base/escrow.key"
-install -m 0600 "$src/runs/$RELAY_NAMESPACE/checkpoint-keys/$RELAY_NODE.json" "$base/escrow-checkpoint.json"
+install -m 0600 "$src/runs/$OPENSANDBOX_NAMESPACE/checkpoint-keys/$OPENSANDBOX_NODE.json" "$base/escrow-checkpoint.json"
 started=1
-relay worker-up
-relay api-up
+opensandbox worker-up
+opensandbox api-up
 check after
-shutdown_relay
+shutdown_opensandbox
 own_mount
 umount "$disk"
 mounted=
@@ -179,22 +179,22 @@ grep -q '归档校验未通过' "$base/rejected"
 # 原库保留，向同一隔离集群的新库还原，节点盘也换到独立目录。源实例停止后才复用端口。
 t=$(now)
 target=$(bash deploy/recovery/postgres.sh restore "$backup/postgres")
-[[ $target =~ ^relay_restore_[a-f0-9]{16}$ ]]
+[[ $target =~ ^opensandbox_restore_[a-f0-9]{16}$ ]]
 stop_db redis
 start_db redis
 dst=$base/restore
 mkdir -m 700 -p "$dst/$node_dir"
 rsync -a "$backup/node/" "$dst/$node_dir/"
 install -m 0600 "$base/escrow.key" "$dst/session.key"
-mkdir -m 0700 "$dst/runs/$RELAY_NAMESPACE/checkpoint-keys"
-install -m 0600 "$base/escrow-checkpoint.json" "$dst/runs/$RELAY_NAMESPACE/checkpoint-keys/$RELAY_NODE.json"
+mkdir -m 0700 "$dst/runs/$OPENSANDBOX_NAMESPACE/checkpoint-keys"
+install -m 0600 "$base/escrow-checkpoint.json" "$dst/runs/$OPENSANDBOX_NAMESPACE/checkpoint-keys/$OPENSANDBOX_NODE.json"
 for secret in redis-token admin.key demo.key other.key worker.key; do
   install -m 0600 "$src/$secret" "$dst/$secret"
 done
-export RELAY_STATE=$dst RELAY_DATABASE_URL="postgres://relay:$(<"$src/pg-user")@127.0.0.1:$RELAY_PG_PORT/$target"
+export OPENSANDBOX_STATE=$dst OPENSANDBOX_DATABASE_URL="postgres://opensandbox:$(<"$src/pg-user")@127.0.0.1:$OPENSANDBOX_PG_PORT/$target"
 started=1
-relay worker-up
-relay api-up
+opensandbox worker-up
+opensandbox api-up
 check verify
 echo "PASS 新库、独立节点目录还原至实例可用 $(( $(now) - t )) ms"
-shutdown_relay
+shutdown_opensandbox

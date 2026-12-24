@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, save, until } from './runtime.mjs'
 
-const { RELAY_NAMESPACE: ns, RELAY_STATE: state, RELAY_NODE: node='node-local' } = process.env
-assert.match(ns, /^relay_test_[a-f0-9]{12}$/)
-assert.equal(process.env.RELAY_EXECUTOR || 'local', 'local')
+const { OPENSANDBOX_NAMESPACE: ns, OPENSANDBOX_STATE: state, OPENSANDBOX_NODE: node='node-local' } = process.env
+assert.match(ns, /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(process.env.OPENSANDBOX_EXECUTOR || 'local', 'local')
 const runsc = join(state, 'runs', ns, 'worker', node, 'runsc')
 const user = await client()
 const template = await user.ui('templates', { name:'startup-test', cpuCount:0.5 })

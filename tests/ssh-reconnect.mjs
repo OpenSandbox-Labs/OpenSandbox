@@ -3,10 +3,10 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { execFileSync } from 'node:child_process'
 import { assert, client, until } from './runtime.mjs'
 import { existsSync } from 'node:fs'
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state,RELAY_SSH_NODE:id}=process.env
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_SSH_NODE:id}=process.env
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(id,/^ssh-[a-f0-9]{20}$/)
-const unit='relay-tunnel-'+id+'.service'
+const unit='opensandbox-tunnel-'+id+'.service'
 const ctl=(...args)=>execFileSync('systemctl',[...args,unit],{encoding:'utf8'})
 const key=state+'/runs/'+ns+'/ssh/'+id+'/key'
 assert.ok(existsSync(key)&&ctl('cat').includes(' -i '+key+' '))

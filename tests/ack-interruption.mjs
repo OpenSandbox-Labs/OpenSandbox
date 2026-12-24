@@ -6,24 +6,24 @@ import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, request, root, until } from './runtime.mjs'
 
-const env=process.env, ns=env.RELAY_K8S_NAMESPACE, node=env.RELAY_NODE||'node-local'
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env, ns=env.OPENSANDBOX_K8S_NAMESPACE, node=env.OPENSANDBOX_NODE||'node-local'
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(ns||'',/^[a-z0-9][a-z0-9-]{0,62}$/)
 assert.match(node,/^[a-zA-Z0-9_-]+$/)
-const run=join(env.RELAY_STATE,'runs',env.RELAY_NAMESPACE)
+const run=join(env.OPENSANDBOX_STATE,'runs',env.OPENSANDBOX_NAMESPACE)
 assert.ok(!existsSync(join(run,'systemd')))
-const owner=createHash('sha256').update((env.RELAY_K8S_CONTROLLER||'')+env.RELAY_NAMESPACE+'/'+node).digest('hex').slice(0,24)
+const owner=createHash('sha256').update((env.OPENSANDBOX_K8S_CONTROLLER||'')+env.OPENSANDBOX_NAMESPACE+'/'+node).digest('hex').slice(0,24)
 const user=await client(), admin=await client('admin'), before=await user.quota(), marker=randomUUID()
 const {sandboxID:sid}=await user.api('/sandboxes',{timeout:900,idleSeconds:600,network:{allowedPorts:[8000]},
   metadata:{interruption:marker}},'POST',{'idempotency-key':marker})
 assert.match(sid,/^rl-[a-f0-9]{20}$/)
-const dir=join(run,'worker',node,sid), name='relay-'+sid, api='/sandboxes/'+sid
+const dir=join(run,'worker',node,sid), name='opensandbox-'+sid, api='/sandboxes/'+sid
 const info=()=>user.ui('sandboxes/'+sid)
 const denied=(job,status)=>assert.rejects(job,e=>e.status===status)
 function kube(args,input){
-  const r=spawnSync(env.RELAY_KUBECTL||'kubectl',['-n',ns,'--request-timeout=15s',...args],{input,timeout:20000,encoding:'utf8'})
+  const r=spawnSync(env.OPENSANDBOX_KUBECTL||'kubectl',['-n',ns,'--request-timeout=15s',...args],{input,timeout:20000,encoding:'utf8'})
   assert.equal(r.status,0,'测试 Pod 的 '+args[0]+' 操作失败')
   return r.stdout.trim()
 }
@@ -31,8 +31,8 @@ function ownPod(generation){
   const pod=JSON.parse(kube(['get','pod',name,'-o','json']))
   const {uid,labels}=pod.metadata
   assert.ok(pod.metadata.namespace===ns&&pod.metadata.name===name&&!pod.metadata.deletionTimestamp)
-  assert.ok(labels['relay.io/controller']===owner&&labels['relay.io/session']===sid&&labels['relay.io/generation']===String(generation))
-  assert.ok(labels['app.kubernetes.io/name']==='relay-sandbox'&&pod.status.phase==='Running')
+  assert.ok(labels['opensandbox.io/controller']===owner&&labels['opensandbox.io/session']===sid&&labels['opensandbox.io/generation']===String(generation))
+  assert.ok(labels['app.kubernetes.io/name']==='opensandbox-sandbox'&&pod.status.phase==='Running')
   assert.ok(uid&&['active','pod.uid'].every(f=>readFileSync(join(dir,f),'utf8')===uid))
   return uid
 }
@@ -46,8 +46,8 @@ try {
   // 运行时的临时归档路径被本次标记占用时，runsc 必须拒绝捕获。只移除自己创建的标记。
   const conflict=script=>{
     assert.equal(ownPod(first.generation),uid)
-    kube(['exec',name,'-c','runtime','--','/bin/sh','-ec','test "$RELAY_POD_SESSION" = "$1"; '+script,
-      'relay',sid,marker,'/relay/.state/runs/relay/worker/node-local/'+sid+'/pending'])
+    kube(['exec',name,'-c','runtime','--','/bin/sh','-ec','test "$OPENSANDBOX_POD_SESSION" = "$1"; '+script,
+      'opensandbox',sid,marker,'/opensandbox/.state/runs/opensandbox/worker/node-local/'+sid+'/pending'])
   }
   for(const light of [false,true]){
     if(light)await user.api(api+'/pause',{mode:'light'})
@@ -81,7 +81,7 @@ try {
   await until(async()=>(await user.ui('events?q='+sid)).some(e=>e.action==='pod_lost'),'等待 Pod 丢失对账',60)
   assert.equal((await info()).state,'failed')
   await denied(user.api(api+'/connect',{}),409)
-  await denied(request('/shared-preview',{'x-relay-share':grant.token}),404)
+  await denied(request('/shared-preview',{'x-opensandbox-share':grant.token}),404)
   assert.ok((await user.ui('incidents?q='+sid)).some(i=>i.reason==='pod_lost'&&i.severity==='critical'))
   assert.equal((await user.ui('events?q='+sid)).filter(e=>e.action==='pod_lost').length,1)
   assert.equal((await user.quota()).active,before.active)

@@ -3,11 +3,11 @@ import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { assert, client, request, testReplica, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 function podUID(sid){
-  if(process.env.RELAY_EXECUTOR!=='kubernetes')return null
-  const rows=JSON.parse(execFileSync(process.env.RELAY_KUBECTL||'kubectl',
-    ['-n',process.env.RELAY_K8S_NAMESPACE,'get','pods','-l','relay.io/session='+sid,'-o','json'],{encoding:'utf8'})).items
+  if(process.env.OPENSANDBOX_EXECUTOR!=='kubernetes')return null
+  const rows=JSON.parse(execFileSync(process.env.OPENSANDBOX_KUBECTL||'kubectl',
+    ['-n',process.env.OPENSANDBOX_K8S_NAMESPACE,'get','pods','-l','opensandbox.io/session='+sid,'-o','json'],{encoding:'utf8'})).items
   assert.equal(rows.length,1)
   assert.equal(rows[0].status.phase,'Running')
   return rows[0].metadata.uid

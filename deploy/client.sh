@@ -28,7 +28,7 @@ if [[ ! -d tests/node_modules/e2b || ! -f "tests/node_modules/.$stamp" ]]; then
   npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
   touch "tests/node_modules/.$stamp"
 fi
-if [[ "${1:-}" == browser && -z "${RELAY_CHROME:-}" ]] && ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then
+if [[ "${1:-}" == browser && -z "${OPENSANDBOX_CHROME:-}" ]] && ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then
   # 仅执行真实浏览器验收时才安装 Chromium 及系统库。
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/browsers"
   node tests/node_modules/playwright-core/cli.js install chromium --with-deps --only-shell

@@ -94,12 +94,12 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
             st.audit(
                 u,
                 "alert.drill",
-                "RelayDeliveryTest",
+                "OpenSandboxDeliveryTest",
                 "35 秒后自动恢复",
                 &c.rid,
             )
             .await?;
-            json!({"name":"RelayDeliveryTest","until":now()+35.})
+            json!({"name":"OpenSandboxDeliveryTest","until":now()+35.})
         }
         _ => return Err(Fault::absent()),
     };
@@ -368,9 +368,9 @@ async fn drain(c: &Call, node: &str, b: &V) -> Result<V> {
 }
 async fn stack(c: &Call) -> Result<V> {
     // 与部署脚本共用回环端口，避免并行部署时误把另一套监控的健康状态展示给值班人员。
-    let prom = url(port("RELAY_PROMETHEUS_PORT", 19090));
-    let grafana = url(port("RELAY_GRAFANA_PORT", 13000));
-    let alert = url(port("RELAY_ALERTMANAGER_PORT", 19093));
+    let prom = url(port("OPENSANDBOX_PROMETHEUS_PORT", 19090));
+    let grafana = url(port("OPENSANDBOX_GRAFANA_PORT", 13000));
+    let alert = url(port("OPENSANDBOX_ALERTMANAGER_PORT", 19093));
     let mut res = json!({"prometheus":prom,"grafana":grafana,
         "alertmanager":alert,"targets":[],"grafanaReady":false});
     if let Ok(r) =

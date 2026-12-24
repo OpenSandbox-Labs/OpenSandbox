@@ -37,11 +37,11 @@ impl Api {
             s.post("/admin/tickets", json!({"role":role})).await?
         };
         s.value = text(&ticket, "ticket")?;
-        s.key = "x-relay-ticket".into();
+        s.key = "x-opensandbox-ticket".into();
         let token = s.post("/ops/login", json!({})).await?;
         s.expect(Method::POST, "/ops/login", json!({}), 401).await?;
         s.value = text(&token, "session")?;
-        s.key = "x-relay-session".into();
+        s.key = "x-opensandbox-session".into();
         Ok(s)
     }
     async fn send(&self, m: Method, path: &str, body: V) -> anyhow::Result<(StatusCode, V)> {
@@ -50,7 +50,7 @@ impl Api {
             .request(m, format!("{}{path}", self.base))
             .header(&self.key, &self.value);
         if let Some(team) = &self.team {
-            request = request.header("x-relay-team", team)
+            request = request.header("x-opensandbox-team", team)
         }
         if !body.is_null() {
             request = request.json(&body);
@@ -123,11 +123,11 @@ fn text(v: &V, k: &str) -> anyhow::Result<String> {
 
 pub async fn suite() -> anyhow::Result<()> {
     ensure!(
-        scope().starts_with("relay_test_"),
+        scope().starts_with("opensandbox_test_"),
         "仅允许在隔离验收命名空间运行"
     );
     let api = api_port();
-    let other_port = port("RELAY_SECOND_PORT", 19789);
+    let other_port = port("OPENSANDBOX_SECOND_PORT", 19789);
     let admin = Api::login(api, "admin").await?;
     let viewer = Api::login(api, "viewer").await?;
     let reviewer = Api::login(other_port, "reviewer").await?;
@@ -340,7 +340,7 @@ pub async fn suite() -> anyhow::Result<()> {
             json!({"mode":"ready","accounts":[],"reason":"恢复调度"}),
         )
         .await?;
-    let disconnected=admin.post(root,json!({"name":"无凭据外发验证","kind":"kubernetes","endpoint":"https://cluster.invalid:6443","namespace":"relay","token":"not-a-real-token"})).await?;
+    let disconnected=admin.post(root,json!({"name":"无凭据外发验证","kind":"kubernetes","endpoint":"https://cluster.invalid:6443","namespace":"opensandbox","token":"not-a-real-token"})).await?;
     ensure!(disconnected["connected"] == false);
     ensure!(
         !admin
@@ -429,7 +429,7 @@ pub async fn suite() -> anyhow::Result<()> {
         .post(
             "/console/templates",
             json!({"name":"tools","base":"base","cpuCount":0.5,"envVars":{"MARKER":marker},
-        "startCommand":"echo relay > ready","readyCommand":"test -s ready","memoryMB":256}),
+        "startCommand":"echo opensandbox > ready","readyCommand":"test -s ready","memoryMB":256}),
         )
         .await?;
     ensure!(
@@ -453,7 +453,7 @@ pub async fn suite() -> anyhow::Result<()> {
         )
         .await?;
     let x=first.cell(&a,"import os; x=41; buf=open('local','w+'); buf.write('a');buf.flush();open('/mnt/doc/value','w').write('shared');(os.environ['TEST_SECRET'],open('ready').read().strip())").await?;
-    ensure!(x == format!("('{marker}', 'relay')"));
+    ensure!(x == format!("('{marker}', 'opensandbox')"));
     let saved = first
         .post(&format!("{path}/snapshots"), json!({"name":"encrypted"}))
         .await?;
@@ -617,8 +617,8 @@ pub async fn suite() -> anyhow::Result<()> {
 }
 
 pub async fn kube_test() -> anyhow::Result<()> {
-    ensure!(scope().starts_with("relay_test_"), "仅隔离测试");
-    let path = std::path::PathBuf::from(std::env::var("RELAY_KUBE_TEST")?);
+    ensure!(scope().starts_with("opensandbox_test_"), "仅隔离测试");
+    let path = std::path::PathBuf::from(std::env::var("OPENSANDBOX_KUBE_TEST")?);
     let ca = std::fs::read_to_string(path.join("ca"))?;
     let raw = std::fs::read_to_string(path.join("tokens"))?;
     let reader = raw.lines().nth(1).unwrap().split(',').next().unwrap();
@@ -662,7 +662,7 @@ pub async fn kube_test() -> anyhow::Result<()> {
 pub async fn clean() -> anyhow::Result<()> {
     let ns = scope();
     ensure!(
-        ns.starts_with("relay_test_") && ns.len() > 15,
+        ns.starts_with("opensandbox_test_") && ns.len() > "opensandbox_test_".len() + 4,
         "不能清理服务命名空间"
     );
     let db = Store::connect(false).await?;

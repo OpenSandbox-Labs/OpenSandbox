@@ -1,7 +1,7 @@
 // 仅在隔离环境运行，所有 POST 都限定在无法接入 SSH 的 Docker 探测池。
 import { assert, client, request } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const path = '/admin/api/workers/ssh'
 const admin = await client('admin')
 let pool
@@ -22,7 +22,7 @@ try {
   pool = (await admin.ui('pools',{kind:'docker',name:'SSH 策略验收'})).id
   assert.ok(pool && (await admin.ui('pools')).some(p=>p.id===pool && p.kind==='docker'))
   // 文档保留地址与虚构凭据。按错误内容验证拒绝原因，防止其它参数错误掩盖漏检。
-  const body = {pool,ip:'192.0.2.42',port:22,username:'relay-test',password:'invalid-test-only'}
+  const body = {pool,ip:'192.0.2.42',port:22,username:'opensandbox-test',password:'invalid-test-only'}
   async function reject(fields, expected) {
     const result = await request(path,admin.login,{...body,...fields},'POST',[400])
     assert.match(result.message,expected)

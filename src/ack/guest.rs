@@ -1,4 +1,4 @@
-//! 可信管理进程通过 kubectl exec 的标准流接收操作。客体请求仅转交 gVisor 内的 relay-guest。
+//! 可信管理进程通过 kubectl exec 的标准流接收操作。客体请求仅转交 gVisor 内的 opensandbox-guest。
 use super::*;
 use std::io::{BufRead, Read, Write};
 
@@ -105,7 +105,7 @@ async fn bridge(e: &Engine, sid: &str, port: u16) -> anyhow::Result<()> {
 pub(super) async fn run() -> anyhow::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let e = Engine::new()?;
-    let sid = std::env::var("RELAY_POD_SESSION")?;
+    let sid = std::env::var("OPENSANDBOX_POD_SESSION")?;
     anyhow::ensure!(safe_id(&sid) && sid.starts_with("rl-"), "invalid session");
     match args.first().map(String::as_str) {
         Some("pod-channel") => {

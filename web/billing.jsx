@@ -99,7 +99,7 @@ export function Billing(){
         {active.length>0&&<Link onClick={()=>setFilters({})}>清除筛选</Link>}
       </div>
       <div className={line}>
-        <Btn disabled={!source.data||!!source.error} onClick={()=>blobSave("relay-usage-"+Math.floor(source.data.to)+".json",JSON.stringify(source.data,null,2),"application/json")}><Download/>导出明细</Btn>
+        <Btn disabled={!source.data||!!source.error} onClick={()=>blobSave("opensandbox-usage-"+Math.floor(source.data.to)+".json",JSON.stringify(source.data,null,2),"application/json")}><Download/>导出明细</Btn>
         <Refresh onClick={source.reload}/>
       </div>
     </div>

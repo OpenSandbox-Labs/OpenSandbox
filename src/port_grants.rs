@@ -154,7 +154,7 @@ pub async fn resolve(st: &Store, raw: &str, ip: IpAddr) -> Result<Visit> {
 }
 
 pub async fn preview(c: &Call) -> Result<Response> {
-    let raw = auth::header(&c.headers, "x-relay-share");
+    let raw = auth::header(&c.headers, "x-opensandbox-share");
     let (grant, port) = c.share.as_ref().ok_or_else(Fault::absent)?;
     let path = if c.q("path").is_empty() {
         "/"

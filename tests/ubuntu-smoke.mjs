@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
 
 const env = process.env
-const url = 'http://127.0.0.1:' + env.RELAY_PORT
-const cluster=env.RELAY_EXECUTOR==='kubernetes'
+const url = 'http://127.0.0.1:' + env.OPENSANDBOX_PORT
+const cluster=env.OPENSANDBOX_EXECUTOR==='kubernetes'
 const mode=cluster?'Kubernetes':'本机 gVisor'
 function execution(id) {
   if (!cluster) {
@@ -17,9 +17,9 @@ function execution(id) {
     assert.match(readFileSync(group+'/cgroup.events','utf8'),/^populated 1$/m)
     return readFileSync(group+'/cgroup.procs','utf8').trim()
   }
-  const labels = 'app.kubernetes.io/name=relay-sandbox,relay.io/session=' + id
-  const raw = execFileSync(env.RELAY_KUBECTL, [
-    '--request-timeout=15s', '-n', env.RELAY_K8S_NAMESPACE, 'get', 'pods',
+  const labels = 'app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/session=' + id
+  const raw = execFileSync(env.OPENSANDBOX_KUBECTL, [
+    '--request-timeout=15s', '-n', env.OPENSANDBOX_K8S_NAMESPACE, 'get', 'pods',
     '-l', labels, '-o', 'jsonpath={range .items[*]}{.status.phase}{" "}{.metadata.uid}{"\\n"}{end}',
   ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 })
   assert.match(raw.trim(), /^Running [\w-]+$/)
@@ -29,7 +29,7 @@ function execution(id) {
 let step = '读取部署配置'
 try {
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/)
-  const apiKey = readFileSync(join(env.RELAY_STATE || '.state', 'demo.key'), 'utf8').trim()
+  const apiKey = readFileSync(join(env.OPENSANDBOX_STATE || '.state', 'demo.key'), 'utf8').trim()
   assert.ok(apiKey)
   const opts = { apiKey, apiUrl: url, sandboxUrl: url, requestTimeoutMs: 240000 }
   step = '创建沙箱'

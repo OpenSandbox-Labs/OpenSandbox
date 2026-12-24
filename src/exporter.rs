@@ -24,7 +24,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
     .await?;
     writeln!(
         out,
-        "relay_accounts {n}\nrelay_quota_pending {pending}\nrelay_pg_connections {c}"
+        "opensandbox_accounts {n}\nopensandbox_quota_pending {pending}\nopensandbox_pg_connections {c}"
     )
     .unwrap();
     let rows: Vec<(String, i64)> =
@@ -44,7 +44,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
         "deleting",
     ] {
         let count = rows.iter().find(|r| r.0 == state).map_or(0, |r| r.1);
-        writeln!(out, "relay_sandboxes{{state=\"{state}\"}} {count}").unwrap();
+        writeln!(out, "opensandbox_sandboxes{{state=\"{state}\"}} {count}").unwrap();
     }
     let window = now() - 300.;
     let req: Vec<(i32, i64)> =
@@ -53,7 +53,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
             .fetch_all(&st.db)
             .await?;
     for (status, count) in req {
-        writeln!(out, "relay_requests_window{{status=\"{status}\"}} {count}").unwrap();
+        writeln!(out, "opensandbox_requests_window{{status=\"{status}\"}} {count}").unwrap();
     }
     // 请求号、Trace、工作区、实例、PID 和错误文案仅用于鉴权后的诊断，指标标签由固定枚举产生。
     let outcomes: Vec<(String, i64)> =
@@ -81,7 +81,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
             .map_or(0, |r| r.1);
         writeln!(
             out,
-            "relay_request_outcomes_window{{outcome=\"{outcome}\"}} {count}"
+            "opensandbox_request_outcomes_window{{outcome=\"{outcome}\"}} {count}"
         )
         .unwrap();
     }
@@ -92,21 +92,21 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
     for (phase, ms) in phases {
         writeln!(
             out,
-            "relay_request_stage_ms{{stage=\"{phase}\",quantile=\"0.95\"}} {ms}"
+            "opensandbox_request_stage_ms{{stage=\"{phase}\",quantile=\"0.95\"}} {ms}"
         )
         .unwrap();
     }
     let pending:i64=sqlx::query_scalar("SELECT count(*) FROM oncall_delivery d JOIN incidents i ON i.id=d.incident
         WHERE d.delivered IS NULL AND d.status IS NOT NULL AND (d.kind='resolved' OR i.state='open')")
         .fetch_one(&st.db).await?;
-    writeln!(out, "relay_oncall_retrying {pending}").unwrap();
+    writeln!(out, "opensandbox_oncall_retrying {pending}").unwrap();
     let times:Vec<(String,f64)>=sqlx::query_as("SELECT action,percentile_cont(.95) WITHIN GROUP (ORDER BY ms) FROM events
         WHERE ts>$1 AND action IN ('create','pause','resume','wake','idle','resize','snapshot','command','code') GROUP BY action")
         .bind(window).fetch_all(&st.db).await?;
     for (op, t) in times {
         writeln!(
             out,
-            "relay_lifecycle_ms{{operation=\"{op}\",quantile=\"0.95\"}} {t}"
+            "opensandbox_lifecycle_ms{{operation=\"{op}\",quantile=\"0.95\"}} {t}"
         )
         .unwrap();
     }
@@ -120,7 +120,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
     for k in ["active", "sessions", "cpuCount", "memoryMB", "diskSizeMB"] {
         writeln!(
             out,
-            "relay_quota_max_ratio{{resource=\"{k}\"}} {}",
+            "opensandbox_quota_max_ratio{{resource=\"{k}\"}} {}",
             num(&ratios, k)
         )
         .unwrap();
@@ -129,25 +129,25 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
         let pool = p["id"].as_str().unwrap();
         writeln!(
             out,
-            "relay_pool_missing_samples{{pool=\"{pool}\"}} {}",
+            "opensandbox_pool_missing_samples{{pool=\"{pool}\"}} {}",
             num(&p, "missing")
         )
         .unwrap();
         writeln!(
             out,
-            "relay_pool_saturated{{pool=\"{pool}\"}} {}",
+            "opensandbox_pool_saturated{{pool=\"{pool}\"}} {}",
             i32::from(p["admission"] == "saturated")
         )
         .unwrap();
         writeln!(
             out,
-            "relay_pool_threshold_ratio{{pool=\"{pool}\"}} {}",
+            "opensandbox_pool_threshold_ratio{{pool=\"{pool}\"}} {}",
             num(&p, "threshold")
         )
         .unwrap();
         writeln!(
             out,
-            "relay_pool_connected{{pool=\"{pool}\"}} {}",
+            "opensandbox_pool_connected{{pool=\"{pool}\"}} {}",
             i32::from(p["fresh"] == true && p["probe"]["connected"] == true)
         )
         .unwrap();
@@ -156,18 +156,18 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
             let used = num(&p["allocated"], k);
             writeln!(
                 out,
-                "relay_pool_capacity{{pool=\"{pool}\",resource=\"{k}\"}} {capacity}"
+                "opensandbox_pool_capacity{{pool=\"{pool}\",resource=\"{k}\"}} {capacity}"
             )
             .unwrap();
             writeln!(
                 out,
-                "relay_pool_reserved{{pool=\"{pool}\",resource=\"{k}\"}} {used}"
+                "opensandbox_pool_reserved{{pool=\"{pool}\",resource=\"{k}\"}} {used}"
             )
             .unwrap();
             if capacity > 0. {
                 writeln!(
                     out,
-                    "relay_pool_watermark_ratio{{pool=\"{pool}\",resource=\"{k}\"}} {}",
+                    "opensandbox_pool_watermark_ratio{{pool=\"{pool}\",resource=\"{k}\"}} {}",
                     used / capacity
                 )
                 .unwrap();
@@ -176,7 +176,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
         for (label, field) in [("online", "onlineNodes"), ("schedulable", "readyNodes")] {
             writeln!(
                 out,
-                "relay_pool_nodes{{pool=\"{pool}\",state=\"{label}\"}} {}",
+                "opensandbox_pool_nodes{{pool=\"{pool}\",state=\"{label}\"}} {}",
                 num(&p, field)
             )
             .unwrap();
@@ -187,7 +187,7 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
             }
             writeln!(
                 out,
-                "relay_pool_actual{{pool=\"{pool}\",resource=\"{k}\"}} {}",
+                "opensandbox_pool_actual{{pool=\"{pool}\",resource=\"{k}\"}} {}",
                 num(&p["actual"], k)
             )
             .unwrap();
@@ -201,18 +201,18 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
             };
             writeln!(
                 out,
-                "relay_node_heartbeat_age_seconds{{node=\"{id}\"}} {age}"
+                "opensandbox_node_heartbeat_age_seconds{{node=\"{id}\"}} {age}"
             )
             .unwrap();
             writeln!(
                 out,
-                "relay_node_available_bytes{{node=\"{id}\"}} {}",
+                "opensandbox_node_available_bytes{{node=\"{id}\"}} {}",
                 num(&node["health"], "storageFree")
             )
             .unwrap();
             let size:f64=sqlx::query_scalar("SELECT coalesce(sum((doc->>'size')::float8),0) FROM sessions WHERE node=$1 AND state='paused'")
                 .bind(id).fetch_one(&st.db).await?;
-            writeln!(out, "relay_checkpoint_bytes{{node=\"{id}\"}} {size}").unwrap();
+            writeln!(out, "opensandbox_checkpoint_bytes{{node=\"{id}\"}} {size}").unwrap();
         }
     }
     Ok(())
@@ -232,7 +232,7 @@ async fn metrics(State(st): State<Store>) -> String {
         && tokio::time::timeout(Duration::from_millis(2100), collect(&st, &mut out))
             .await
             .is_ok_and(|r| r.is_ok());
-    writeln!(out, "relay_collection_success {}", i32::from(complete)).unwrap();
+    writeln!(out, "opensandbox_collection_success {}", i32::from(complete)).unwrap();
     let mut rc = st.redis.clone();
     let info: redis::RedisResult<String> =
         redis::cmd("INFO").arg("memory").query_async(&mut rc).await;
@@ -243,9 +243,9 @@ async fn metrics(State(st): State<Store>) -> String {
             .find_map(|l| l.strip_prefix("used_memory:"))
             .and_then(|n| n.parse::<u64>().ok())
             .unwrap_or_default();
-        writeln!(out, "relay_redis_used_memory_bytes {bytes}").unwrap();
+        writeln!(out, "opensandbox_redis_used_memory_bytes {bytes}").unwrap();
         let test: bool = rc.exists(st.key("alert-test")).await.unwrap_or(false);
-        writeln!(out, "relay_alert_test {}", i32::from(test)).unwrap();
+        writeln!(out, "opensandbox_alert_test {}", i32::from(test)).unwrap();
         let mut count = 0_i64;
         // SCAN 以本命名空间的活跃账号为界。监控不会枚举或暴露令牌值。
         let mut cursor = 0_u64;
@@ -278,7 +278,7 @@ async fn metrics(State(st): State<Store>) -> String {
                 break;
             }
         }
-        writeln!(out, "relay_inflight {count}").unwrap();
+        writeln!(out, "opensandbox_inflight {count}").unwrap();
     }
     let api = st
         .http
@@ -290,7 +290,7 @@ async fn metrics(State(st): State<Store>) -> String {
     for (k, v) in [("postgres", pg), ("redis", redis), ("api", api)] {
         writeln!(
             out,
-            "relay_dependency_up{{dependency=\"{k}\"}} {}",
+            "opensandbox_dependency_up{{dependency=\"{k}\"}} {}",
             i32::from(v)
         )
         .unwrap();
@@ -300,7 +300,7 @@ async fn metrics(State(st): State<Store>) -> String {
 pub async fn serve() -> anyhow::Result<()> {
     let st = Store::connect(false).await?;
     let listener =
-        tokio::net::TcpListener::bind(("127.0.0.1", port("RELAY_EXPORTER_PORT", 19101))).await?;
+        tokio::net::TcpListener::bind(("127.0.0.1", port("OPENSANDBOX_EXPORTER_PORT", 19101))).await?;
     if crate::ack::enabled() {
         tokio::spawn(crate::ack_ops::refresh_metrics());
     }

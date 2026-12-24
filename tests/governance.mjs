@@ -6,13 +6,13 @@ import {chromium} from 'playwright-core'
 import {Sandbox} from '@e2b/code-interpreter'
 import {assert,client,request,root,testReplica,until} from './runtime.mjs'
 
-const ns=process.env.RELAY_NAMESPACE
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+const ns=process.env.OPENSANDBOX_NAMESPACE
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const replica=await testReplica(), me=await client(), other=await client('other')
 const admin=await client('admin'), viewer=await client('viewer')
 const suffix=randomBytes(5).toString('hex'), marker='private-'+randomBytes(18).toString('hex')
-const dir=join(process.env.RELAY_STATE,'runs',ns,'worker',process.env.RELAY_NODE||'node-local')
+const dir=join(process.env.OPENSANDBOX_STATE,'runs',ns,'worker',process.env.OPENSANDBOX_NODE||'node-local')
 const pathOf=sid=>join(dir,sid)
 const report=sid=>'governance?sid='+sid
 const receipt=async sid=>(await me.ui(report(sid))).receipts[0]
@@ -211,7 +211,7 @@ if(existsSync(join('.cache/images',readFileSync('.cache/image','utf8').trim(),'o
   assert.ok(complete.completedAt&&!live(id)&&!existsSync(pathOf(id)))
   console.log('PASS Chromium 资料、接管和分享随实例回收，旧控制请求无法读取布局')
 }
-const exe=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+const exe=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
 const browser=await chromium.launch({executablePath:exe,headless:true,args:['--disable-background-networking','--disable-dev-shm-usage']})
 const errors=[]
 async function consolePage(ops){

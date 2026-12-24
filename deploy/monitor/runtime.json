@@ -1,13 +1,13 @@
 {
-  "title": "Relay · 沙箱与服务健康",
-  "uid": "relay-runtime",
+  "title": "OpenSandbox · 沙箱与服务健康",
+  "uid": "opensandbox-runtime",
   "editable": false,
   "graphTooltip": 1,
   "refresh": "5s",
   "schemaVersion": 39,
   "version": 1,
   "tags": [
-    "relay"
+    "opensandbox"
   ],
   "time": {
     "from": "now-30m",
@@ -17,9 +17,9 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "Relay 运维",
+      "title": "OpenSandbox 运维",
       "tags": [
-        "relay"
+        "opensandbox"
       ],
       "includeVars": true,
       "keepTime": true,
@@ -39,16 +39,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(relay_sandboxes{state=\"running\"}) or vector(NaN)",
+          "expr": "sum(opensandbox_sandboxes{state=\"running\"}) or vector(NaN)",
           "legendFormat": "运行中",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -95,16 +95,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(relay_sandboxes{state=\"paused\"}) or vector(NaN)",
+          "expr": "sum(opensandbox_sandboxes{state=\"paused\"}) or vector(NaN)",
           "legendFormat": "已暂停",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -151,16 +151,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(relay_sandboxes{state=\"failed\"}) or vector(NaN)",
+          "expr": "sum(opensandbox_sandboxes{state=\"failed\"}) or vector(NaN)",
           "legendFormat": "失败",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -207,7 +207,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -216,7 +216,7 @@
           "legendFormat": "告警中",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -262,16 +262,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_lifecycle_ms{quantile=\"0.95\"}",
+          "expr": "opensandbox_lifecycle_ms{quantile=\"0.95\"}",
           "legendFormat": "{{operation}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -324,16 +324,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(status) (relay_requests_window)",
+          "expr": "sum by(status) (opensandbox_requests_window)",
           "legendFormat": "HTTP {{status}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -386,16 +386,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(state) (relay_sandboxes)",
+          "expr": "sum by(state) (opensandbox_sandboxes)",
           "legendFormat": "{{state}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -448,16 +448,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_dependency_up",
+          "expr": "opensandbox_dependency_up",
           "legendFormat": "{{dependency}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -510,16 +510,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(pool) (relay_pool_actual{resource=\"diskBytes\"})",
+          "expr": "sum by(pool) (opensandbox_pool_actual{resource=\"diskBytes\"})",
           "legendFormat": "{{pool}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -572,16 +572,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_checkpoint_bytes",
+          "expr": "opensandbox_checkpoint_bytes",
           "legendFormat": "{{node}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],

@@ -32,10 +32,10 @@ if [[ ! -s "$cache/node.tgz" ]]; then
 fi
 [[ "$(openssl dgst -sha512 -binary "$cache/node.tgz" | openssl base64 -A)" = "$node_hash" ]] || { echo "Node 校验失败" >&2; exit 1; }
 if [[ "${1:-}" = verify-client ]];then exit 0;fi
-guest="${RELAY_GUEST:-$PWD/guest/target/debug/relay-guest}"
-[[ -x "$guest" ]] || { echo "请先编译 relay-guest" >&2; exit 1; }
+guest="${OPENSANDBOX_GUEST:-$PWD/guest/target/debug/opensandbox-guest}"
+[[ -x "$guest" ]] || { echo "请先编译 opensandbox-guest" >&2; exit 1; }
 browser=0
-if [[ "$arch" = x86_64 && "${RELAY_BROWSER:-1}" = 1 ]]; then browser=1; fi
+if [[ "$arch" = x86_64 && "${OPENSANDBOX_BROWSER:-1}" = 1 ]]; then browser=1; fi
 # CA 更新也要触发重建，避免新沙箱继续使用过期的信任链。
 ca_bundle=/etc/ssl/certs/ca-certificates.crt
 stamp="$( { echo "$browser"; sha256sum "$guest" "$0" deploy/browser.sh /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
@@ -51,7 +51,7 @@ printf 'user:x:1000:1000::/home/user:/bin/bash\n' > "$root/etc/passwd"
 printf 'user:x:1000:\n' > "$root/etc/group"
 printf '127.0.0.1 localhost\n' > "$root/etc/hosts"
 cp /usr/bin/busybox /bin/bash "$root/bin/"
-cp "$guest" "$root/bin/relay-guest"
+cp "$guest" "$root/bin/opensandbox-guest"
 for t in sh cat cp mv rm mkdir ls head tail wc cut sort uniq id stat env printf echo pwd sed grep awk find xargs tr du df ps sleep date uname touch base64 sha256sum tar gzip tee dirname basename ln chmod diff seq timeout whoami top which true false yes readlink dd od free vi wget nc httpd kill xxd realpath tty stty setsid; do
   ln -s busybox "$root/bin/$t"
 done
@@ -79,7 +79,7 @@ while read -r path; do
   cp -L "$path" "$root$path"
 done
 chmod -R u=rwX,go=rX "$root"
-chmod 0755 "$root/bin/"{bash,busybox,relay-guest} "$root/usr/bin/"{python3.12,node,curl,git}
+chmod 0755 "$root/bin/"{bash,busybox,opensandbox-guest} "$root/usr/bin/"{python3.12,node,curl,git}
 image=$(cd "$root" && { echo "$version"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; find . -type l -printf '%p %l\n' | LC_ALL=C sort; } | sha256sum | cut -d' ' -f1)
 if [[ ! -e "$cache/images/$image" ]]; then
   # 镜像写入完成后只读发布。只对字节和元数据均相同的普通文件复用上版 inode，保留旧快照引用。

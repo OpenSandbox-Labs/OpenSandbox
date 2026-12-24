@@ -2,12 +2,12 @@ import { chromium } from 'playwright-core'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { assert, client, root } from './runtime.mjs'
 
-const { RELAY_SSH_FILE:file, RELAY_REPORT_DIR:dir, RELAY_SSH_DUPLICATE } = process.env
-const duplicate = RELAY_SSH_DUPLICATE === '1'
+const { OPENSANDBOX_SSH_FILE:file, OPENSANDBOX_REPORT_DIR:dir, OPENSANDBOX_SSH_DUPLICATE } = process.env
+const duplicate = OPENSANDBOX_SSH_DUPLICATE === '1'
 const pool = 'pool-local', endpoint = root+'/admin/api/workers/ssh'
 let browser, stage = '检查隔离环境与输入'
 try {
-  assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+  assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
   assert.ok(!duplicate || file)
   let input = {ip:'192.0.2.1',port:65536,username:'root',password:'invalid'}
   if (file) {
@@ -20,7 +20,7 @@ try {
   const nodes = async () => (await admin.ui('pools')).find(p=>p.id===pool).nodes
   const before = await nodes()
   stage = '管理员登录与表单填写'
-  const executablePath = [process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+  const executablePath = [process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
   browser = await chromium.launch({executablePath})
   const page = await browser.newPage({locale:'zh-CN'})
   let attempts = 0

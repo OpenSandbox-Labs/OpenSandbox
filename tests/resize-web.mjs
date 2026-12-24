@@ -3,14 +3,14 @@ import { chromium } from 'playwright-core'
 import { existsSync, readFileSync } from 'node:fs'
 import { assert, client, root, request, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client()
 const vol=await owner.ui('volumes',{name:'resize-web',sizeMB:32})
 const {sandboxID:sid}=await owner.api('/sandboxes',{timeout:300,idleSeconds:180,memoryMB:512,
   volumeMounts:[{name:vol.id,path:'/mnt/store'}]})
 const path='sandboxes/'+sid
 await owner.ui(path+'/tool',{type:'shell',code:'dd if=/dev/zero of=bulk bs=1M count=18 && cp bulk /mnt/store/bulk'})
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
 const issues=[]
 try{
@@ -20,7 +20,7 @@ try{
     page.on('pageerror',e=>issues.push(e.name))
     page.on('response',r=>{if(r.status()>=500)issues.push(r.status())})
     await page.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
-    const {ticket}=admin?await request('/admin/tickets',{'x-admin-key':readFileSync(process.env.RELAY_STATE+'/admin.key','utf8').trim()},{role:'ops'}):
+    const {ticket}=admin?await request('/admin/tickets',{'x-admin-key':readFileSync(process.env.OPENSANDBOX_STATE+'/admin.key','utf8').trim()},{role:'ops'}):
       await request('/ops/tickets',{'x-api-key':owner.opts.apiKey},{})
     await page.goto(root+(admin?'/admin/sandboxes':'/sandbox/instances')+'#login='+ticket)
     const search=page.getByRole('searchbox')

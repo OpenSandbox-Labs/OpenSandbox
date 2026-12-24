@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, save, sleep, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const user=await client()
 assert.equal((await user.ui('me')).autoscalingEngine,'local-cgroup')
 const min={cpuCount:.25,memoryMB:512},max={cpuCount:2,memoryMB:1024}

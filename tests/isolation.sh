@@ -4,21 +4,21 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 home=$PWD
-bin=$home/target/debug/relay
+bin=$home/target/debug/opensandbox
 [[ $EUID == 0 && -x $bin && -x .cache/runsc && -s .cache/image ]]
 exec 8>.cache/isolation.lock
 flock -n 8
 if [[ -n $(ss -H -lnt '( sport = :21787 or sport = :21788 or sport = :21790 )') ]]; then
   echo '隔离演练端口占用，未启动服务。' >&2; exit 1
 fi
-deps=${RELAY_STATE:-$home/.state}
-base=$(mktemp -d /tmp/relay-iso.XXXXXXXX)
-export RELAY_ISOLATION_DIR=$base RELAY_STATE=$base/state RELAY_NAMESPACE=relay_test_$(openssl rand -hex 6)
-export RELAY_PORT=21787 RELAY_SECOND_PORT=21788 RELAY_WORKER_PORT=21790 RELAY_TLS_PORT=0
-export RELAY_NODE=node-local RELAY_URL=http://127.0.0.1:21787
-mkdir -m 700 "$RELAY_STATE" "$base/.cache"
-for key in pg-user redis-token; do install -m 0600 "$deps/$key" "$RELAY_STATE/$key"; done
-for key in session.key worker.key admin.key demo.key other.key; do openssl rand -hex 32 > "$RELAY_STATE/$key"; done
+deps=${OPENSANDBOX_STATE:-$home/.state}
+base=$(mktemp -d /tmp/opensandbox-iso.XXXXXXXX)
+export OPENSANDBOX_ISOLATION_DIR=$base OPENSANDBOX_STATE=$base/state OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+export OPENSANDBOX_PORT=21787 OPENSANDBOX_SECOND_PORT=21788 OPENSANDBOX_WORKER_PORT=21790 OPENSANDBOX_TLS_PORT=0
+export OPENSANDBOX_NODE=node-local OPENSANDBOX_URL=http://127.0.0.1:21787
+mkdir -m 700 "$OPENSANDBOX_STATE" "$base/.cache"
+for key in pg-user redis-token; do install -m 0600 "$deps/$key" "$OPENSANDBOX_STATE/$key"; done
+for key in session.key worker.key admin.key demo.key other.key; do openssl rand -hex 32 > "$OPENSANDBOX_STATE/$key"; done
 ln -s "$home/.cache/runsc" "$base/.cache/runsc"
 mkdir "$base/.cache/images"
 cp .cache/image "$base/.cache/image"
@@ -27,11 +27,11 @@ image=$(<.cache/image)
 # OCI 根目录不可经过软链接。复用镜像的只读文件，测试目录拥有独立的目录树。
 rsync -a --link-dest="$home/.cache/images/$image" ".cache/images/$image/" "$base/.cache/images/$image/"
 worker() { (cd "$base" && "$bin" "$@" 8>&-); }
-second() { RELAY_PORT=$RELAY_SECOND_PORT "$bin" "$@" 8>&-; }
+second() { OPENSANDBOX_PORT=$OPENSANDBOX_SECOND_PORT "$bin" "$@" 8>&-; }
 cleanup() {
   local result=$?
   trap - EXIT
-  [[ $base =~ ^/tmp/relay-iso\.[0-9A-Za-z]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
+  [[ $base =~ ^/tmp/opensandbox-iso\.[0-9A-Za-z]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
   ln -sfn "$home/.cache/runsc" "$base/.cache/runsc"
   second api-down
   "$bin" api-down

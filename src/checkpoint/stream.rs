@@ -4,7 +4,7 @@ use super::*;
 fn pod_tar(sid: &str, part: &str, input: bool) -> Command {
     let mut cmd = crate::ack::transfer(sid, input);
     cmd.arg("/usr/bin/timeout");
-    let dir = Path::new("/relay/.state/runs/relay/worker/node-local")
+    let dir = Path::new("/opensandbox/.state/runs/opensandbox/worker/node-local")
         .join(sid)
         .join(part);
     let mut cmd = archive(cmd, &dir);

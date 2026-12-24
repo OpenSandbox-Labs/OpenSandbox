@@ -8,8 +8,8 @@ fail() { echo "$*" >&2; exit 1; }
 source /etc/os-release
 [[ $EUID == 0 && $ID == ubuntu && $VERSION_ID == 24.04 && $(uname -m) == x86_64 && -d /run/systemd/system ]] ||
   fail '需要 Ubuntu 24.04 x86_64、systemd 和 root'
-[[ $(pwd -P) == /opt/relay-worker && $(stat -c %u .) == 0 ]] || fail '请解包到 root 私有目录 /opt/relay-worker'
-[[ $1 =~ ^[a-zA-Z0-9_-]{1,80}$ && $2 =~ ^[a-zA-Z0-9_-]{1,80}$ && $6 =~ ^relay[a-z0-9_]{0,37}$ ]] ||
+[[ $(pwd -P) == /opt/opensandbox-worker && $(stat -c %u .) == 0 ]] || fail '请解包到 root 私有目录 /opt/opensandbox-worker'
+[[ $1 =~ ^[a-zA-Z0-9_-]{1,80}$ && $2 =~ ^[a-zA-Z0-9_-]{1,80}$ && $6 =~ ^opensandbox[a-z0-9_]{0,31}$ ]] ||
   fail '节点、资源池或命名空间无效'
 for port in "$3" "$4" "$5"; do
   [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || fail '端口无效'
@@ -28,28 +28,28 @@ if (( ${#missing[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${missing[@]}"
 fi
-libs=$(ldd target/debug/relay)
+libs=$(ldd target/debug/opensandbox)
 [[ $libs != *'not found'* ]] || fail 'Worker 运行库缺失'
 .cache/runsc --version
 mkdir -p ".state/runs/$6/systemd"
 # 隧道由管控机独立维护。只监听本机，重启时即使隧道尚未恢复，也由 systemd 持续重试。
-unit=/etc/systemd/system/relay-worker.service
+unit=/etc/systemd/system/opensandbox-worker.service
 cat > "$unit" <<UNIT
 [Unit]
-Description=Relay Worker ($1)
+Description=OpenSandbox Worker ($1)
 After=network.target
 StartLimitIntervalSec=0
 
 [Service]
 Type=exec
-WorkingDirectory=/opt/relay-worker
-Environment=RELAY_STATE=/opt/relay-worker/.state TMPDIR=/opt/relay-worker/.cache
-Environment=RELAY_EXECUTOR=local RELAY_REMOTE_WORKER=1 RELAY_WORKER_BIND=127.0.0.1
-Environment=RELAY_NODE=$1 RELAY_POOL_ID=$2 RELAY_WORKER_PORT=$3
-Environment=RELAY_PG_PORT=$4 RELAY_REDIS_PORT=$5 RELAY_NAMESPACE=$6 RELAY_REGION=$7
+WorkingDirectory=/opt/opensandbox-worker
+Environment=OPENSANDBOX_STATE=/opt/opensandbox-worker/.state TMPDIR=/opt/opensandbox-worker/.cache
+Environment=OPENSANDBOX_EXECUTOR=local OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_WORKER_BIND=127.0.0.1
+Environment=OPENSANDBOX_NODE=$1 OPENSANDBOX_POOL_ID=$2 OPENSANDBOX_WORKER_PORT=$3
+Environment=OPENSANDBOX_PG_PORT=$4 OPENSANDBOX_REDIS_PORT=$5 OPENSANDBOX_NAMESPACE=$6 OPENSANDBOX_REGION=$7
 UMask=0077
 LimitCORE=0
-ExecStart=/opt/relay-worker/target/debug/relay worker --systemd
+ExecStart=/opt/opensandbox-worker/target/debug/opensandbox worker --systemd
 Restart=always
 RestartSec=3
 KillMode=mixed
@@ -60,5 +60,5 @@ WantedBy=multi-user.target
 UNIT
 chmod 644 "$unit"
 systemctl daemon-reload
-systemctl enable relay-worker.service
-systemctl restart relay-worker.service
+systemctl enable opensandbox-worker.service
+systemctl restart opensandbox-worker.service

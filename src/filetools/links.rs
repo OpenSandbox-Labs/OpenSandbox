@@ -59,7 +59,7 @@ pub async fn manage(c: &Call, tail: &[&str]) -> Result<Response> {
             let ts = now() as i64;
             let mut expires = ts + int(&body["expiresIn"], 300, 1, 900)?;
             let mut username = String::new();
-            let mut signature = format!("relay_{}", random(32));
+            let mut signature = format!("opensandbox_{}", random(32));
             // 官方 SDK 在客户端签名。统一网关 URL 本身没有实例或发起人，只登记通过本次身份复验的限时签名。
             if let Some(raw) = body.get("sdkUrl") {
                 let sdk = url::Url::parse(raw.as_str().unwrap_or(""))
@@ -127,7 +127,7 @@ pub async fn manage(c: &Call, tail: &[&str]) -> Result<Response> {
                 query.append_pair("username", &username);
             }
             // 外部地址只来自已校验的 TLS 绑定，不信任客户端的 Host 或 SDK URL 主机。
-            let public = port("RELAY_TLS_PUBLIC_PORT", port("RELAY_TLS_PORT", 18443));
+            let public = port("OPENSANDBOX_TLS_PUBLIC_PORT", port("OPENSANDBOX_TLS_PORT", 18443));
             let origin = match &c.api_host {
                 Some(host) if public == 443 => format!("https://{host}"),
                 Some(host) => format!("https://{host}:{public}"),

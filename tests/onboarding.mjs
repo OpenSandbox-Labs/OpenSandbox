@@ -7,18 +7,18 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { assert,client,request,root,until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const a=await client()
 const name='connect-'+randomBytes(6).toString('hex')
 const me=await a.ui('me')
 const current=me.teams.find(t=>t.id===me.team)
 const second=await a.ui('teams',{name:name+'-space'})
 const uid=randomInt(500000,200000000)
-const tmp=mkdtempSync('/tmp/relay-access-')
-const seen=[a.opts.apiKey,a.login['x-relay-session']]
+const tmp=mkdtempSync('/tmp/opensandbox-access-')
+const seen=[a.opts.apiKey,a.login['x-opensandbox-session']]
 const safe=text=>assert.ok(!seen.some(v=>text.includes(v))&&!/envdAccessToken|trafficAccessToken|e2b_[0-9a-f]{60}/.test(text),'样例或输出中出现凭据')
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
 const p=await browser.newPage({viewport:{width:1440,height:960},locale:'zh-CN',permissions:['clipboard-read','clipboard-write']})
 const dialog=p.getByRole('dialog').last()
@@ -97,7 +97,7 @@ async function example(kind,install,code,secret){
 }
 try {
   chmodSync(tmp,0o711)
-  for(const [src,bin] of [[process.execPath,'node'],['client/target/debug/relayctl','relayctl']]){
+  for(const [src,bin] of [[process.execPath,'node'],['client/target/debug/opensandboxctl','opensandboxctl']]){
     copyFileSync(src,join(tmp,bin))
     chmodSync(join(tmp,bin),0o755)
   }
@@ -240,7 +240,7 @@ try {
   let release,oldStatus
   const gate=new Promise(resolve=>{release=resolve})
   await p.route('**/console/keys',async route=>{
-    const response=await route.fetch({headers:{'x-relay-session':'expired-test'}})
+    const response=await route.fetch({headers:{'x-opensandbox-session':'expired-test'}})
     oldStatus=response.status()
     await gate
     await route.fulfill({response})
@@ -294,7 +294,7 @@ try {
   await a.remove(sid)
   sid=null
   // 真正撤销浏览器持有的登录态，验证下一次请求不再展示旧表格。只回传 HTTP 状态。
-  const logout=await p.evaluate(async()=> (await fetch('/ops/login',{method:'DELETE',headers:{'X-Relay-Session':sessionStorage.getItem('relay.tenant')}})).status)
+  const logout=await p.evaluate(async()=> (await fetch('/ops/login',{method:'DELETE',headers:{'X-OpenSandbox-Session':sessionStorage.getItem('opensandbox.tenant')}})).status)
   assert.ok(logout>=200&&logout<300)
   await click(p,'刷新')
   await text(p,'登录智能体沙箱')

@@ -703,7 +703,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "relay-client"
+name = "opensandbox-client"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",

@@ -3,11 +3,11 @@ use super::*;
 use std::process::{Command, Stdio};
 
 fn transfer(state: &Path, expected: &str, target: &str, data: &[u8]) -> Result<Option<Vec<u8>>> {
-    let mut child = Command::new("./target/debug/relay")
+    let mut child = Command::new("./target/debug/opensandbox")
         .env_clear()
-        .env("RELAY_SANDBOX_POD", "1")
-        .env("RELAY_POD_SESSION", expected)
-        .env("RELAY_STATE", state)
+        .env("OPENSANDBOX_SANDBOX_POD", "1")
+        .env("OPENSANDBOX_POD_SESSION", expected)
+        .env("OPENSANDBOX_STATE", state)
         .args(["pod-artifact", target])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -26,7 +26,7 @@ fn transfer(state: &Path, expected: &str, target: &str, data: &[u8]) -> Result<O
 #[test]
 fn ack_artifact_stream() -> Result<()> {
     ensure!(
-        crate::store::scope().starts_with("relay_test_"),
+        crate::store::scope().starts_with("opensandbox_test_"),
         "仅限隔离验收空间"
     );
     let work = tempfile::tempdir()?;
@@ -54,7 +54,7 @@ fn ack_artifact_stream() -> Result<()> {
     let header = body.len();
     artifact.send_layers(&mut body)?;
     let pod = root.join("pod");
-    let published = pod.join("runs/relay/oci");
+    let published = pod.join("runs/opensandbox/oci");
     assert!(transfer(&pod, &sid, "rl-other", &body)?.is_none());
     let mut oversized = body[..header].to_vec();
     oversized.extend_from_slice(&u32::MAX.to_be_bytes());

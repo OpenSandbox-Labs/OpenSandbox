@@ -7,13 +7,13 @@ import { assert, client, request, root, sleep, testReplica } from './runtime.mjs
 const replica=await testReplica()
 const [user,other]=await Promise.all([client(),client('other')])
 const name='交付预览-'+randomBytes(4).toString('hex')
-const exe=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(v=>v&&existsSync(v))
+const exe=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(v=>v&&existsSync(v))
 const {sandboxID:sid}=await user.api('/sandboxes',{templateID:'web',metadata:{name},idleSeconds:120,timeout:300})
 const base='/sandboxes/'+sid, links=base+'/ports/8000/links'
 const issue=(expiresIn=60,h=user.login)=>request(links,h,{expiresIn})
 const remove=g=>request(links+'/'+g.id,user.login,undefined,'DELETE')
 const preview=async(g,params='',method='GET')=>{
-  const res=await fetch(replica+'/shared-preview'+params,{headers:{'x-relay-share':g.token},method,redirect:'error',signal:AbortSignal.timeout(9000)})
+  const res=await fetch(replica+'/shared-preview'+params,{headers:{'x-opensandbox-share':g.token},method,redirect:'error',signal:AbortSignal.timeout(9000)})
   assert.equal(res.headers.get('cache-control'),'no-store')
   const result=await res.json()
   assert.ok(!JSON.stringify(result).includes(g.token))
@@ -36,7 +36,7 @@ try{
   const last=(await user.ui('sandboxes/'+sid)).last
   const r=await preview(grant)
   assert.equal(r.status,200)
-  assert.match(r.page,/Relay/)
+  assert.match(r.page,/OpenSandbox/)
   assert.equal((await user.ui('sandboxes/'+sid)).last,last)
   assert.equal((await preview(grant,'?port=8001')).status,404)
   assert.equal((await preview(grant,'','POST')).status,404)
@@ -94,13 +94,13 @@ try{
   visit.setDefaultTimeout(12000)
   await visit.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url())
-    if(url.origin!==root||url.search.includes('rp_')||req.headers()['x-relay-session']){
+    if(url.origin!==root||url.search.includes('rp_')||req.headers()['x-opensandbox-session']){
       violations.push('敏感请求');return route.abort()
     }
     return route.continue()
   })
   await visit.goto(address)
-  await visit.frameLocator('iframe').getByRole('heading',{name:'Relay'}).waitFor()
+  await visit.frameLocator('iframe').getByRole('heading',{name:'OpenSandbox'}).waitFor()
   assert.ok(visit.url()===root+'/share')
   assert.ok(await visit.evaluate(()=>!localStorage.length&&!sessionStorage.length&&document.documentElement.scrollWidth<=innerWidth))
   assert.equal(await visit.locator('iframe').getAttribute('sandbox'),'')

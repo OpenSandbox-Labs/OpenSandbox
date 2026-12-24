@@ -3,14 +3,14 @@ import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { assert, client, request, root, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'', /^opensandbox_test_[a-f0-9]{12}$/)
 const a=await client()
 const title='versions-'+randomBytes(5).toString('hex')
 const old=await a.ui('templates',{name:title,initCommand:'echo old > version',cpuCount:0.5})
 const path='templates/'+old.id
 const current=await a.ui(path,{initCommand:'echo new > version',cpuCount:1},'PATCH')
 assert.notEqual(old.build,current.build)
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
 const issues=[]
 try {
@@ -80,7 +80,7 @@ try {
   await click('模板市场',p)
   await click('Base Runtime',p)
   await dialog.getByText(old.imageDigest,{exact:true}).waitFor()
-  await dialog.getByText('relay:python-node · 只读',{exact:true}).waitFor()
+  await dialog.getByText('opensandbox:python-node · 只读',{exact:true}).waitFor()
   await canFit()
   await click('关闭')
   assert.deepEqual(issues,[])

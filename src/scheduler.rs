@@ -8,7 +8,7 @@ use crate::{
 use serde_json::{Value as V, json};
 
 pub fn node_limits() -> V {
-    if std::env::var("RELAY_REMOTE_WORKER").as_deref() == Ok("1") {
+    if std::env::var("OPENSANDBOX_REMOTE_WORKER").as_deref() == Ok("1") {
         // 外接节点首次登记按可分配资源设上限，已有节点重启时保留管理员配置。
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         let memory = std::fs::read_to_string("/proc/meminfo")

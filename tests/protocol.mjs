@@ -34,7 +34,7 @@ function checkContract() {
       for (const title of checks) assert.ok(sources[suite].includes(title), id + ' 未找到 ' + title)
     }
   }
-  // 默认套件不含 RELAY_LONG 的额外长任务。新增或重命名用例时也必须同步支持范围。
+  // 默认套件不含 OPENSANDBOX_LONG 的额外长任务。新增或重命名用例时也必须同步支持范围。
   const checks = [...sources.sdk.matchAll(/^  await check\('([^']+)'/gm)].map(m => m[1])
   assert.equal(checks.length, 33)
   assert.deepEqual(new Set(sdkRows.flatMap(row => row.evidence.sdk)), new Set(checks))
@@ -46,7 +46,7 @@ function checkContract() {
 
 function runExamples(dir) {
   // 空目录独立安装，不读取工作区的 node_modules，也不向 npm 传入验收密钥。
-  const { PATH, npm_config_cache, E2B_API_KEY, RELAY_URL } = process.env
+  const { PATH, npm_config_cache, E2B_API_KEY, OPENSANDBOX_URL } = process.env
   const env = { PATH, HOME: dir, npm_config_cache }
   function execute(command, args, extra = {}) {
     const result = spawnSync(command, args, { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8', timeout: 120000 })
@@ -61,9 +61,9 @@ function runExamples(dir) {
   execute('npm', ['ls', ...names])
   writeFileSync(join(dir, 'quickstart.mjs'), read('tests/quickstart.mjs'))
   writeFileSync(join(dir, 'run.mjs'), read('tests/mcp-example.mjs'))
-  assert.equal(execute(process.execPath, ['quickstart.mjs'], { E2B_API_KEY, RELAY_URL }).trim(), 'count=3')
-  for (const RELAY_BIN of [undefined, join(runtime, 'target/debug/relay')]) {
-    const output = execute(process.execPath, ['run.mjs'], { E2B_API_KEY, RELAY_MCP_URL: RELAY_URL + '/mcp', RELAY_BIN })
+  assert.equal(execute(process.execPath, ['quickstart.mjs'], { E2B_API_KEY, OPENSANDBOX_URL }).trim(), 'count=3')
+  for (const OPENSANDBOX_BIN of [undefined, join(runtime, 'target/debug/opensandbox')]) {
+    const output = execute(process.execPath, ['run.mjs'], { E2B_API_KEY, OPENSANDBOX_MCP_URL: OPENSANDBOX_URL + '/mcp', OPENSANDBOX_BIN })
     assert.match(output, /\n42\nconsole\.log\(6\*7\)\n/)
     assert.deepEqual([...output.matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort(), matrix.mcpTools.toSorted())
   }
@@ -117,11 +117,11 @@ async function boundaries(opts) {
 
 async function observe() {
   // 只有 tests/accept.sh 创建的测试命名空间才能执行文档中的写操作。
-  assert.match(process.env.RELAY_NAMESPACE, /^relay_test_[a-f0-9]{12}$/)
+  assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_[a-f0-9]{12}$/)
   const { root, client } = await import('./runtime.mjs')
   const user = await client()
   await user.logout()
-  const dir = process.env.RELAY_PROTOCOL_DIR
+  const dir = process.env.OPENSANDBOX_PROTOCOL_DIR
   runExamples(dir)
   await boundaries(user.opts)
   // 只记录清单内的路由模板，不持久化真实 ID、请求头、查询参数或正文。
@@ -144,11 +144,11 @@ if (process.argv[1] === join(runtime, matrix.suites.sdk)) {
 } else {
   checkContract()
   if (process.argv.includes('--live')) {
-    const dir = mkdtempSync(join(tmpdir(), 'relay-contract-'))
+    const dir = mkdtempSync(join(tmpdir(), 'opensandbox-contract-'))
     try {
       execFileSync('bash', ['tests/accept.sh', 'sdk'], {
         cwd: runtime, stdio: 'inherit',
-        env: { ...process.env, RELAY_PROTOCOL_DIR: dir, NODE_OPTIONS: '--import=' + import.meta.url }
+        env: { ...process.env, OPENSANDBOX_PROTOCOL_DIR: dir, NODE_OPTIONS: '--import=' + import.meta.url }
       })
       const seen = new Set(JSON.parse(readFileSync(join(dir, 'routes.json'), 'utf8')))
       assert.deepEqual([...expected].filter(route => !seen.has(route)), [], '未观察到以下 SDK 路由')

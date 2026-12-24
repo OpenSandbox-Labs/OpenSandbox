@@ -121,13 +121,13 @@ pub fn worker_response(result: Result<V>) -> Response {
     }
     let mut response = result.map(Json).into_response();
     if let Ok(header) = HeaderValue::from_str(&span.to_string()) {
-        response.headers_mut().insert("x-relay-span", header);
+        response.headers_mut().insert("x-opensandbox-span", header);
     }
     response
 }
 pub fn receive(headers: &HeaderMap) {
     if let Some(child) = headers
-        .get("x-relay-span")
+        .get("x-opensandbox-span")
         .and_then(|h| serde_json::from_slice::<V>(h.as_bytes()).ok())
     {
         update(|v| {

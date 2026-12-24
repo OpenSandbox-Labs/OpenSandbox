@@ -16,7 +16,7 @@ export function RequestDetail({row,close,actionLabel}){
     ms:r.ms,reason:["team_quota","resize_unknown","outcome_unknown"].includes(r.reason)?r.reason:undefined})
   const filter=q=>go(ops?"audit":"events",{tab:"requests",q})
   const download=()=>open(done=><Editor title="导出诊断证据" close={done} confirm="导出" save={v=>api("requests/"+r.rid+"/export",v)}
-    done={pack=>blobSave("relay-"+r.rid+".json",JSON.stringify(pack,null,2),"application/json")} message="诊断证据已导出">
+    done={pack=>blobSave("opensandbox-"+r.rid+".json",JSON.stringify(pack,null,2),"application/json")} message="诊断证据已导出">
     {(_,f)=><><Facts entries={{请求:r.rid,工作区:r.team||"系统",范围:"单次请求、关联事件、操作人及资源用量"}}/><Reason {...f("reason")}/></>}
   </Editor>)
   return <Modal title="请求详情" close={close} width="lg" footer={<>

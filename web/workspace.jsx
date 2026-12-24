@@ -4,7 +4,7 @@ import { api, useApp, useData, useListState, ops, date, line, desc, Header, Btn,
 
 const roles={viewer:"只读成员",editor:"协作者"}
 // 仅在当前标签页恢复尚未到期的挑战。验证码只保留在输入框中。
-const pendingKey="relay.emailChallenge"
+const pendingKey="opensandbox.emailChallenge"
 function pendingLogin(){
   if(ops)return
   const saved=JSON.parse(sessionStorage.getItem(pendingKey)||"null")
@@ -43,9 +43,9 @@ export function Login({onLogin,error:start}){
   }
   return <main className="flex min-h-dvh items-center justify-center p-6 text-sm">
     <form onSubmit={submit} className="w-full max-w-sm flex flex-col gap-5">
-      <img alt="Relay" src="/assets/relay.svg" className="size-10"/>
+      <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-10"/>
       <h1 className="text-2xl font-semibold">{ops?"沙箱运维中心":challenge?"验证邮箱":"登录智能体沙箱"}</h1>
-      {ops?<p>在服务节点执行 <code>./relay admin</code>，使用生成的一次性链接登录。</p>:<>
+      {ops?<p>在服务节点执行 <code>./opensandbox admin</code>，使用生成的一次性链接登录。</p>:<>
         {challenge?<div className="space-y-4">
           <div className="flex justify-between items-baseline gap-3">
             <span className="wrap-anywhere">{email}</span><Link disabled={busy} onClick={()=>{sessionStorage.removeItem(pendingKey);set(null);fail(null);enter("");resendAt(0)}}>更换邮箱</Link>

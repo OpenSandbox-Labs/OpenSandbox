@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Sandbox } from 'e2b'
 import { assert, client } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const {opts, api, ui, logout} = await client()
 const key = 'fc.sandbox.network.resign-credentials'
 const replace = 'fc.sandbox.network.header-value-replacements'

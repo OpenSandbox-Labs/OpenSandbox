@@ -6,9 +6,9 @@ import { spawnSync } from 'node:child_process'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert,client,root } from './runtime.mjs'
 
-const {RELAY_STATE:state,RELAY_NAMESPACE:ns,RELAY_NODE:node}=process.env
-assert.match(state,/^\/tmp\/relay-ck\.[a-zA-Z0-9]{8}\/state$/)
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
+const {OPENSANDBOX_STATE:state,OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_NODE:node}=process.env
+assert.match(state,/^\/tmp\/opensandbox-ck\.[a-zA-Z0-9]{8}\/state$/)
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(node,'node-local')
 assert.equal(root,'http://127.0.0.1:22180')
 const base=dirname(state)
@@ -29,7 +29,7 @@ function redacted(output){
   for(const field of forbidden)assert.ok(!output.includes(field),'管理员输出或服务日志包含敏感字段')
 }
 function processCall(argv,denied){
-  const r=spawnSync('./relay',argv,{encoding:'utf8',timeout:90000})
+  const r=spawnSync('./opensandbox',argv,{encoding:'utf8',timeout:90000})
   const output=r.stdout+r.stderr
   redacted(output)
   if(denied){
@@ -58,7 +58,7 @@ function legacy(path){
     const file=join(path,part+'.enc')
     const input=readFileSync(file)
     const salt=randomBytes(16)
-    const derive=(secret,version,value)=>createHmac('sha256',secret).update('relay/checkpoint/v'+version).update(value).digest()
+    const derive=(secret,version,value)=>createHmac('sha256',secret).update('opensandbox/checkpoint/v'+version).update(value).digest()
     const old=derive(first.keys[m.keyID],4,input.subarray(0,16))
     const next=derive(session,3,salt)
     const aad=Buffer.from([m.sid,m.generation,m.image,part].join(':'))

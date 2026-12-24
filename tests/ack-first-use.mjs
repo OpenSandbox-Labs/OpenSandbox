@@ -1,4 +1,4 @@
-// J02。SDK 与 CLI 各从空目录接入，操作回执和断线恢复只计入 Relay 原生接口。
+// J02。SDK 与 CLI 各从空目录接入，操作回执和断线恢复只计入 OpenSandbox 原生接口。
 import { execFileSync } from 'node:child_process'
 import { randomInt, randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -19,13 +19,13 @@ async function customer(mode) {
   const { default: assert } = await import('node:assert/strict')
   const { readFileSync, writeFileSync } = await import('node:fs')
   const { spawnSync } = await import('node:child_process')
-  const { E2B_API_KEY: apiKey, RELAY_URL: url } = process.env
+  const { E2B_API_KEY: apiKey, OPENSANDBOX_URL: url } = process.env
   assert.notEqual(process.getuid(), 0)
   const result = { amounts: [], exitCodes: [] }
   const sdk = mode === 'sdk' ? await import('@e2b/code-interpreter') : null
   const start = performance.now()
   function cli(args, expected = 0) {
-    const r = spawnSync('relayctl', args, { encoding: 'utf8', timeout: 245_000 })
+    const r = spawnSync('opensandboxctl', args, { encoding: 'utf8', timeout: 245_000 })
     const log = r.stdout + r.stderr
     assert.ok(!log.includes(apiKey) && !/envdAccessToken|trafficAccessToken/.test(log))
     assert.equal(r.status, expected)
@@ -43,9 +43,9 @@ async function customer(mode) {
       result[name] = version
     }
   } else {
-    const version = spawnSync('relayctl', ['--version'], { encoding: 'utf8' })
+    const version = spawnSync('opensandboxctl', ['--version'], { encoding: 'utf8' })
     assert.equal(version.status, 0)
-    assert.match(version.stdout.trim(), /^relayctl \d+\.\d+\.\d+$/)
+    assert.match(version.stdout.trim(), /^opensandboxctl \d+\.\d+\.\d+$/)
     result.version = version.stdout.trim()
   }
   const box = sdk && await sdk.Sandbox.create('code-interpreter-v1', {
@@ -94,14 +94,14 @@ async function customer(mode) {
 
 function firstUse(mode, key, url) {
   const uid = randomInt(500000, 200000000)
-  const tmp = mkdtempSync('/tmp/relay-first-use-')
+  const tmp = mkdtempSync('/tmp/opensandbox-first-use-')
   const cwd = join(tmp, 'work')
   const env = { PATH: tmp + ':/usr/bin:/bin', HOME: cwd, LANG: 'C.UTF-8' }
   try {
     chmodSync(tmp, 0o711)
     mkdirSync(cwd, { mode: 0o700 })
     assert.deepEqual(readdirSync(cwd), [])
-    for (const [src, name] of [[process.execPath, 'node'], ['client/target/debug/relayctl', 'relayctl']]) {
+    for (const [src, name] of [[process.execPath, 'node'], ['client/target/debug/opensandboxctl', 'opensandboxctl']]) {
       copyFileSync(src, join(tmp, name))
       chmodSync(join(tmp, name), 0o755)
     }
@@ -115,7 +115,7 @@ function firstUse(mode, key, url) {
     const args = ['--reuid=' + uid, '--regid=' + uid, '--clear-groups', '--no-new-privs',
       'node', '--input-type=module', '-e', 'await (' + customer.toString() + ')("' + mode + '")']
     const out = execFileSync('/usr/bin/setpriv', args, { cwd, encoding: 'utf8', stdio: 'pipe', timeout: 600_000,
-      env: { ...env, E2B_API_KEY: key, RELAY_URL: url, RELAY_HTTP_TIMEOUT_SECS: '240' } })
+      env: { ...env, E2B_API_KEY: key, OPENSANDBOX_URL: url, OPENSANDBOX_HTTP_TIMEOUT_SECS: '240' } })
     assert.ok(!out.includes(key))
     return JSON.parse(out)
   } finally {
@@ -124,8 +124,8 @@ function firstUse(mode, key, url) {
 }
 
 async function run() {
-  assert.match(process.env.RELAY_NAMESPACE, /^relay_test_[a-f0-9]{12}$/)
-  assert.equal(root, 'http://127.0.0.1:' + process.env.RELAY_PORT)
+  assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_[a-f0-9]{12}$/)
+  assert.equal(root, 'http://127.0.0.1:' + process.env.OPENSANDBOX_PORT)
   const second = await testReplica()
   assert.notEqual(root, second)
   const u = await client(), other = await client('other')

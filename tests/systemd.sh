@@ -4,15 +4,15 @@ set -Eeuo pipefail
 trap 'echo "systemd 验收失败，第 $LINENO 行" >&2' ERR
 umask 077
 cd "$(dirname "$0")/.."
-bin=$PWD/target/debug/relay
+bin=$PWD/target/debug/opensandbox
 [[ $EUID == 0 && -d /run/systemd/system && -x $bin && -s .cache/image ]]
 export PATH="$PWD/.cache/tools/bin:$PATH"
-unset RELAY_DATABASE_URL RELAY_REDIS_URL RELAY_TLS_PUBLIC_PORT RELAY_TEST_SMTP RELAY_ONCALL_PORT RELAY_OTLP_PORT
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}" RELAY_NODE=node-local RELAY_WITH_MONITOR=0 RELAY_DB_MODE=external
+unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_TLS_PUBLIC_PORT OPENSANDBOX_TEST_SMTP OPENSANDBOX_ONCALL_PORT OPENSANDBOX_OTLP_PORT
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}" OPENSANDBOX_NODE=node-local OPENSANDBOX_WITH_MONITOR=0 OPENSANDBOX_DB_MODE=external
 suffix=$(openssl rand -hex 6)
-prefix=relay-test-$suffix
-export RELAY_NAMESPACE="relay_test_$suffix"
-run="$RELAY_STATE/runs/$RELAY_NAMESPACE"
+prefix=opensandbox-test-$suffix
+export OPENSANDBOX_NAMESPACE="opensandbox_test_$suffix"
+run="$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
 units=("$prefix-worker.service" "$prefix-exporter.service" "$prefix-api.service")
 # 共享部署机可能正运行独立的 ACK 专项。跳过已占用的端口组，绝不干预现有监听者。
 start=$((RANDOM % 25))
@@ -21,9 +21,9 @@ for ((offset=0; offset<25; offset++)); do
   [[ -n $(ss -H -lnt "( sport >= :$base and sport <= :$((base+3)) )") ]] || break
 done
 if (( offset==25 ));then echo '21900–21999 无连续四个空闲演练端口' >&2;exit 1;fi
-export RELAY_PORT=$base RELAY_WORKER_PORT=$((base+1)) RELAY_EXPORTER_PORT=$((base+2)) RELAY_TLS_PORT=$((base+3))
-export RELAY_URL=http://127.0.0.1:$base
-[[ -z $(ss -H -lnt "( sport >= :$base and sport <= :$RELAY_TLS_PORT )") ]]
+export OPENSANDBOX_PORT=$base OPENSANDBOX_WORKER_PORT=$((base+1)) OPENSANDBOX_EXPORTER_PORT=$((base+2)) OPENSANDBOX_TLS_PORT=$((base+3))
+export OPENSANDBOX_URL=http://127.0.0.1:$base
+[[ -z $(ss -H -lnt "( sport >= :$base and sport <= :$OPENSANDBOX_TLS_PORT )") ]]
 [[ ! -e $run ]]
 ctl() { systemctl --system --no-pager "$@"; }
 absent() {
@@ -39,12 +39,12 @@ manual=0
 cleanup() {
   local result=$?
   trap - EXIT
-  [[ $RELAY_NAMESPACE == "relay_test_$suffix" && $suffix =~ ^[a-f0-9]{12}$ ]]
-  if [[ -d $run/systemd ]]; then ./relay systemd uninstall; fi
+  [[ $OPENSANDBOX_NAMESPACE == "opensandbox_test_$suffix" && $suffix =~ ^[a-f0-9]{12}$ ]]
+  if [[ -d $run/systemd ]]; then ./opensandbox systemd uninstall; fi
   if (( manual )); then "$bin" down; fi
   absent
   "$bin" clean-test
-  [[ ! -e $run && -z $(ss -H -lnt "( sport >= :$base and sport <= :$RELAY_TLS_PORT )") ]]
+  [[ ! -e $run && -z $(ss -H -lnt "( sport >= :$base and sport <= :$OPENSANDBOX_TLS_PORT )") ]]
   if (( result == 0 )); then echo 'PASS 三个临时单元、测试空间和端口均已回收'; fi
   exit "$result"
 }
@@ -54,11 +54,11 @@ denied() {
 }
 access() {
   local link
-  ./relay status >/dev/null
-  link=$(./relay link)
-  [[ $link == "$RELAY_URL/sandbox/instances#login="?* ]]
-  link=$(./relay admin)
-  [[ $link == "$RELAY_URL/admin#login="?* ]]
+  ./opensandbox status >/dev/null
+  link=$(./opensandbox link)
+  [[ $link == "$OPENSANDBOX_URL/sandbox/instances#login="?* ]]
+  link=$(./opensandbox admin)
+  [[ $link == "$OPENSANDBOX_URL/admin#login="?* ]]
 }
 # 只向当前随机实例发送演示凭证，复用验收客户端的实例校验。日志不输出鉴权信息。
 session() {
@@ -112,44 +112,44 @@ crash() {
   return 1
 }
 
-echo "验收空间 $RELAY_NAMESPACE，端口 $base 到 $RELAY_TLS_PORT"
+echo "验收空间 $OPENSANDBOX_NAMESPACE，端口 $base 到 $OPENSANDBOX_TLS_PORT"
 # 相同端口不得安装。伪造的旧 PID 记录指向本脚本，安装时只能按启动时刻和进程身份判为失效。
-denied env RELAY_WORKER_PORT="$RELAY_PORT" ./relay systemd install
+denied env OPENSANDBOX_WORKER_PORT="$OPENSANDBOX_PORT" ./opensandbox systemd install
 # 私有配置写入中途失败也必须回滚，不能留下阻断手动模式的标记。
-denied env RELAY_CLUSTER_ENDPOINTS="bad'entry" ./relay systemd install
+denied env OPENSANDBOX_CLUSTER_ENDPOINTS="bad'entry" ./opensandbox systemd install
 [[ ! -e $run/systemd ]]
 absent
-printf '%s 1\n' "$$" > "$run/serve-$RELAY_PORT.pid"
-./relay systemd install
-./relay systemd install
-./relay systemd status >/dev/null
+printf '%s 1\n' "$$" > "$run/serve-$OPENSANDBOX_PORT.pid"
+./opensandbox systemd install
+./opensandbox systemd install
+./opensandbox systemd status >/dev/null
 [[ $(stat -c '%u %a' "$run/systemd/env") == '0 600' ]]
 access
-( unset RELAY_PORT RELAY_WORKER_PORT RELAY_EXPORTER_PORT RELAY_WITH_MONITOR; access )
-denied ./relay down
+( unset OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_EXPORTER_PORT OPENSANDBOX_WITH_MONITOR; access )
+denied ./opensandbox down
 denied "$bin" worker-down
 denied "$bin" api-up
 sid=$(session 0)
 [[ $sid =~ ^rl-[a-f0-9]+$ ]]
-crash "${units[2]}" "$RELAY_PORT" "serve-$RELAY_PORT.pid"
-crash "${units[1]}" "$RELAY_EXPORTER_PORT" "exporter-$RELAY_PORT.pid"
-crash "${units[0]}" "$RELAY_WORKER_PORT" "worker-$RELAY_NODE.pid"
+crash "${units[2]}" "$OPENSANDBOX_PORT" "serve-$OPENSANDBOX_PORT.pid"
+crash "${units[1]}" "$OPENSANDBOX_EXPORTER_PORT" "exporter-$OPENSANDBOX_PORT.pid"
+crash "${units[0]}" "$OPENSANDBOX_WORKER_PORT" "worker-$OPENSANDBOX_NODE.pid"
 access
 session 1
-./relay systemd restart
+./opensandbox systemd restart
 session 2
-./relay systemd stop
-denied ./relay start
-./relay systemd start
+./opensandbox systemd stop
+denied ./opensandbox start
+./opensandbox systemd start
 session 3
 echo 'PASS 服务重启和停启保留会话、变量和工作盘'
-./relay systemd uninstall
+./opensandbox systemd uninstall
 absent
 manual=1
-./relay start
-denied ./relay systemd install
+./opensandbox start
+denied ./opensandbox systemd install
 access
 session 4
-./relay down
+./opensandbox down
 manual=0
 echo 'PASS 手动模式与托管模式互斥，卸载后可手动恢复原会话'

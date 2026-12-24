@@ -7,10 +7,10 @@ import {createServer} from 'node:https'
 import {Sandbox} from 'e2b'
 import {assert,client} from './runtime.mjs'
 
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state}=process.env
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state}=process.env
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client()
-const run=state+'/runs/'+ns, hostname=ns.replaceAll('_','-')+'.relay-id.test'
+const run=state+'/runs/'+ns, hostname=ns.replaceAll('_','-')+'.opensandbox-id.test'
 const random=()=>randomBytes(24).toString('hex')
 const agent='agent'+random().slice(0,8), alias=agent+'--service'
 const target='httpbingo.org', tokenUrl='https://'+hostname+':22415/token'
@@ -29,7 +29,7 @@ let mode='ok', calls=0, redirects=0, box, key, secret, issuer
 const issue=()=>owner.ui('secrets',{name:alias,value:JSON.stringify(config)})
 const rejected=(promise,...statuses)=>assert.rejects(promise,e=>statuses.includes(e.statusCode??e.status))
 try {
-  openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','m2m-ca.key','-out','m2m-ca.pem','-days','1','-subj','/CN=Relay M2M Test','-addext','basicConstraints=critical,CA:TRUE')
+  openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout','m2m-ca.key','-out','m2m-ca.pem','-days','1','-subj','/CN=OpenSandbox M2M Test','-addext','basicConstraints=critical,CA:TRUE')
   openssl('req','-newkey','rsa:2048','-nodes','-keyout','m2m.key','-out','m2m.csr','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+hostname)
   openssl('x509','-req','-in','m2m.csr','-CA','m2m-ca.pem','-CAkey','m2m-ca.key','-set_serial','1','-copy_extensions','copy','-days','1','-out','m2m.pem')
   issuer=createServer({key:readFileSync(run+'/m2m.key'),cert:readFileSync(run+'/m2m.pem')},async(req,res)=>{
@@ -38,7 +38,7 @@ try {
     for await(const chunk of req)raw+=chunk
     const form=new URLSearchParams(raw)
     if(req.method!=='POST'||req.headers.host!==hostname+':22415'||req.headers.authorization||
-      req.headers['x-api-key']||req.headers['x-relay-session']||form.get('grant_type')!=='client_credentials'||
+      req.headers['x-api-key']||req.headers['x-opensandbox-session']||form.get('grant_type')!=='client_credentials'||
       form.get('client_id')!==config.clientId||form.get('client_secret')!==config.clientSecret||
       form.get('scope')!==expectedScope||form.get('audience')!==config.audience){
       return res.writeHead(400).end()

@@ -1,7 +1,7 @@
 // 浏览器和网页服务都运行在待测沙箱内，本脚本只向自有测试命名空间调用 HTTP API。
 import { client, request, assert, until } from './runtime.mjs'
 import { createHash, randomBytes } from 'node:crypto'
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 
 const owner=await client(), peer=await client(), other=await client('other')
 const ids=[]

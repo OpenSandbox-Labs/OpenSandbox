@@ -2,9 +2,9 @@
 import { Sandbox } from '@e2b/code-interpreter'
 import { client, assert } from './runtime.mjs'
 import { execFileSync } from 'node:child_process'
-const ns = process.env.RELAY_K8S_NAMESPACE
-assert.equal(process.env.RELAY_EXECUTOR, 'kubernetes')
-const get = (...args) => JSON.parse(execFileSync(process.env.RELAY_KUBECTL,
+const ns = process.env.OPENSANDBOX_K8S_NAMESPACE
+assert.equal(process.env.OPENSANDBOX_EXECUTOR, 'kubernetes')
+const get = (...args) => JSON.parse(execFileSync(process.env.OPENSANDBOX_KUBECTL,
   ['get', ...args, '-n', ns, '-o', 'json', '--request-timeout=12s'], {maxBuffer: 16*1024*1024}))
 const c = await client()
 let box
@@ -15,13 +15,13 @@ try {
   box = await Sandbox.create('base', {...c.opts,timeoutMs:180000})
   const createMs = elapsed()
   let outputMs
-  const r = await box.commands.run('printf relay-locality', {onStdout: s => { if(s) outputMs ??= elapsed() }})
+  const r = await box.commands.run('printf opensandbox-locality', {onStdout: s => { if(s) outputMs ??= elapsed() }})
   const doneMs = elapsed()
-  assert.equal(r.stdout,'relay-locality')
+  assert.equal(r.stdout,'opensandbox-locality')
   assert.ok(outputMs !== undefined, '未收到 SDK stdout 回调')
   console.log(JSON.stringify({started, createMs, outputMs, doneMs}))
   // 并发创建时不能拿其他应用或沙箱的事件作为本次证据。
-  const pods = get('pods','-l','relay.io/session='+box.sandboxId).items
+  const pods = get('pods','-l','opensandbox.io/session='+box.sandboxId).items
   assert.equal(pods.length,1)
   const p = pods[0]
   const node = get('node',p.spec.nodeName)
@@ -29,10 +29,10 @@ try {
   // 调度器和 kubelet 时钟可能有偏差，保留原始时间，客户端耗时单独用单调钟。
   const preferred = p.spec.affinity?.podAffinity?.preferredDuringSchedulingIgnoredDuringExecution
   const image = p.spec.containers[0].image
-  const labels = {'app.kubernetes.io/name':'relay-image-cache','relay.io/cache-digest':image.split('@sha256:')[1].slice(0,32)}
+  const labels = {'app.kubernetes.io/name':'opensandbox-image-cache','opensandbox.io/cache-digest':image.split('@sha256:')[1].slice(0,32)}
   const selector = Object.entries(labels).map(([k,v])=>k+'='+v).join(',')
   const cache = get('pods','-l',selector,'--field-selector','spec.nodeName='+p.spec.nodeName).items.find(item=>
-    item.metadata.ownerReferences?.some(o=>o.kind==='DaemonSet' && o.name==='relay-image-cache') &&
+    item.metadata.ownerReferences?.some(o=>o.kind==='DaemonSet' && o.name==='opensandbox-image-cache') &&
     item.spec.containers.some(c=>c.image===image) && item.status.conditions?.some(c=>c.type==='Ready' && c.status==='True'))
   console.log(JSON.stringify({node:p.spec.nodeName, nodeCreated:node.metadata.creationTimestamp,
     preferred, cacheReady:!!cache,

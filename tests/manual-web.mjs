@@ -1,9 +1,9 @@
 import { chromium } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { assert, client, root, request } from './runtime.mjs'
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client()
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath})
 try {
   const ctx=await browser.newContext({viewport:{width:1440,height:900},permissions:['clipboard-read','clipboard-write']})
@@ -60,7 +60,7 @@ try {
   await page.getByRole('navigation',{name:'沙箱导航'}).waitFor()
   await chooser.getByText(team.name,{exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'发送验证码'}).count(),0)
-  assert.equal(await page.evaluate(()=>localStorage.getItem('relay.tenant')),null)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('opensandbox.tenant')),null)
   // 未登录的新标签页不能借用原标签页的会话。
   const guest=await ctx.newPage()
   await guest.goto(root+'/help#keys')

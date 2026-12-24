@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const {
-  RELAY_HA_A: a, RELAY_HA_B: b, RELAY_HA_ID_A: original, RELAY_HA_ID_B: survivor,
-  RELAY_HA_SECRETS: dir, RELAY_HA_MARKER: marker, RELAY_NAMESPACE: ns
+  OPENSANDBOX_HA_A: a, OPENSANDBOX_HA_B: b, OPENSANDBOX_HA_ID_A: original, OPENSANDBOX_HA_ID_B: survivor,
+  OPENSANDBOX_HA_SECRETS: dir, OPENSANDBOX_HA_MARKER: marker, OPENSANDBOX_NAMESPACE: ns
 } = process.env
 const requestTimeoutMs = 240_000
 const proof = { checks: [] }
@@ -20,7 +20,7 @@ function pass(label) {
 }
 const file = name => readFileSync(join(dir, name), 'utf8').trim()
 const apiKey = key => ({ 'x-api-key': key })
-const auth = session => ({ 'x-relay-session': session })
+const auth = session => ({ 'x-opensandbox-session': session })
 const sandbox = id => '/sandboxes/' + id
 
 async function ready(url, expected) {
@@ -46,7 +46,7 @@ async function login(source, destination, key, admin = false) {
     ? await request(source, '/admin/tickets', { 'x-admin-key': key }, { role: 'viewer' })
     : await request(source, '/ops/tickets', apiKey(key), {})
   assert.ok(ticket)
-  const header = { 'x-relay-ticket': ticket }
+  const header = { 'x-opensandbox-ticket': ticket }
   const { session } = await request(destination, '/ops/login', header, {})
   assert.ok(session)
   await request(source, '/ops/login', header, {}, 'POST', [401])
@@ -86,7 +86,7 @@ async function code(box, source, expected) {
 
 async function run() {
   assert.match(marker, /^[a-f0-9]{12}$/)
-  assert.equal(ns, 'relay_test_' + marker)
+  assert.equal(ns, 'opensandbox_test_' + marker)
   for (const url of [a, b]) {
     assert.match(url, /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
     assert.equal(new URL(url).origin, url)
@@ -187,7 +187,7 @@ async function run() {
     await checkQuota(b, session, baseline, info)
     pass('声明 Kubernetes 能力，拒绝不支持的 KVM 约束，旧会话和两级配额不变')
     stage = '替换 API'
-    console.log('RELAY_HA_REPLACE_A')
+    console.log('OPENSANDBOX_HA_REPLACE_A')
     // 交接期间只对 B 发送认证流量，不把旧凭据交给尚未核验的新监听者。
     assert.equal(await peer.files.read(path), marker)
     await code(peer, '++continuity', 41)

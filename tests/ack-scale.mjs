@@ -9,7 +9,7 @@ const env = process.env
 const args = process.argv.slice(2)
 assert.ok(!args.length || (args.length === 1 && args[0] === '--run'), '用法：node tests/ack-scale.mjs [--run]')
 function number(name, fallback, min, max) {
-  const n = Number(env['RELAY_ACK_SCALE_' + name] ?? fallback)
+  const n = Number(env['OPENSANDBOX_ACK_SCALE_' + name] ?? fallback)
   assert.ok(Number.isSafeInteger(n) && n >= min && n <= max, name + ' 范围 ' + min + '–' + max)
   return n
 }
@@ -76,7 +76,7 @@ function elasticity(samples, rows) {
 const shell = promisify(execFile)
 async function readList(path) {
   // 只读固定资源路径。kubectl 的错误和原始对象可能包含内部地址或凭据，禁止原样输出。
-  const { stdout } = await shell(env.RELAY_KUBECTL || 'kubectl', ['--request-timeout=10s', 'get', '--raw', path],
+  const { stdout } = await shell(env.OPENSANDBOX_KUBECTL || 'kubectl', ['--request-timeout=10s', 'get', '--raw', path],
     { timeout: 15000, maxBuffer: 16 * 1024 * 1024 })
   const { items } = JSON.parse(stdout)
   assert.ok(Array.isArray(items))
@@ -85,9 +85,9 @@ async function readList(path) {
 const ready = obj => obj.status.conditions?.some(c => c.type === 'Ready' && c.status === 'True')
 async function pool(round, phase) {
   const key = 'alibabacloud.com/nodepool-id'
-  const selector = key + '=' + env.RELAY_K8S_NODEPOOL
+  const selector = key + '=' + env.OPENSANDBOX_K8S_NODEPOOL
   const nodes = await readList('/api/v1/nodes?labelSelector=' + encodeURIComponent(selector))
-  assert.ok(nodes.every(n => n.metadata.labels[key] === env.RELAY_K8S_NODEPOOL && n.metadata.uid))
+  assert.ok(nodes.every(n => n.metadata.labels[key] === env.OPENSANDBOX_K8S_NODEPOOL && n.metadata.uid))
   // 仅保留运行批次中使用的节点创建时间，不保留名称、地域内地址和供应商 ID。
   for (const node of nodes) {
     report.nodeCreated ??= {}
@@ -109,14 +109,14 @@ async function waitFor(check, seconds, label) {
 }
 async function pod(sid, active) {
   assert.match(sid, /^rl-[a-f0-9]{20}$/)
-  const selector = 'app.kubernetes.io/name=relay-sandbox,relay.io/session=' + sid
-  const path = '/api/v1/namespaces/' + env.RELAY_K8S_NAMESPACE + '/pods?labelSelector=' + encodeURIComponent(selector)
+  const selector = 'app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/session=' + sid
+  const path = '/api/v1/namespaces/' + env.OPENSANDBOX_K8S_NAMESPACE + '/pods?labelSelector=' + encodeURIComponent(selector)
   return waitFor(async () => {
     const pods = await readList(path)
     for (const p of pods) {
-      assert.equal(p.metadata.namespace, env.RELAY_K8S_NAMESPACE)
-      assert.equal(p.metadata.labels['relay.io/session'], sid)
-      assert.equal(p.metadata.labels['app.kubernetes.io/name'], 'relay-sandbox')
+      assert.equal(p.metadata.namespace, env.OPENSANDBOX_K8S_NAMESPACE)
+      assert.equal(p.metadata.labels['opensandbox.io/session'], sid)
+      assert.equal(p.metadata.labels['app.kubernetes.io/name'], 'opensandbox-sandbox')
     }
     // 终止中的 Pod 也要消失。单看 phase 或 Ready 为假无法证明资源已经回收。
     if (!active) return pods.length === 0
@@ -193,7 +193,7 @@ const js = async (box, code) => {
   assert.equal(result.error, undefined)
   return result.text
 }
-const file = '/home/user/relay-ack-scale'
+const file = '/home/user/opensandbox-ack-scale'
 
 async function create(slot, Sandbox) {
   const { row, user, marker, seed } = slot
@@ -248,7 +248,7 @@ async function capture(slot, phase, nodes) {
   row[phase] = { ...observed, nodeUID, generation: info.generation, metrics: await metrics(box, row.shape, Date.now()) }
   if (config.requestedCPU) {
     // 用同一 Pod 的事件验证“资源不足 → 扩池 → 落点”，不采集事件正文与集群地址。
-    const events = await readList('/api/v1/namespaces/'+env.RELAY_K8S_NAMESPACE+'/events?fieldSelector='+
+    const events = await readList('/api/v1/namespaces/'+env.OPENSANDBOX_K8S_NAMESPACE+'/events?fieldSelector='+
       encodeURIComponent('involvedObject.uid='+observed.uid))
     const relevant = events.filter(e=>e.involvedObject?.uid===observed.uid)
     const event = (reason,match=()=>true) => relevant.find(e=>e.reason===reason && match(e.message))?.metadata.creationTimestamp
@@ -371,11 +371,11 @@ async function runRound(n, users, Sandbox) {
 }
 
 async function live() {
-  assert.match(env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
-  assert.match(env.RELAY_K8S_NAMESPACE || '', /^[a-z0-9][a-z0-9-]{0,45}$/)
-  assert.equal(env.RELAY_EXECUTOR, 'kubernetes')
-  assert.ok(/^[a-zA-Z0-9_-]{1,63}$/.test(env.RELAY_K8S_NODEPOOL || ''), '需指定业务节点池')
-  assert.equal(env.RELAY_URL, 'http://127.0.0.1:' + env.RELAY_PORT)
+  assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
+  assert.match(env.OPENSANDBOX_K8S_NAMESPACE || '', /^[a-z0-9][a-z0-9-]{0,45}$/)
+  assert.equal(env.OPENSANDBOX_EXECUTOR, 'kubernetes')
+  assert.ok(/^[a-zA-Z0-9_-]{1,63}$/.test(env.OPENSANDBOX_K8S_NODEPOOL || ''), '需指定业务节点池')
+  assert.equal(env.OPENSANDBOX_URL, 'http://127.0.0.1:' + env.OPENSANDBOX_PORT)
   const { client, save } = await import('./runtime.mjs')
   const { Sandbox } = await import('@e2b/code-interpreter')
   const users = []
@@ -425,7 +425,7 @@ function simulate() {
   assert.deepEqual([result.accepted, result.rejected429, result.createFailures, result.crossNode.observed], [2, 1, 1, 1])
   const samples = [['a'], ['a', 'b'], ['a']].map(uids => ({ total: uids.length, uids }))
   assert.deepEqual(elasticity(samples, rows), { initial: 1, peak: 2, final: 1, added: 1, hosted: 1, hostedThenRemoved: 1 })
-  console.log('SIMULATION ONLY · 配额、分位、拒绝分类与节点观测判定通过，未连接 Relay 或集群。', JSON.stringify(config))
+  console.log('SIMULATION ONLY · 配额、分位、拒绝分类与节点观测判定通过，未连接 OpenSandbox 或集群。', JSON.stringify(config))
 }
 
 if (args.length) await live()

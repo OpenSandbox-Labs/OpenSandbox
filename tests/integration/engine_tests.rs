@@ -13,7 +13,7 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Result<Self> {
         assert!(
-            scope().starts_with("relay_test_"),
+            scope().starts_with("opensandbox_test_"),
             "仅在独立 test 命名空间启动测试实例"
         );
         let e = Engine::new()?;
@@ -42,7 +42,7 @@ impl Fixture {
             protect_background: true,
             meta: Default::default(),
             env_owner: String::new(),
-            env: [("TOOL_NAME".to_string(), "relay".to_string())].into(),
+            env: [("TOOL_NAME".to_string(), "opensandbox".to_string())].into(),
             mounts: vec![],
             start: String::new(),
             ready: String::new(),
@@ -127,7 +127,7 @@ fn live_resize_restore_and_clone() -> Result<()> {
     let procs = || std::fs::read_to_string(cg.join("cgroup.procs")).unwrap();
     let pids = procs();
     assert!(!pids.is_empty());
-    assert_eq!(f.cell("import os; state=[40]; out=open('proof','w+'); out.write('A');out.flush();os.environ['TOOL_NAME']")?,"'relay'");
+    assert_eq!(f.cell("import os; state=[40]; out=open('proof','w+'); out.write('A');out.flush();os.environ['TOOL_NAME']")?,"'opensandbox'");
     let larger = Shape {
         cpu: 1.5,
         memory: 512,
@@ -225,8 +225,8 @@ fn isolated_browser_uses_private_cdp() -> Result<()> {
             test -d downloads
             test "$(stat -c '%u:%a' /tmp/chromium-*)" = 1001:700
             if ls /tmp/chromium-*/; then exit 3; fi
-            if /bin/relay-guest browser-init; then exit 4; fi
-            echo '{{"op":"browser","action":"stop"}}' | /bin/relay-guest | grep -q 403
+            if /bin/opensandbox-guest browser-init; then exit 4; fi
+            echo '{{"op":"browser","action":"stop"}}' | /bin/opensandbox-guest | grep -q 403
         "#
         ))?;
         assert_eq!(audit["exitCode"], 0, "{audit}");

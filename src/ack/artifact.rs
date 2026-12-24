@@ -12,7 +12,7 @@ pub(super) fn prepare(s: &Session) -> Result<()> {
     // 只读批准制品的摘要目录。先复核控制器的缓存，损坏时不向执行 Pod 发送任何字节。
     artifact.mounts()?;
     let mut child = super::transfer(&s.id, true)
-        .args(["/relay/relay", "pod-artifact", &s.id])
+        .args(["/opensandbox/opensandbox", "pod-artifact", &s.id])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

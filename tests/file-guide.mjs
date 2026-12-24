@@ -3,7 +3,7 @@ import { Sandbox } from 'e2b'
 import { assert, client, root, sleep } from './runtime.mjs'
 import { gzipSync } from 'node:zlib'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const me = await client()
 const box = await Sandbox.create('base', { ...me.opts, timeoutMs: 240000 })
 const dir = '/home/user/guide'

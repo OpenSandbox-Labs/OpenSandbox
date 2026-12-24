@@ -9,7 +9,7 @@ use url::Url;
 
 pub async fn stdio() -> anyhow::Result<()> {
     let url = Url::parse(&store::env_or(
-        "RELAY_MCP_URL",
+        "OPENSANDBOX_MCP_URL",
         &format!("{}/mcp", store::url(store::api_port())),
     ))?;
     ensure!(
@@ -21,7 +21,7 @@ pub async fn stdio() -> anyhow::Result<()> {
             && url.query().is_none()
             && url.fragment().is_none()
             && url.path() == "/mcp",
-        "RELAY_MCP_URL 必须为 HTTPS 或本机回环 /mcp 地址"
+        "OPENSANDBOX_MCP_URL 必须为 HTTPS 或本机回环 /mcp 地址"
     );
     let key = std::env::var("E2B_API_KEY").context("缺少 E2B_API_KEY")?;
     ensure!(!key.is_empty(), "缺少 E2B_API_KEY");

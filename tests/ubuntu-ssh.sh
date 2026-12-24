@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 id=$(cat .cache/clean-vm/id)
 [[ "$id" =~ ^[a-f0-9]{12}$ ]]
-exec docker exec -i "relay-ubuntu-$id" bash -ec '
+exec docker exec -i "opensandbox-ubuntu-$id" bash -ec '
   exec 4<>/dev/tcp/127.0.0.1/9922
   cat <&4 &
-  relay_reader=$!
-  trap "kill $relay_reader 2>/dev/null || true" EXIT
+  opensandbox_reader=$!
+  trap "kill $opensandbox_reader 2>/dev/null || true" EXIT
   cat >&4
 '

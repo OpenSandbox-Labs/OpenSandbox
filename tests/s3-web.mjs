@@ -4,9 +4,9 @@ import { assert,root } from './runtime.mjs'
 
 // 仅使用当前验收空间的短期会话访问本机控制台，不让浏览器直连对象存储。
 export async function verifyStorageUi({user,box}){
-  assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-  assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+  assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   assert.ok(executablePath,'需要本机 Chromium')
   const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-gpu','--disable-sync','--disable-default-apps','--disable-extensions']})
   try {
@@ -16,7 +16,7 @@ export async function verifyStorageUi({user,box}){
     page.on('pageerror',e=>errors.push(e.name))
     page.on('response',r=>{if(!r.ok())errors.push(r.status())})
     await page.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
-    await page.addInitScript(value=>sessionStorage.setItem('relay.tenant',value),user.login['x-relay-session'])
+    await page.addInitScript(value=>sessionStorage.setItem('opensandbox.tenant',value),user.login['x-opensandbox-session'])
     await page.goto(root+'/sandbox/volumes')
     await page.getByRole('link',{name:'对象存储'}).click()
     const button=(scope,name)=>scope.getByRole('button',{name,exact:true})

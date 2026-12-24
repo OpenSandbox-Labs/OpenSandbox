@@ -44,7 +44,7 @@ pub async fn with_tokens(st: &Store, u: &User, mut info: V) -> Result<V> {
         }
         let bound:Option<String>=sqlx::query_scalar("SELECT substr(name,3) FROM objects WHERE kind='domain' AND team=$1 AND name LIKE '*.%' AND data->>'status'='ready' ORDER BY updated DESC,id LIMIT 1")
            .bind(&u.team).fetch_optional(&st.db).await?;
-        let tls = port("RELAY_TLS_PUBLIC_PORT", port("RELAY_TLS_PORT", 18443));
+        let tls = port("OPENSANDBOX_TLS_PUBLIC_PORT", port("OPENSANDBOX_TLS_PORT", 18443));
         info["domain"] = json!(match bound {
             Some(host) if tls == 443 => host,
             Some(host) if tls > 0 => format!("{host}:{tls}"),
@@ -138,14 +138,14 @@ pub async fn login(
         }
         "redeem" => {
             // GETDEL 确保跨副本单次兑换。浏览器不会拿到签发票据所用的长期凭据。
-            let key = st.key(&format!("ticket:{}", digest(header(h, "x-relay-ticket"))));
+            let key = st.key(&format!("ticket:{}", digest(header(h, "x-opensandbox-ticket"))));
             let raw: Option<String> = redis::cmd("GETDEL").arg(key).query_async(&mut rc).await?;
             let u: User = serde_json::from_str(&raw.ok_or_else(Fault::login)?)?;
             st.audit(&u, "login", &u.account, "短期票据", rid).await?;
             issue(st, &u, false).await
         }
         "logout" => {
-            rc.del::<_, ()>(st.key(&format!("session:{}", digest(header(h, "x-relay-session")))))
+            rc.del::<_, ()>(st.key(&format!("session:{}", digest(header(h, "x-opensandbox-session")))))
                 .await?;
             Ok(json!({}))
         }
@@ -157,7 +157,7 @@ pub async fn login(
 pub async fn authenticate(st: &Store, h: &HeaderMap, ip: IpAddr, path: &str) -> Result<User> {
     let admin = path.starts_with("/admin/api/");
     let console = path.starts_with("/console/");
-    let session = header(h, "x-relay-session");
+    let session = header(h, "x-opensandbox-session");
     let sid = header(h, "e2b-sandbox-id");
     let guest = matches!(path, "/health" | "/execute" | "/files" | "/contexts")
         || path.starts_with("/process.Process/")
@@ -194,7 +194,7 @@ pub async fn authenticate(st: &Store, h: &HeaderMap, ip: IpAddr, path: &str) -> 
         return crate::workspace::scope_session(
             st,
             u,
-            header(h, "x-relay-team"),
+            header(h, "x-opensandbox-team"),
             &format!("s-{}", digest(session)),
         )
         .await;
@@ -317,7 +317,7 @@ fn access(key: &V, ip: IpAddr) -> Result<()> {
         return Err(Fault::denied());
     }
     if let Some(vpc) = key["vpc"].as_str().filter(|s| !s.is_empty()) {
-        let mapped = env_or("RELAY_VPC_CIDRS", "")
+        let mapped = env_or("OPENSANDBOX_VPC_CIDRS", "")
             .split(',')
             .filter_map(|s| s.split_once('='))
             .any(|(id, cidr)| {

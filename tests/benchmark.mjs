@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { assert, sleep, client, timed, until, save } from './runtime.mjs'
 import { existsSync,readFileSync } from 'node:fs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-const pairs=Number(process.env.RELAY_BENCH_PAIRS||10)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+const pairs=Number(process.env.OPENSANDBOX_BENCH_PAIRS||10)
 assert.ok(Number.isInteger(pairs)&&pairs>=1&&pairs<=20)
 const data={timeUTC:new Date().toISOString(),unit:'ms',clients:2,pairs,iterations:[],bursts:[]}
 const users=await Promise.all(['demo','other'].map(client))

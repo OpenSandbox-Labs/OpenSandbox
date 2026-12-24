@@ -46,7 +46,7 @@ fn certificate(name: &str) -> Result<(X509Builder, PKey<Private>)> {
 
 impl Ca {
     pub fn new() -> Result<Self> {
-        let (mut cert, key) = certificate("Relay outbound CA")?;
+        let (mut cert, key) = certificate("OpenSandbox outbound CA")?;
         let issuer = cert.x509v3_context(None, None);
         let id = SubjectKeyIdentifier::new().build(&issuer)?;
         cert.append_extension(id)?;
@@ -88,7 +88,7 @@ impl Ca {
                 );
                 san.dns(host);
             }
-            let (mut cert, key) = certificate("Relay outbound")?;
+            let (mut cert, key) = certificate("OpenSandbox outbound")?;
             cert.set_issuer_name(self.cert.subject_name())?;
             cert.set_not_after(Asn1Time::days_from_now(1)?.as_ref())?;
             let context = cert.x509v3_context(Some(&self.cert), None);

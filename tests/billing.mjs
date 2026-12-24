@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync,readFileSync,writeFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client('other'), foreign=await client(), viewer=await client('viewer')
 const {api,ui}=owner
 const token=randomBytes(6).toString('hex')
@@ -46,7 +46,7 @@ function check(d) {
   }
 }
 async function verifyUI(sid){
-  const exe=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  const exe=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   const browser=await chromium.launch({executablePath:exe,headless:true,args:['--disable-background-networking','--disable-sync','--disable-extensions']})
   try {
     const p=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN',timezoneId:'Asia/Shanghai'})
@@ -99,7 +99,7 @@ try{
   await reject(setBudget({team:'demo',amount:10}),404)
   await reject(ui('billing/budget?team=demo',{amount:10},'PUT'),404)
   await reject(setBudget({amount:1,threshold:120}),400)
-  await reject(request('/console/billing',{...foreign.login,'x-relay-team':'other'}),404)
+  await reject(request('/console/billing',{...foreign.login,'x-opensandbox-team':'other'}),404)
   await reject(viewer.ui('billing?tag=x=y'),403)
   const attempts=await Promise.allSettled([1,2].map(()=>setBudget({amount:0.000001,threshold:80,revision:0})))
   assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1)
@@ -142,8 +142,8 @@ try{
   await api(path+'/connect',{})
   assert.equal((await shell('test -s data && test -s /mnt/meter/data')).exitCode,0)
   // 记录首次删除的结果，清理阶段的补偿不能掩盖原始回执。只保留错误分类及计数。
-  const env=process.env,dir=env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE
-  const split=env.RELAY_TEST_ADMISSION==='billing'
+  const env=process.env,dir=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE
+  const split=env.OPENSANDBOX_TEST_ADMISSION==='billing'
   if(split)writeFileSync(dir+'/split-tail','')
   const releasedAt=performance.now()
   const deletion=await fetch(root+path,{method:'DELETE',headers:{'x-api-key':owner.opts.apiKey},
@@ -151,7 +151,7 @@ try{
   const fault=deletion.ok?null:await deletion.json()
   const elapsedMs=Math.round(performance.now()-releasedAt)
   const receipt=(await ui('governance?sid='+sid)).receipts[0]
-  const log=dir+'/worker-'+env.RELAY_WORKER_PORT+'.log'
+  const log=dir+'/worker-'+env.OPENSANDBOX_WORKER_PORT+'.log'
   const worker=existsSync(log)?readFileSync(log,'utf8'):''
   const release={elapsedMs,splitTail:existsSync(dir+'/split-sent'),status:deletion.status,reason:fault?.reason,phase:receipt?.phase,
     attempts:receipt?.attempts,streamRestarts:worker.split('卷流提前结束').length-1,

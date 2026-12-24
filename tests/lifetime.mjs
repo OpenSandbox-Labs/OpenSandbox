@@ -4,7 +4,7 @@ const u=await client()
 const before=await u.quota()
 const ids=new Set()
 // 集群创建、完整捕获和重新调度都计入绝对寿命。留出执行所有步骤的时间，仍按真实到期时刻核对回收。
-const cluster=process.env.RELAY_EXECUTOR==='kubernetes'
+const cluster=process.env.OPENSANDBOX_EXECUTOR==='kubernetes'
 const lifetime=cluster?95:24
 const create=async cfg=>{
   const row=await u.api('/sandboxes',cfg)

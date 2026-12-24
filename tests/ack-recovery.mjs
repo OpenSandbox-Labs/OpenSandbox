@@ -6,20 +6,20 @@ import { assert, client, root, save, sleep, timed, until } from './runtime.mjs'
 import { Sandbox } from '@e2b/code-interpreter'
 
 const env=process.env
-const ns=env.RELAY_K8S_NAMESPACE
-const node=env.RELAY_NODE||'node-local'
-const path=env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
+const ns=env.OPENSANDBOX_K8S_NAMESPACE
+const node=env.OPENSANDBOX_NODE||'node-local'
+const path=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 assert.match(ns||'',/^[a-z0-9][a-z0-9-]{0,45}$/)
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(node,/^[a-zA-Z0-9_-]+$/)
 assert.equal(existsSync(path+'/systemd'),false)
 const user=await client()
 const other=await client('other')
 const admin=await client('admin')
 const before=await user.quota()
-const report={timeUTC:new Date().toISOString(),crossNodeRequested:env.RELAY_K8S_SPREAD_RESTORE==='1',rejections:{}}
+const report={timeUTC:new Date().toISOString(),crossNodeRequested:env.OPENSANDBOX_K8S_SPREAD_RESTORE==='1',rejections:{}}
 const small={cpuCount:1,memoryMB:256,diskSizeMB:64}
 const large={cpuCount:1.25,memoryMB:768,diskSizeMB:256}
 const marker=randomUUID()
@@ -39,18 +39,18 @@ const measure=async(name,fn)=>{
   return v
 }
 function kube(resource,args) {
-  const out=execFileSync(env.RELAY_KUBECTL||'kubectl',['-n',ns,'--request-timeout=12s','get',resource,...args,'-o','json'],
+  const out=execFileSync(env.OPENSANDBOX_KUBECTL||'kubectl',['-n',ns,'--request-timeout=12s','get',resource,...args,'-o','json'],
     {timeout:16000,encoding:'utf8',stdio:['ignore','pipe','pipe']})
   return JSON.parse(out)
 }
 function pod(active=true) {
-  const items=kube('pods',['-l','app.kubernetes.io/name=relay-sandbox,relay.io/session='+sid]).items
+  const items=kube('pods',['-l','app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/session='+sid]).items
   assert.equal(items.length,Number(active))
   if(!active)return
   const p=items[0]
   assert.equal(p.metadata.namespace,ns)
-  assert.equal(p.metadata.name,'relay-'+sid)
-  assert.equal(p.metadata.labels['relay.io/session'],sid)
+  assert.equal(p.metadata.name,'opensandbox-'+sid)
+  assert.equal(p.metadata.labels['opensandbox.io/session'],sid)
   assert.equal(p.status.phase,'Running')
   assert.equal(p.spec.automountServiceAccountToken,false)
   assert.ok(!p.spec.hostNetwork&&!p.spec.hostPID&&!p.spec.hostIPC)
@@ -60,11 +60,11 @@ function pod(active=true) {
   assert.equal(c.restartCount,0)
   assert.ok(c.ready && c.containerID && p.metadata.uid)
   const host=kube('node',[p.spec.nodeName])
-  assert.equal(host.metadata.labels['relay.io/runtime'],'gvisor')
+  assert.equal(host.metadata.labels['opensandbox.io/runtime'],'gvisor')
   assert.ok(host.spec.providerID&&host.metadata.uid)
   return {uid:p.metadata.uid,container:c.containerID,node:host.metadata.uid,provider:host.spec.providerID,
     zone:host.metadata.labels['topology.kubernetes.io/zone'],resources:c.resources,
-    generation:Number(p.metadata.labels['relay.io/generation']),hostname:p.spec.nodeName,
+    generation:Number(p.metadata.labels['opensandbox.io/generation']),hostname:p.spec.nodeName,
     required:p.spec.affinity?.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution?.nodeSelectorTerms}
 }
 const shape=(row,desired)=>{
@@ -79,7 +79,7 @@ const same=(a,b,req)=>{
   }
 }
 function startWorker(){
-  execFileSync('./target/debug/relay',['worker-up'],{stdio:'inherit',timeout:90000})
+  execFileSync('./target/debug/opensandbox',['worker-up'],{stdio:'inherit',timeout:90000})
   down=false
 }
 async function restart(expected='running'){
@@ -89,10 +89,10 @@ async function restart(expected='running'){
   assert.ok(Number.isInteger(pid)&&pid>1)
   const dir='/proc/'+pid+'/'
   assert.equal(realpathSync(dir+'cwd'),process.cwd())
-  assert.equal(realpathSync(dir+'exe'),realpathSync('./target/debug/relay'))
+  assert.equal(realpathSync(dir+'exe'),realpathSync('./target/debug/opensandbox'))
   assert.equal(readFileSync(dir+'cmdline','utf8').split('\0')[1],'worker')
   const names=readFileSync(dir+'environ','utf8').split('\0')
-  assert.ok(names.includes('RELAY_NAMESPACE='+env.RELAY_NAMESPACE)&&names.includes('RELAY_STATE='+env.RELAY_STATE))
+  assert.ok(names.includes('OPENSANDBOX_NAMESPACE='+env.OPENSANDBOX_NAMESPACE)&&names.includes('OPENSANDBOX_STATE='+env.OPENSANDBOX_STATE))
   const stat=()=>readFileSync(dir+'stat','utf8').split(') ').at(-1).split(' ')
   assert.equal(stat()[19],tick)
   process.kill(pid,'SIGKILL')
@@ -171,7 +171,7 @@ async function rejectedWake(name,code,reason,message){
     coresBefore:quota.coresPerMinute,coresAfter:returned.coresPerMinute}
 }
 async function unavailableTarget(){
-  // 只停调当前临时 schema 的 Relay 执行端，不修改 Kubernetes Node 或共享资源池。
+  // 只停调当前临时 schema 的 OpenSandbox 执行端，不修改 Kubernetes Node 或共享资源池。
   const pool=(await admin.ui('pools')).find(p=>p.id==='pool-local')
   assert.equal(pool.kind,'kubernetes')
   const controller=pool.nodes.find(n=>n.id===node)

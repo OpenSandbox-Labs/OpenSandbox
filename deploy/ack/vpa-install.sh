@@ -4,11 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${KUBECONFIG:?请显式指定管理员 kubeconfig 绝对路径}"
 [[ $KUBECONFIG == /* && -f $KUBECONFIG ]]
-ns=${RELAY_K8S_NAMESPACE:-relay-r2}
+ns=${OPENSANDBOX_K8S_NAMESPACE:-opensandbox-r2}
 [[ $ns =~ ^[a-z0-9][a-z0-9-]{0,44}[a-z0-9]$ && $ns != default && $ns != kube-* ]] || exit 1
-registry=${RELAY_VPA_REGISTRY:-registry.k8s.io/autoscaling}
+registry=${OPENSANDBOX_VPA_REGISTRY:-registry.k8s.io/autoscaling}
 export PATH="$PWD/.cache/kube:$PATH"
-k(){ "${RELAY_KUBECTL:-kubectl}" -n "$ns" "$@"; }
+k(){ "${OPENSANDBOX_KUBECTL:-kubectl}" -n "$ns" "$@"; }
 k config current-context
 k get namespace "$ns"
 k get --raw /api/v1 | jq -e 'any(.resources[]; .name=="pods/resize" and (.verbs|index("patch")!=null))' >/dev/null
@@ -34,7 +34,7 @@ k get crd "$name" -o json | jq -e 'any(.spec.versions[]; .name=="v1" and .served
 k apply -f - <<'YAML'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: relay-vpa-workloads}
+metadata: {name: opensandbox-vpa-workloads}
 rules:
 - apiGroups: [batch]
   resources: [jobs]
@@ -45,13 +45,13 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: relay-vpa-workloads}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: relay-vpa-workloads}
-subjects: [{kind: ServiceAccount, name: relay-controller}]
+metadata: {name: opensandbox-vpa-workloads}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: opensandbox-vpa-workloads}
+subjects: [{kind: ServiceAccount, name: opensandbox-controller}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: relay-vpa-reader}
+metadata: {name: opensandbox-vpa-reader}
 rules:
 - apiGroups: [""]
   resources: [pods, limitranges, replicationcontrollers]
@@ -71,7 +71,7 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: relay-vpa-recommender}
+metadata: {name: opensandbox-vpa-recommender}
 rules:
 - apiGroups: [""]
   resources: [events]
@@ -88,7 +88,7 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: relay-vpa-updater}
+metadata: {name: opensandbox-vpa-updater}
 rules:
 - apiGroups: [""]
   resources: [pods, pods/resize]
@@ -96,9 +96,9 @@ rules:
 YAML
 
 for component in recommender updater; do
-  name=relay-vpa-$component
+  name=opensandbox-vpa-$component
   k create serviceaccount "$name" --dry-run=client -o yaml | k apply -f -
-  for role in relay-vpa-reader "$name"; do
+  for role in opensandbox-vpa-reader "$name"; do
     k create rolebinding "$name-$role" --role="$role" --serviceaccount="$ns:$name" --dry-run=client -o yaml | k apply -f -
   done
   # 短任务验收使用秒级采样和置信窗口，生产应按负载周期重新设置。
@@ -141,5 +141,5 @@ spec:
 YAML
 done
 for component in recommender updater; do
-  k rollout status "deployment/relay-vpa-$component" --timeout=180s
+  k rollout status "deployment/opensandbox-vpa-$component" --timeout=180s
 done

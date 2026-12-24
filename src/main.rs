@@ -71,11 +71,11 @@ async fn main() -> anyhow::Result<()> {
     if store::stateless_api() {
         anyhow::ensure!(
             !ack::inside() && std::env::args_os().skip(1).eq(["serve"]),
-            "RELAY_STATELESS_API=1 仅支持 relay serve"
+            "OPENSANDBOX_STATELESS_API=1 仅支持 opensandbox serve"
         );
     }
     // 配置拼错时禁止把集群作业送到控制器宿主机。
-    if let Ok(backend) = std::env::var("RELAY_EXECUTOR") {
+    if let Ok(backend) = std::env::var("OPENSANDBOX_EXECUTOR") {
         anyhow::ensure!(
             matches!(backend.as_str(), "kubernetes" | "local"),
             "未知的执行后端"
@@ -93,7 +93,7 @@ async fn main() -> anyhow::Result<()> {
         .json()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "relay=info".into()),
+                .unwrap_or_else(|_| "opensandbox=info".into()),
         )
         .init();
     if std::env::args().nth(1).as_deref() == Some("oci-pack") {

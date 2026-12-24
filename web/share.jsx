@@ -57,12 +57,12 @@ export function SharedPreview(){
   const [view,set]=useState({busy:true})
   useEffect(()=>{
     history.replaceState(null,"","/share")
-    document.title="端口预览 · Relay"
+    document.title="端口预览 · OpenSandbox"
     const abort=new AbortController()
     const query=async()=>{
       if(!/^rp_[a-f0-9]{64}$/.test(ticket))throw new Error("请重新打开完整的分享链接")
       const res=await fetch("/shared-preview?path="+encodeURIComponent(path),{
-        headers:{"X-Relay-Share":ticket},signal:abort.signal,cache:"no-store",credentials:"omit",redirect:"error"
+        headers:{"X-OpenSandbox-Share":ticket},signal:abort.signal,cache:"no-store",credentials:"omit",redirect:"error"
       })
       if(res.status===404||res.status===401||res.status===403)throw new Error("链接已失效，请联系分享者")
       if(!res.ok)throw new Error(res.status===429?"预览请求过多，请稍后刷新":"端口暂不可用，请稍后刷新")
@@ -73,7 +73,7 @@ export function SharedPreview(){
     return ()=>abort.abort()
   },[ticket,version])
   return <main className="mx-auto max-w-5xl px-4 py-6 sm:p-10 space-y-4 text-sm">
-    <div className={line}><img src="/assets/relay.svg" className="size-6" alt="Relay"/>
+    <div className={line}><img src="/assets/opensandbox.svg" className="size-6" alt="OpenSandbox"/>
       <h1 className="text-xl font-semibold">端口预览</h1></div>
     <form onSubmit={e=>{e.preventDefault();reload(v=>v+1)}} className="flex items-end gap-3">
       <div className="min-w-0 flex-1"><Text label="请求路径" required value={path} onChange={setPath} maxLength={4096}/></div>

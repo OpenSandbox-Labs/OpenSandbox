@@ -2,7 +2,7 @@
 import { Sandbox } from 'e2b'
 import { assert, client } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE ?? '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE ?? '', /^opensandbox_test_[a-f0-9]{12}$/)
 const [me, other] = await Promise.all([client(), client('other')])
 const configure = enabled => me.ui('runtime-logs', { templateID: 'base', enabled }, 'PUT')
 const original = await me.ui('runtime-logs')

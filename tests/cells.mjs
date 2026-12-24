@@ -3,7 +3,7 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { createHash } from 'node:crypto'
 import { client, root, assert, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE ?? '', /^relay_test_[a-f0-9]+$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE ?? '', /^opensandbox_test_[a-f0-9]+$/)
 const owner = await client()
 const options = { ...owner.opts, timeoutMs: 300_000, lifecycle: { onTimeout: 'pause', autoResume: true } }
 let box, clean
@@ -230,7 +230,7 @@ with open('qa.txt', 'w') as f:
   await check('前台代码阻止误停，空闲后缩零并继续使用原句柄', async () => {
     const path = '/sandboxes/' + box.sandboxId
     await owner.api(path, { autoPause: true, idleSeconds: 2, protectBackground: false }, 'PATCH')
-    const seconds = process.env.RELAY_LONG === '1' ? 17 : 4
+    const seconds = process.env.OPENSANDBOX_LONG === '1' ? 17 : 4
     assert.equal((await execute('time.sleep(' + seconds + '); count', { context: py })).text, '42')
     await until(async () => {
       const row = await owner.api(path, undefined, 'GET', {}, [409])

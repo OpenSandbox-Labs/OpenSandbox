@@ -9,10 +9,10 @@ export { Button, Badge, Input, Textarea }
 
 export const ops = location.pathname === "/admin" || location.pathname.startsWith("/admin/")
 const prefix = ops ? "/admin/api/" : "/console/"
-const authKey = ops ? "relay.operations" : "relay.tenant"
+const authKey = ops ? "opensandbox.operations" : "opensandbox.tenant"
 export const Context = createContext(null)
 export const useApp = () => useContext(Context)
-export const teamKey = "relay.team"
+export const teamKey = "opensandbox.team"
 export function saveSession(value) {
   if (!ops) sessionStorage.removeItem(teamKey)
   if (value) sessionStorage.setItem(authKey, value)
@@ -27,8 +27,8 @@ export async function api(path, body, method = body == null ? "GET" : "POST", he
   const binary = body instanceof Blob
   const res = await fetch(path.startsWith("/") ? path : prefix + path, {
     method, signal, cache: "no-store",
-    headers: { "Content-Type": binary ? "application/octet-stream" : "application/json", ...(session && { "X-Relay-Session": session }),
-      ...(team && { "X-Relay-Team": team }), ...headers },
+    headers: { "Content-Type": binary ? "application/octet-stream" : "application/json", ...(session && { "X-OpenSandbox-Session": session }),
+      ...(team && { "X-OpenSandbox-Team": team }), ...headers },
     body: body == null ? undefined : binary ? body : JSON.stringify(body),
   }).catch(()=>{
     if(method==="GET")throw new Error("无法连接网关，请检查网络后重试")

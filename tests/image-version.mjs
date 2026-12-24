@@ -7,22 +7,22 @@ import {join} from 'node:path'
 import {assert,client,request,save,testReplica,until} from './runtime.mjs'
 
 const env=process.env
-assert.match(env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
-assert.equal(env.RELAY_EXECUTOR||'local','local')
+assert.match(env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(env.OPENSANDBOX_EXECUTOR||'local','local')
 const [owner,admin]=await Promise.all([client(),client('admin')])
 const team=(await owner.ui('me')).team
 const name='version-'+randomBytes(5).toString('hex')
-const tmp=mkdtempSync(join(env.RELAY_STATE,'runs',env.RELAY_NAMESPACE,'version-'))
+const tmp=mkdtempSync(join(env.OPENSANDBOX_STATE,'runs',env.OPENSANDBOX_NAMESPACE,'version-'))
 const approved=[],exec=promisify(execFile)
-const relay=args=>execFileSync('./target/debug/relay',args,{encoding:'utf8',timeout:30000}).trim()
+const opensandbox=args=>execFileSync('./target/debug/opensandbox',args,{encoding:'utf8',timeout:30000}).trim()
 async function publish(tag){
   const src=join(tmp,tag),layout=src+'-oci'
   mkdirSync(join(src,'app'),{recursive:true})
   writeFileSync(join(src,'app','proof'),name+tag)
-  const digest=relay(['oci-pack',src,layout])
+  const digest=opensandbox(['oci-pack',src,layout])
   await admin.ui('artifacts',{name:name+tag,team,digest})
   approved.push(digest)
-  relay(['oci-import',team,digest,layout])
+  opensandbox(['oci-import',team,digest,layout])
   return digest
 }
 let path,sid
@@ -43,13 +43,13 @@ try{
   await owner.ui(cache,rule)
   await ready(old.build,first)
   // 两个 API 同时退出，保留 Worker 和共享库，复用原登录态且不重新提交规则。
-  const other={...env,RELAY_PORT:env.RELAY_SECOND_PORT,RELAY_TLS_PORT:'0'}
+  const other={...env,OPENSANDBOX_PORT:env.OPENSANDBOX_SECOND_PORT,OPENSANDBOX_TLS_PORT:'0'}
   await testReplica()
   const before=(await request('/readyz')).instance
-  await exec('./target/debug/relay',['api-down'],{env:other})
-  await exec('./target/debug/relay',['api-down'])
-  await exec('./target/debug/relay',['api-up'])
-  await exec('./target/debug/relay',['api-up'],{env:other})
+  await exec('./target/debug/opensandbox',['api-down'],{env:other})
+  await exec('./target/debug/opensandbox',['api-down'])
+  await exec('./target/debug/opensandbox',['api-up'])
+  await exec('./target/debug/opensandbox',['api-up'],{env:other})
   await testReplica()
   assert.notEqual((await request('/readyz')).instance,before)
   await ready(old.build,first)

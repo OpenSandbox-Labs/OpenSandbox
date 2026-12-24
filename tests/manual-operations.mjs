@@ -3,7 +3,7 @@ import { assert,client } from './runtime.mjs'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_/)
 const {opts,remove}=await client()
 const cwd=resolve(mkdtempSync('tests/.manual-ops-'))
 const doc=name=>readFileSync('web/help/'+name+'.md','utf8')
@@ -26,7 +26,7 @@ try {
  const expected=[/checked 0/,/start[\s\S]*退出码 0/,/行数 2/,/32 100/,/仍在运行 false[\s\S]*ready/,/east,west/,/内容一致 true/,/note.txt .*6/,/demo 1/,/ready[\s\S]*ok/,/页数 5/,/4\n9/,/56/,/mean.*10/,/最终值 42/,/javascript 42\ntypescript 42\npython 42/,/^$/]
  assert.equal(tools.length,expected.length)
  tools.forEach((block,i)=>run(block,expected[i]))
- assert.match(readFileSync(cwd+'/relay-bars.svg','utf8'),/width="60".*width="140".*width="100"/)
+ assert.match(readFileSync(cwd+'/opensandbox-bars.svg','utf8'),/width="60".*width="140".*width="100"/)
  assert.equal(failed,0)
 } finally {
  rmSync(cwd,{recursive:true,force:true})

@@ -71,7 +71,7 @@ pub async fn foreground(role: &str) -> anyhow::Result<()> {
     let unit = std::env::args().nth(2).as_deref() == Some("--systemd");
     ensure!(
         unit == managed(),
-        "托管方式不匹配，请检查 ./relay systemd status"
+        "托管方式不匹配，请检查 ./opensandbox systemd status"
     );
     if unit {
         ensure!(
@@ -112,15 +112,15 @@ fn preflight() -> anyhow::Result<()> {
         if matches!(role, "serve" | "worker" | "exporter")
             && running_at(role, &entry.path()).is_some()
         {
-            bail!("{role} 正在手动运行，请先用 ./relay down 停止服务");
+            bail!("{role} 正在手动运行，请先用 ./opensandbox down 停止服务");
         }
     }
     let mut listeners = Vec::new();
     for port in [
         api_port(),
         worker_port(),
-        port("RELAY_EXPORTER_PORT", 19101),
-        port("RELAY_TLS_PORT", 18443),
+        port("OPENSANDBOX_EXPORTER_PORT", 19101),
+        port("OPENSANDBOX_TLS_PORT", 18443),
     ] {
         if port != 0 {
             listeners.push(
@@ -147,7 +147,7 @@ async fn start(role: &str, port: u16) -> anyhow::Result<()> {
             ensure!(
                 info["namespace"] == scope()
                     && info["node"] == node_id()
-                    && std::env::var("RELAY_POOL_ID")
+                    && std::env::var("OPENSANDBOX_POOL_ID")
                         .ok()
                         .is_none_or(|id| info["pool"] == id),
                 "已运行节点的端口或资源池不匹配，请核对原注册信息"
@@ -244,7 +244,7 @@ async fn link(role: &str) -> anyhow::Result<()> {
     let admin = !matches!(role, "demo" | "other");
     let req = if admin {
         let mut identity = json!({"role":role});
-        if let Ok(operator) = std::env::var("RELAY_OPERATOR") {
+        if let Ok(operator) = std::env::var("OPENSANDBOX_OPERATOR") {
             identity["operator"] = json!(operator);
         }
         client
@@ -281,7 +281,7 @@ pub async fn manage(command: &str) -> anyhow::Result<()> {
             || command.ends_with("-down")
             || matches!(command, "up" | "down" | "restart"))
     {
-        bail!("此部署由 systemd 托管，请使用 ./relay systemd start|stop|restart");
+        bail!("此部署由 systemd 托管，请使用 ./opensandbox systemd start|stop|restart");
     }
     match command {
         "up" | "restart" => {
@@ -292,11 +292,11 @@ pub async fn manage(command: &str) -> anyhow::Result<()> {
             }
             start("worker", worker_port()).await?;
             start("serve", api_port()).await?;
-            start("exporter", port("RELAY_EXPORTER_PORT", 19101)).await?;
+            start("exporter", port("OPENSANDBOX_EXPORTER_PORT", 19101)).await?;
         }
         "worker-up" => start("worker", worker_port()).await?,
         "api-up" => start("serve", api_port()).await?,
-        "exporter-up" => start("exporter", port("RELAY_EXPORTER_PORT", 19101)).await?,
+        "exporter-up" => start("exporter", port("OPENSANDBOX_EXPORTER_PORT", 19101)).await?,
         "worker-down" => stop("worker").await?,
         "api-down" => stop("serve").await?,
         "exporter-down" => stop("exporter").await?,

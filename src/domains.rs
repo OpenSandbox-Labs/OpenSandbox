@@ -103,7 +103,7 @@ pub async fn bind(c: &Call) -> Result<V> {
     }
     let uid = id("dom");
     let version = if b["tls"] == "1.3" { "1.3" } else { "1.2" };
-    let mut details = json!({"type":kind,"tls":version,"status":"pending","port":port("RELAY_TLS_PORT",18443),
+    let mut details = json!({"type":kind,"tls":version,"status":"pending","port":port("OPENSANDBOX_TLS_PORT",18443),
         "edition":b["edition"].as_str().unwrap_or("flash"),"createdBy":c.user.actor});
     if b.get("certificate").is_some() || b.get("privateKey").is_some() {
         let cert = certificate(&c.st, &uid, &name, &b, version)?;
@@ -184,7 +184,7 @@ async fn refresh(st: &Store, map: &Routes) -> Result<()> {
     Ok(())
 }
 pub async fn listen(st: Store) -> anyhow::Result<()> {
-    let socket = TcpListener::bind(("127.0.0.1", port("RELAY_TLS_PORT", 18443))).await?;
+    let socket = TcpListener::bind(("127.0.0.1", port("OPENSANDBOX_TLS_PORT", 18443))).await?;
     let map: Routes = Arc::default();
     let cb = map.clone();
     let mut acc = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls_server())?;

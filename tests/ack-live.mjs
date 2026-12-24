@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, root, save, sleep, testReplica, timed, until } from './runtime.mjs'
 
-const env=process.env, ns=env.RELAY_K8S_NAMESPACE
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env, ns=env.OPENSANDBOX_K8S_NAMESPACE
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(ns||'',/^[a-z0-9][a-z0-9-]{0,45}$/)
 const replica=await testReplica()
 assert.notEqual(replica,root)
@@ -47,8 +47,8 @@ async function sequence(size){
 
 function pod(expected){
   assert.match(sid,/^rl-[a-f0-9]{20}$/)
-  const result=spawnSync(env.RELAY_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get',
-    'pod','relay-'+sid,'--ignore-not-found','-o','json'],{encoding:'utf8',timeout:26000})
+  const result=spawnSync(env.OPENSANDBOX_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get',
+    'pod','opensandbox-'+sid,'--ignore-not-found','-o','json'],{encoding:'utf8',timeout:26000})
   assert.ifError(result.error)
   assert.equal(result.status,0,'读取执行 Pod 失败')
   if(!expected){
@@ -57,8 +57,8 @@ function pod(expected){
   }
   const {metadata,spec,status}=JSON.parse(result.stdout)
   assert.equal(metadata.namespace,ns)
-  assert.equal(metadata.labels['relay.io/session'],sid)
-  assert.equal(metadata.name,'relay-'+sid)
+  assert.equal(metadata.labels['opensandbox.io/session'],sid)
+  assert.equal(metadata.name,'opensandbox-'+sid)
   assert.ok(Number.isInteger(metadata.generation)&&metadata.generation>0)
   assert.equal(status.phase,'Running')
   assert.equal(status.qosClass,'Guaranteed')
@@ -445,7 +445,7 @@ async function adjust(name,changes,mode='apply'){
 
 function resizeEvents(){
   // 事件可能已被聚合，只记录观测到的变化。成功判定仍以 Pod、cgroup 及连续写入为准。
-  const res=spawnSync(env.RELAY_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get','events',
+  const res=spawnSync(env.OPENSANDBOX_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get','events',
     '--field-selector','involvedObject.uid='+first.identity.pod,'-o','json'],{encoding:'utf8',timeout:26000})
   assert.ifError(res.error)
   assert.equal(res.status,0,'读取本次变配事件失败')

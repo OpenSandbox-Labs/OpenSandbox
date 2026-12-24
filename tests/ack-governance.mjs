@@ -9,14 +9,14 @@ import { createInterface } from 'node:readline'
 import { assert, client, request, root, save, sleep } from './runtime.mjs'
 
 const env=process.env
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_TEST_SMTP||'',/^[1-5][0-9]{4}$/)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_TEST_SMTP||'',/^[1-5][0-9]{4}$/)
 const admin=await client('admin'),viewer=await client('viewer')
-const tag=randomBytes(5).toString('hex'),email='govern-'+tag+'@relay.test'
+const tag=randomBytes(5).toString('hex'),email='govern-'+tag+'@opensandbox.test'
 const title='验收租户-'+tag,teamName='计算组-'+tag,name='batch-'+tag
 const marker='tenant-content-'+randomBytes(12).toString('hex')
-const faults=[],proof={executor:env.RELAY_EXECUTOR}
+const faults=[],proof={executor:env.OPENSANDBOX_EXECUTOR}
 let browser,tenant,first,second,observer,account,team,auth,code,nextCode=0,sid,volume,child,guest
 
 // 仅为本次测试的邮箱暂存一封验证码，禁止将邮件或登录态写到日志和验收报告。
@@ -88,7 +88,7 @@ async function ok(response){
 async function download(p,label,area=p){
   const [file]=await Promise.all([p.waitForEvent('download'),click(area,label)])
   const data=readFileSync(await file.path(),'utf8')
-  assert.ok(!data.includes(marker)&&!data.includes(auth['x-relay-session']),'导出含租户内容或凭据')
+  assert.ok(!data.includes(marker)&&!data.includes(auth['x-opensandbox-session']),'导出含租户内容或凭据')
   return JSON.parse(data)
 }
 async function login(){
@@ -109,14 +109,14 @@ async function login(){
   code=null
   const {session}=await ok(await submit(tenant,'登录','/console/login',tenant))
   await tenant.getByRole('navigation').waitFor()
-  assert.equal(await tenant.evaluate(()=>sessionStorage.getItem('relay.emailChallenge')),null)
-  auth={'x-relay-session':session}
+  assert.equal(await tenant.evaluate(()=>sessionStorage.getItem('opensandbox.emailChallenge')),null)
+  auth={'x-opensandbox-session':session}
   return own('me')
 }
 async function switchTo(t){
   await menu(tenant,tenant,t.name,'切换工作区')
   await text(button(tenant,'切换工作区'),t.name)
-  auth['x-relay-team']=t.id
+  auth['x-opensandbox-team']=t.id
   assert.equal((await own('me')).team,t.id)
 }
 async function setup(){
@@ -124,7 +124,7 @@ async function setup(){
   const config=await admin.ui('mailer')
   if(!config.configured){
     await click(first,'配置发件邮箱')
-    await field(dialog(first),'发件邮箱').fill('relay@portal.test')
+    await field(dialog(first),'发件邮箱').fill('opensandbox@portal.test')
     await field(dialog(first),'Google 应用专用密码').fill(randomBytes(8).toString('hex'))
     await ok(await submit(first,'验证并保存','/admin/api/mailer'))
   }
@@ -144,7 +144,7 @@ async function setup(){
   await field(dialog(tenant),'工作区名称').fill(teamName)
   team=await ok(await submit(tenant,'创建并切换','/console/teams'))
   await text(button(tenant,'切换工作区'),teamName)
-  auth['x-relay-team']=team.id
+  auth['x-opensandbox-team']=team.id
   assert.equal((await own('me')).team,team.id)
   pass('回环收件、独立租户首次授权和新工作区')
 }
@@ -556,7 +556,7 @@ async function reauthorize(){
   await denied(info(),401)
   await denied(request('/health',guest),404)
   const me=await login()
-  assert.ok(auth['x-relay-session']!==previous['x-relay-session'])
+  assert.ok(auth['x-opensandbox-session']!==previous['x-opensandbox-session'])
   assert.equal(me.team,account.team)
   await switchTo(team)
   await text(row(tenant,sid),'运行中')
@@ -649,9 +649,9 @@ async function otherDecisions(){
 }
 
 try{
-  smtp.listen(Number(env.RELAY_TEST_SMTP),'127.0.0.1')
+  smtp.listen(Number(env.OPENSANDBOX_TEST_SMTP),'127.0.0.1')
   await once(smtp,'listening')
-  const executablePath=[env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+  const executablePath=[env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
   browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-dev-shm-usage']})
   await setup()
   await compete()

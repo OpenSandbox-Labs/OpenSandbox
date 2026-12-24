@@ -1,8 +1,8 @@
-//! 单会话一个 VPA。只有上游 updater 能根据负载改资源，Relay 不代算推荐值、不做驱逐回退。
+//! 单会话一个 VPA。只有上游 updater 能根据负载改资源，OpenSandbox 不代算推荐值、不做驱逐回退。
 use super::*;
 
 pub(crate) fn enabled() -> bool {
-    super::enabled() && std::env::var("RELAY_VPA").as_deref() == Ok("1")
+    super::enabled() && std::env::var("OPENSANDBOX_VPA").as_deref() == Ok("1")
 }
 
 fn resources(s: Shape) -> V {
@@ -53,7 +53,7 @@ pub(super) fn attach(e: &Engine, s: &Session, pod: &V) -> Result<()> {
 
 pub(super) fn detach(e: &Engine, sid: &str, selector: &str) -> Result<()> {
     let path = e.bundle(sid).join("vpa");
-    // 先停止更新，再解除所有权；原 Pod 的删除仍由 Relay 的 UID 核验路径执行。
+    // 先停止更新，再解除所有权；原 Pod 的删除仍由 OpenSandbox 的 UID 核验路径执行。
     for kind in ["verticalpodautoscalers.autoscaling.k8s.io", "jobs.batch"] {
         let result = kube_timeout(45)
             .args([

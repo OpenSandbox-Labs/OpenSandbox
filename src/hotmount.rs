@@ -41,7 +41,7 @@ pub fn prepare(e: &Engine, sid: &str) -> Result<PathBuf> {
             "-o",
             "size=1m,nr_inodes=16,mode=0755,uid=0,gid=0,nosuid,nodev",
         ],
-        Some(Path::new("relay-live")),
+        Some(Path::new("opensandbox-live")),
         &root,
     )?;
     mount(&["--make-private"], None, &root)?;

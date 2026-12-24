@@ -2,14 +2,14 @@
 # 只用隔离空卷和随机生成的数据，绝不执行正式发布脚本的建 Pod 或切换清单逻辑。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ ${1:-} == --run && ${RELAY_K8S_NAMESPACE:-}  =~ ^[a-z0-9][a-z0-9-]{0,45}$ ]] || {
+[[ ${1:-} == --run && ${OPENSANDBOX_K8S_NAMESPACE:-}  =~ ^[a-z0-9][a-z0-9-]{0,45}$ ]] || {
   echo '需选择沙箱命名空间并显式传入 --run' >&2
   exit 2
 }
 source deploy/ack/publish.sh
-export RELAY_PUBLISH_SOURCE=stdin
-image=${RELAY_K8S_BOOTSTRAP_IMAGE:-registry-ap-northeast-1-vpc.ack.aliyuncs.com/acs/busybox@sha256:f7ca5a32c10d51aeda3b4d01c61c6061f497893d7f6628b92f822f7117182a57}
-name=relay-check-publish-$(openssl rand -hex 8)
+export OPENSANDBOX_PUBLISH_SOURCE=stdin
+image=${OPENSANDBOX_K8S_BOOTSTRAP_IMAGE:-registry-ap-northeast-1-vpc.ack.aliyuncs.com/acs/busybox@sha256:f7ca5a32c10d51aeda3b4d01c61c6061f497893d7f6628b92f822f7117182a57}
+name=opensandbox-check-publish-$(openssl rand -hex 8)
 work=$(mktemp -d "$PWD/.check-publish.XXXXXXXX")
 cache=$work
 export PUBLISH_TEST_CLI="$kubectl" PUBLISH_TEST_DIR="$work"
@@ -24,11 +24,11 @@ cleanup() {
 }
 trap cleanup EXIT
 jq -n --arg name "$name" --arg image "$image" '{
-  apiVersion:"v1",kind:"Pod",metadata:{name:$name,labels:{"app.kubernetes.io/name":"relay-publish-check"}},
+  apiVersion:"v1",kind:"Pod",metadata:{name:$name,labels:{"app.kubernetes.io/name":"opensandbox-publish-check"}},
   spec:{automountServiceAccountToken:false,enableServiceLinks:false,activeDeadlineSeconds:900,
     terminationGracePeriodSeconds:1,restartPolicy:"Never",
-    nodeSelector:{"relay.io/runtime":"gvisor","kubernetes.io/arch":"amd64"},
-    tolerations:[{key:"relay.io/runtime",value:"gvisor",effect:"NoSchedule",operator:"Equal"}],
+    nodeSelector:{"opensandbox.io/runtime":"gvisor","kubernetes.io/arch":"amd64"},
+    tolerations:[{key:"opensandbox.io/runtime",value:"gvisor",effect:"NoSchedule",operator:"Equal"}],
     volumes:[{name:"images",emptyDir:{sizeLimit:"128Mi"}}],
     containers:[{name:"check",image:$image,command:["sleep","900"],
       resources:{requests:{cpu:"100m",memory:"64Mi","ephemeral-storage":"256Mi"},
@@ -36,12 +36,12 @@ jq -n --arg name "$name" --arg image "$image" '{
       volumeMounts:[{name:"images",mountPath:"/images"}]}]}}' | k create -f -
 k wait --timeout=360s --for=condition=Ready "pod/$name"
 
-mkdir "$work/relay"
-dd if=/dev/urandom of="$work/relay/payload" bs=1048576 count=24 status=none
-tar czf "$work/base.tgz" -C "$work" relay
+mkdir "$work/opensandbox"
+dd if=/dev/urandom of="$work/opensandbox/payload" bs=1048576 count=24 status=none
+tar czf "$work/base.tgz" -C "$work" opensandbox
 sha=$(sha256sum "$work/base.tgz")
 sha=${sha%% *}
-content=$(sha256sum "$work/relay/payload")
+content=$(sha256sum "$work/opensandbox/payload")
 echo "实际传输 $(stat -c %s "$work/base.tgz") 字节"
 
 # 第一块先截断送往真实 Pod 的输入，再让完整写入成功但客户端丢掉回执。
@@ -89,7 +89,7 @@ k exec "$name" -- sh -ec '
   test -f "/images/base/$1/ready"
   test ! -e "/images/base/$1/$1"
   test "$(ls -A /images/base)" = "$1"
-  echo "$2  /images/base/$1/relay/payload" | sha256sum -c -
+  echo "$2  /images/base/$1/opensandbox/payload" | sha256sum -c -
 ' sh "$sha" "${content%% *}"
 rm "$work/base.tgz"
 test "$(publish base "$sha")" = "复用 base"

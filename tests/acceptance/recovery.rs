@@ -9,10 +9,10 @@ use std::{fs, time::Instant};
 use tokio::time::sleep;
 
 async fn interrupt(role: &str) -> anyhow::Result<Instant> {
-    ensure!(matches!(role, "serve" | "worker") && scope().starts_with("relay_test_"));
+    ensure!(matches!(role, "serve" | "worker") && scope().starts_with("opensandbox_test_"));
     let pid = cli::running(role).context("测试进程不在本目录")?;
     let env = fs::read(format!("/proc/{pid}/environ"))?;
-    let expected = format!("RELAY_NAMESPACE={}", scope());
+    let expected = format!("OPENSANDBOX_NAMESPACE={}", scope());
     ensure!(
         env.split(|b| *b == 0).any(|s| s == expected.as_bytes()),
         "拒绝中断其他命名空间的进程"
@@ -37,7 +37,7 @@ async fn interrupt(role: &str) -> anyhow::Result<Instant> {
 
 pub async fn run() -> anyhow::Result<()> {
     ensure!(
-        scope().starts_with("relay_test_")
+        scope().starts_with("opensandbox_test_")
             && scope().len() > 15
             && api_port() == 19687
             && worker_port() == 19690
@@ -167,13 +167,13 @@ pub async fn run() -> anyhow::Result<()> {
         .await?;
     let age = metrics
         .lines()
-        .find(|line| line.starts_with("relay_node_heartbeat_age_seconds{"))
+        .find(|line| line.starts_with("opensandbox_node_heartbeat_age_seconds{"))
         .context("缺少节点心跳")?;
     ensure!(age.split_whitespace().last().unwrap().parse::<f64>()? > 44.);
     ensure!(
         !metrics
             .lines()
-            .any(|line| line.starts_with("relay_pool_actual{"))
+            .any(|line| line.starts_with("opensandbox_pool_actual{"))
     );
     println!("PASS 模拟节点心跳超时仍可抓取实际 exporter 的心跳指标，无缺样伪零值");
     // 固定复现难以靠时序撞中的落盘边界。此时 API 仍在，但没有执行器能改变实例。

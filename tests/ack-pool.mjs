@@ -9,14 +9,14 @@ function verify(){
   const [input,mode]=process.argv.slice(2)
   const joined=mode==='--joined'
   assert.ok(!mode || joined || mode==='--withdrawn')
-  const pool=process.env.RELAY_K8S_NODEPOOL
+  const pool=process.env.OPENSANDBOX_K8S_NODEPOOL
   assert.ok(input && /^[A-Za-z0-9_-]{1,63}$/.test(pool||''))
   const raw=readFileSync(input)
   const r=JSON.parse(raw)
   assert.ok(r.ok && r.errors.length===0 && r.pool[0].phase==='before' && r.summary.verified>0)
   const visits=r.rounds.flatMap(round=>round.rows).filter(row=>row.create==='accepted')
   assert.ok(visits.length===r.summary.verified && visits.every(row=>row.released))
-  const now=JSON.parse(execFileSync(process.env.RELAY_KUBECTL||'kubectl',
+  const now=JSON.parse(execFileSync(process.env.OPENSANDBOX_KUBECTL||'kubectl',
     ['--request-timeout=12s','get','--raw','/api/v1/nodes'],
     {stdio:['ignore','pipe','ignore'],maxBuffer:32<<20,timeout:15000})).items
   const remaining=now.map(n=>n.metadata.uid)

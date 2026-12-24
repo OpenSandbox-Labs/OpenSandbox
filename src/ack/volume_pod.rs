@@ -16,7 +16,7 @@ use std::{
 use tar::{Archive, Builder, EntryType, Header};
 use walkdir::WalkDir;
 
-const END: &str = "relay-volume-end";
+const END: &str = "opensandbox-volume-end";
 fn invalid() -> Fault {
     Fault::conflict("卷包含不支持的路径、类型或不完整数据")
 }

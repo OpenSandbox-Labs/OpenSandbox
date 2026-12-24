@@ -7,9 +7,9 @@ import {Sandbox} from '@e2b/code-interpreter'
 import {assert,client,request,root,until,testReplica} from './runtime.mjs'
 import {verifyKeyUi} from './keys-ui.mjs'
 
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state}=process.env
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state}=process.env
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const run=state+'/runs/'+ns,second=await testReplica()
 const [alice,bob]=await Promise.all([client(),client('other')])
 const boxes=new Set(),keys=new Set(),snapshots=new Set()
@@ -73,8 +73,8 @@ async function bind(){
 function preview(s,port=8000,sid=s.sandboxID){
   const servername=port+'-'+sid+'.'+host
   return new Promise((resolve,reject)=>{
-    get({hostname:'127.0.0.1',port:Number(process.env.RELAY_TLS_PORT),servername,ca:certificate,agent:false,
-      headers:{host:servername+':'+process.env.RELAY_TLS_PORT,...traffic(s)},signal:AbortSignal.timeout(5000)},r=>{
+    get({hostname:'127.0.0.1',port:Number(process.env.OPENSANDBOX_TLS_PORT),servername,ca:certificate,agent:false,
+      headers:{host:servername+':'+process.env.OPENSANDBOX_TLS_PORT,...traffic(s)},signal:AbortSignal.timeout(5000)},r=>{
       let text=''
       r.on('data',d=>text+=d)
       r.on('end',()=>resolve({status:r.statusCode,text,cache:r.headers['cache-control']}))
@@ -154,7 +154,7 @@ try{
   await denied(request('/contexts',traffic(p)))
   const response=await until(()=>preview(p).catch(()=>null),'TLS 预览域名生效')
   assert.equal(response.status,200)
-  assert.ok(response.text.includes('Relay')&&response.cache==='no-store')
+  assert.ok(response.text.includes('OpenSandbox')&&response.cache==='no-store')
   assert.equal((await preview(p,8001)).status,403)
   assert.equal((await preview(p,8000,a)).status,404)
   assert.equal((await preview(x)).status,403)

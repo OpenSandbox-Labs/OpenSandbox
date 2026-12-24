@@ -199,7 +199,7 @@ async fn tool(c: &Call, sid: &str) -> Result<V> {
 }
 
 async fn images(c: &Call) -> Result<V> {
-    let items:Vec<V>=sqlx::query_scalar("SELECT jsonb_build_object('id',n.image,'name','relay:python-node',
+    let items:Vec<V>=sqlx::query_scalar("SELECT jsonb_build_object('id',n.image,'name','opensandbox:python-node',
         'status',CASE WHEN n.heartbeat>$1 THEN 'ready' ELSE 'offline' END,'pool',p.name,'nodes',count(*),
         'size',max((n.health->>'imageBytes')::bigint),'updated',max(n.heartbeat),
         'hits',(SELECT count(*) FROM sessions s WHERE s.team=$2 AND s.doc->'cfg'->>'image'=n.image))

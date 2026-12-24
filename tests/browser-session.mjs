@@ -2,7 +2,7 @@
 import { client,request,assert,until } from './runtime.mjs'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client(), peer=await client()
 const {sandboxID}=await owner.api('/sandboxes',{templateID:'browser',memoryMB:512,timeout:240})
 const path='/sandboxes/'+sandboxID+'/browser'

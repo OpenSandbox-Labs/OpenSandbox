@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Sandbox as CoreSandbox } from 'e2b'
 import { Sandbox, CommandExitError } from '@e2b/code-interpreter'
 
-const url = process.env.RELAY_URL || 'http://127.0.0.1:18789'
+const url = process.env.OPENSANDBOX_URL || 'http://127.0.0.1:18789'
 const apiKey = process.env.E2B_API_KEY
 if (!apiKey) throw new Error('缺少 E2B_API_KEY')
 const opts = { apiKey, apiUrl: url, sandboxUrl: url, requestTimeoutMs: 30_000 }

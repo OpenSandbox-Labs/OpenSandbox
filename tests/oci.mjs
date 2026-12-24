@@ -6,9 +6,9 @@ import { join,resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { assert,client,save } from './runtime.mjs'
 
-const namespace=process.env.RELAY_NAMESPACE||''
-assert.match(namespace,/^relay_test_[a-f0-9]{12}$/)
-const home=resolve(process.env.RELAY_STATE,'runs',namespace)
+const namespace=process.env.OPENSANDBOX_NAMESPACE||''
+assert.match(namespace,/^opensandbox_test_[a-f0-9]{12}$/)
+const home=resolve(process.env.OPENSANDBOX_STATE,'runs',namespace)
 const tmp=mkdtempSync(join(home,'oci-fixture-'))
 const a=await client(),other=await client('other'),admin=await client('admin'),viewer=await client('viewer')
 const team=(await a.ui('me')).team
@@ -51,7 +51,7 @@ function layout(version,test=''){
 }
 const approve=({digest})=>admin.ui('artifacts',{name:title,team,digest})
 const revoke=({digest})=>admin.ui('artifacts',{team,digest},'DELETE')
-const runImport=({path,digest})=>spawnSync('./target/debug/relay',['oci-import',team,digest,path],{encoding:'utf8',timeout:15000})
+const runImport=({path,digest})=>spawnSync('./target/debug/opensandbox',['oci-import',team,digest,path],{encoding:'utf8',timeout:15000})
 function publish(f){
   const p=runImport(f)
   assert.equal(p.status,0,p.stderr)
@@ -72,7 +72,7 @@ async function shell(instance,code){
 const verify=async(instance,f,v)=>{
   assert.equal(instance.artifactDigest,f.digest)
   assert.equal(await shell(instance,'cat result; node /app/main.cjs'),v+' 42\n'+v+' 42')
-  await shell(instance,'test "$(id -u)" = 1000 && test -x /bin/relay-guest && test ! -e /var/run/docker.sock && ! touch /app/override && ! touch /deps/override && ! (echo x > /deps/calc.cjs)')
+  await shell(instance,'test "$(id -u)" = 1000 && test -x /bin/opensandbox-guest && test ! -e /var/run/docker.sock && ! touch /app/override && ! touch /deps/override && ! (echo x > /deps/calc.cjs)')
 }
 const drop=instance=>a.remove(instance.sandboxID)
 try {
@@ -80,12 +80,12 @@ try {
   mkdirSync(join(source,'app'))
   const script=join(source,'app','packed.cjs')
   writeFileSync(script,"console.log('packed')")
-  const pack=path=>({path,digest:execFileSync('./target/debug/relay',['oci-pack',source,path],{encoding:'utf8'}).trim()})
+  const pack=path=>({path,digest:execFileSync('./target/debug/opensandbox',['oci-pack',source,path],{encoding:'utf8'}).trim()})
   const packed=pack(join(tmp,'layout-one'))
   utimesSync(script,10000,20000)
   assert.equal(pack(join(tmp,'layout-two')).digest,packed.digest)
   symlinkSync('packed.cjs',join(source,'app','linked'))
-  assert.equal(spawnSync('./target/debug/relay',['oci-pack',source,join(tmp,'linked')]).status,1)
+  assert.equal(spawnSync('./target/debug/opensandbox',['oci-pack',source,join(tmp,'linked')]).status,1)
   await approve(packed)
   assert.equal(publish(packed).artifact.layers.length,1)
   const simple=await a.ui('templates',{name:title+'-pack',cpuCount:0.5,artifactDigest:packed.digest})
@@ -121,7 +121,7 @@ try {
   const one=publish(first)
   assert.deepEqual(one.reusedLayers,[])
   assert.deepEqual(publish(first).reusedLayers,['deps','app'])
-  if(process.env.RELAY_OCI_WEB==='1'){
+  if(process.env.OPENSANDBOX_OCI_WEB==='1'){
     const { verifyCatalog }=await import('./oci-web.mjs')
     await verifyCatalog(a,title,one.artifact)
   }

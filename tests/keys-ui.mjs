@@ -4,9 +4,9 @@ import {assert,root} from './runtime.mjs'
 
 // 验收真实租户页面。一次性调试密钥只在弹窗内展示，不进入页面历史或持久化存储。
 export async function verifyKeyUi(alice,sid){
-  assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
-  assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
+  assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
   const errors=[]
   const title='限定调试范围验收'
@@ -63,7 +63,7 @@ export async function verifyKeyUi(alice,sid){
     await page.getByRole('heading',{name:'登录智能体沙箱'}).waitFor()
     await page.goBack()
     await page.getByRole('heading',{name:'登录智能体沙箱'}).waitFor()
-    assert.ok(await page.evaluate(()=>!sessionStorage.getItem('relay.tenant')&&
+    assert.ok(await page.evaluate(()=>!sessionStorage.getItem('opensandbox.tenant')&&
       !/e2b_[a-f0-9]{60}/.test([document.body.innerText,location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].join(' '))))
     assert.deepEqual(errors,[])
     console.log('PASS Chromium 临时签发与撤销、授权及回显、退出后历史与缓存不恢复访问')

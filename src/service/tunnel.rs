@@ -116,7 +116,7 @@ async fn open(w: &Worker, t: Target) -> Result<(Child, u64, watch::Receiver<()>)
     Ok((io, s.generation, guard))
 }
 
-const PROTOCOL: &str = "relay-port";
+const PROTOCOL: &str = "opensandbox-port";
 pub async fn accept(State(w): State<Arc<Worker>>, mut req: Request) -> Result<Response> {
     if header(req.headers(), "upgrade") != PROTOCOL {
         return Err(Fault::denied());
@@ -126,7 +126,7 @@ pub async fn accept(State(w): State<Arc<Worker>>, mut req: Request) -> Result<Re
     let raw = to_bytes(body, 2048).await.map_err(|_| Fault::denied())?;
     // 回环地址可能复用。只向当前 Worker 任期签发端口握手，任务签名无法用作端口凭据。
     if !equal(
-        header(&parts.headers, "x-relay-worker"),
+        header(&parts.headers, "x-opensandbox-worker"),
         &signature(&w.st, &w.st.instance, "port", &raw),
     ) {
         return Err(Fault::denied());
@@ -177,7 +177,7 @@ pub async fn accept(State(w): State<Arc<Worker>>, mut req: Request) -> Result<Re
         .into_response();
     reply
         .headers_mut()
-        .insert("x-relay-generation", generation.into());
+        .insert("x-opensandbox-generation", generation.into());
     Ok(reply)
 }
 
@@ -212,7 +212,7 @@ pub async fn connect(
             .await
             .unwrap_or_else(|_| Fault::worker("执行节点未接受端口连接")));
     }
-    let generation = header(reply.headers(), "x-relay-generation")
+    let generation = header(reply.headers(), "x-opensandbox-generation")
         .parse()
         .map_err(|_| Fault::worker("实例代次缺失"))?;
     Ok((

@@ -2,8 +2,8 @@
 # 发布器单独挂载可写卷，执行 Pod 只挂载已发布的两个只读目录。
 set -euo pipefail
 umask 077
-ns=${RELAY_K8S_NAMESPACE:-relay-sandboxes}
-kubectl=${RELAY_KUBECTL:-kubectl}
+ns=${OPENSANDBOX_K8S_NAMESPACE:-opensandbox-sandboxes}
+kubectl=${OPENSANDBOX_KUBECTL:-kubectl}
 # 大包不走 WebSocket 长流。每次 exec 单独限时，避免断流后一直占着发布器。
 export KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false
 k(){ "$kubectl" -n "$ns" "$@"; }
@@ -13,7 +13,7 @@ upload_chunk() {
   for attempt in 1 2 3 4; do
     # 先在 Pod 临时盘校验，再写到固定偏移。即使写完后丢失回执，重发也不追加重复字节。
     if timeout -k 5s 60s "$kubectl" -n "$ns" exec -i "$name" -- sh -ec '
-      part=$(mktemp /tmp/relay-part.XXXXXXXX)
+      part=$(mktemp /tmp/opensandbox-part.XXXXXXXX)
       trap "rm -f $part $part.err" EXIT
       cat > "$part"
       test "$1" = "$(sha256sum "$part" | cut -d" " -f1)"
@@ -53,7 +53,7 @@ install_package() {
     trap "rm -rf $stage" EXIT
     mkdir "$stage/$1"
     tar xzf "$3" -C "$stage/$1"
-    chmod 0755 "$stage/$1" "$stage/$1/relay"
+    chmod 0755 "$stage/$1" "$stage/$1/opensandbox"
     touch "$stage/$1/ready"
     # BusyBox 1.33 无 mv -T。源目录使用最终摘要名，目标指定父目录，
     # 同卷 rename 遇到另一发布器刚提交的非空目录会失败，不会把暂存目录嵌套进去。
@@ -75,8 +75,8 @@ publish() {
     echo "复用 $layer"
     return
   fi
-  package=$(k exec "$name" -- mktemp /tmp/relay-package.XXXXXXXX)
-  if [[ ${RELAY_PUBLISH_SOURCE:-stdin} = secret ]]; then
+  package=$(k exec "$name" -- mktemp /tmp/opensandbox-package.XXXXXXXX)
+  if [[ ${OPENSANDBOX_PUBLISH_SOURCE:-stdin} = secret ]]; then
     k exec "$name" -- sh -ec '
       test "$2" = "$(cat /run/release/$1.sha)"
       wget -q -T 90 -O "$3" "$(cat /run/release/$1.url)" 2>/tmp/download.err
@@ -90,26 +90,26 @@ publish() {
 # 专项测试只借用传输和安装函数，在独立 emptyDir 中运行。
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 cd "$(dirname "$0")/../.."
-image=${RELAY_K8S_BOOTSTRAP_IMAGE:?指定带摘要的 BusyBox 镜像}
+image=${OPENSANDBOX_K8S_BOOTSTRAP_IMAGE:?指定带摘要的 BusyBox 镜像}
 [[ $ns =~ ^[a-z0-9][a-z0-9-]{0,45}$ && $image =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || exit 2
-name=relay-publish-$(openssl rand -hex 5)
+name=opensandbox-publish-$(openssl rand -hex 5)
 cache=$PWD/.cache/ack
 work=$(mktemp -d "$cache/.publish.XXXXXXXX")
 trap 'rm -rf -- "$work"; k delete pod "$name" --ignore-not-found --timeout=45s' EXIT
 # 可选的私有对象存储只加速大文件上传。不提供时直接走 Kubernetes API。
 volumes='[]'
 mounts='[]'
-if [[ ${RELAY_PUBLISH_SOURCE:-stdin} = secret ]]; then
-  volumes='[{"name":"release","secret":{"secretName":"relay-runtime-release","defaultMode":256}}]'
+if [[ ${OPENSANDBOX_PUBLISH_SOURCE:-stdin} = secret ]]; then
+  volumes='[{"name":"release","secret":{"secretName":"opensandbox-runtime-release","defaultMode":256}}]'
   mounts='[{"name":"release","mountPath":"/run/release","readOnly":true}]'
 fi
 jq -n --arg name "$name" --arg image "$image" --argjson v "$volumes" --argjson m "$mounts" '{
-  apiVersion:"v1",kind:"Pod",metadata:{name:$name,labels:{"app.kubernetes.io/managed-by":"relay","app.kubernetes.io/name":"relay-publisher"}},
+  apiVersion:"v1",kind:"Pod",metadata:{name:$name,labels:{"app.kubernetes.io/managed-by":"opensandbox","app.kubernetes.io/name":"opensandbox-publisher"}},
   spec:{automountServiceAccountToken:false,enableServiceLinks:false,activeDeadlineSeconds:900,
     terminationGracePeriodSeconds:1,restartPolicy:"Never",
-    nodeSelector:{"relay.io/runtime":"gvisor"},
-    tolerations:[{key:"relay.io/runtime",value:"gvisor",effect:"NoSchedule",operator:"Equal"}],
-    volumes:($v+[{name:"images",persistentVolumeClaim:{claimName:"relay-images"}}]),
+    nodeSelector:{"opensandbox.io/runtime":"gvisor"},
+    tolerations:[{key:"opensandbox.io/runtime",value:"gvisor",effect:"NoSchedule",operator:"Equal"}],
+    volumes:($v+[{name:"images",persistentVolumeClaim:{claimName:"opensandbox-images"}}]),
     containers:[{name:"publish",image:$image,command:["sleep","900"],
       resources:{requests:{cpu:"1",memory:"512Mi"},limits:{cpu:"2",memory:"1Gi"}},
       volumeMounts:($m+[{name:"images",mountPath:"/images"}])}]}}' | k create -f -

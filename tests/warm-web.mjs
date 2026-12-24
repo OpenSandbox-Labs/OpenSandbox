@@ -3,14 +3,14 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { assert, client, request, root, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'', /^opensandbox_test_[a-f0-9]{12}$/)
 const user=await client()
 const name='warm-'+randomUUID().slice(0,8)
 const min={cpuCount:.5,memoryMB:512}, max={cpuCount:1,memoryMB:1024}
 const template=await user.ui('templates',{name,...min})
 const path='templates/'+template.id
 const status=()=>user.ui(path+'/prewarm')
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-gpu']})
 try {
   const page=await browser.newPage({viewport:{width:1280,height:900},locale:'zh-CN'})

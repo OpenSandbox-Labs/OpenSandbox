@@ -3,12 +3,12 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { assert,client,root,until,save } from './runtime.mjs'
-const ns=process.env.RELAY_NAMESPACE
-assert.match(ns,/^relay_test_[a-f0-9]+$/)
-const port=Number(process.env.RELAY_SECOND_PORT)
+const ns=process.env.OPENSANDBOX_NAMESPACE
+assert.match(ns,/^opensandbox_test_[a-f0-9]+$/)
+const port=Number(process.env.OPENSANDBOX_SECOND_PORT)
 assert.ok(port>1024 && port<=65535)
 const side='http://127.0.0.1:'+port
-const expected=readFileSync(process.env.RELAY_STATE+'/runs/'+ns+'/api-'+port+'.instance','utf8').trim()
+const expected=readFileSync(process.env.OPENSANDBOX_STATE+'/runs/'+ns+'/api-'+port+'.instance','utf8').trim()
 assert.equal((await (await fetch(side+'/readyz',{redirect:'error'})).json()).instance,expected)
 const u=await client(), other=await client('other')
 const seen=new Set(), proofs=[]

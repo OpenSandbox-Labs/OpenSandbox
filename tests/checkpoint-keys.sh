@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
-bin=$PWD/target/debug/relay
+bin=$PWD/target/debug/opensandbox
 [[ $EUID == 0 && -x $bin && -x .cache/runsc && -s .cache/image ]]
 exec 8>.cache/checkpoint-keys.lock
 flock -n 8
@@ -11,17 +11,17 @@ if [[ -n $(ss -H -lnt '( sport = :22180 or sport = :22181 )') ]]; then
   echo '检查点换密验收端口占用，未启动服务。' >&2
   exit 1
 fi
-deps=${RELAY_STATE:-$PWD/.state}
-base=$(mktemp -d /tmp/relay-ck.XXXXXXXX)
-unset RELAY_DATABASE_URL RELAY_REDIS_URL RELAY_POOL_ID
-export RELAY_STATE=$base/state RELAY_NAMESPACE=relay_test_$(openssl rand -hex 6)
-export RELAY_NODE=node-local RELAY_PORT=22180 RELAY_WORKER_PORT=22181 RELAY_TLS_PORT=0
-export RELAY_URL=http://127.0.0.1:22180
+deps=${OPENSANDBOX_STATE:-$PWD/.state}
+base=$(mktemp -d /tmp/opensandbox-ck.XXXXXXXX)
+unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID
+export OPENSANDBOX_STATE=$base/state OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+export OPENSANDBOX_NODE=node-local OPENSANDBOX_PORT=22180 OPENSANDBOX_WORKER_PORT=22181 OPENSANDBOX_TLS_PORT=0
+export OPENSANDBOX_URL=http://127.0.0.1:22180
 cleanup(){
   local result=$?
   trap - EXIT
-  [[ $base =~ ^/tmp/relay-ck\.[0-9A-Za-z]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
-  if [[ -d "$RELAY_STATE/runs/$RELAY_NAMESPACE" ]]; then
+  [[ $base =~ ^/tmp/opensandbox-ck\.[0-9A-Za-z]{8}$ && $(stat -c '%a %u' "$base") == '700 0' ]]
+  if [[ -d "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE" ]]; then
     "$bin" api-down
     "$bin" worker-down
     "$bin" clean-test
@@ -32,9 +32,9 @@ cleanup(){
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-mkdir -m 0700 "$RELAY_STATE"
-for key in pg-user redis-token; do install -m 0600 "$deps/$key" "$RELAY_STATE/$key"; done
-for key in session.key worker.key admin.key demo.key other.key; do openssl rand -hex 32 > "$RELAY_STATE/$key"; done
+mkdir -m 0700 "$OPENSANDBOX_STATE"
+for key in pg-user redis-token; do install -m 0600 "$deps/$key" "$OPENSANDBOX_STATE/$key"; done
+for key in session.key worker.key admin.key demo.key other.key; do openssl rand -hex 32 > "$OPENSANDBOX_STATE/$key"; done
 "$bin" worker-up 8>&-
 "$bin" api-up 8>&-
 node tests/checkpoint-keys.mjs 8>&-

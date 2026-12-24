@@ -3,13 +3,13 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { assert, client, request, root, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'', /^opensandbox_test_[a-f0-9]{12}$/)
 const user=await client()
 const name='image-'+randomUUID().slice(0,8)
 const template=await user.ui('templates',{name,cpuCount:.5,memoryMB:512})
 const path='templates/'+template.id
 const status=()=>user.ui(path+'/image-cache')
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 let browser
 try {
   browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-gpu']})

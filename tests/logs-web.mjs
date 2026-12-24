@@ -5,12 +5,12 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { assert, client, root } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE ?? '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE ?? '', /^opensandbox_test_[a-f0-9]{12}$/)
 const user = await client()
 const path = 'runtime-logs'
 const original = (await user.ui(path)).templates.includes('base')
 const configure = enabled => user.ui(path, { templateID:'base', enabled }, 'PUT')
-const executablePath = [process.env.RELAY_CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', '/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath = [process.env.OPENSANDBOX_CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', '/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser = await chromium.launch({ executablePath, headless:true })
 let box
 try {

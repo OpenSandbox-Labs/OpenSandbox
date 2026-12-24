@@ -8,17 +8,17 @@ import { stripVTControlCharacters } from 'node:util'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, root, save, testReplica, until } from './runtime.mjs'
 
-const env=process.env, cluster=env.RELAY_EXECUTOR==='kubernetes', node=env.RELAY_NODE||'node-local'
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
+const env=process.env, cluster=env.OPENSANDBOX_EXECUTOR==='kubernetes', node=env.OPENSANDBOX_NODE||'node-local'
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 assert.match(node,/^[a-zA-Z0-9_-]+$/)
-if(cluster)assert.match(env.RELAY_K8S_NAMESPACE||'',/^[a-z0-9][a-z0-9-]{0,62}$/)
+if(cluster)assert.match(env.OPENSANDBOX_K8S_NAMESPACE||'',/^[a-z0-9][a-z0-9-]{0,62}$/)
 const side=await testReplica()
 assert.notEqual(side,root)
-const worker=join(env.RELAY_STATE,'runs',env.RELAY_NAMESPACE,'worker',node)
+const worker=join(env.OPENSANDBOX_STATE,'runs',env.OPENSANDBOX_NAMESPACE,'worker',node)
 // 常规全量保持三轮。独立长测在每轮增加一次升降规格和从完整检查点创建的分支，单独保存结果。
-const mixed=env.RELAY_ACK_MIXED_ROUNDS!==undefined
-const rounds=mixed?Number(env.RELAY_ACK_MIXED_ROUNDS):3
-if(mixed)assert.ok(cluster&&env.RELAY_K8S_SPREAD_RESTORE==='1'&&Number.isInteger(rounds)&&rounds>0&&rounds<=24)
+const mixed=env.OPENSANDBOX_ACK_MIXED_ROUNDS!==undefined
+const rounds=mixed?Number(env.OPENSANDBOX_ACK_MIXED_ROUNDS):3
+if(mixed)assert.ok(cluster&&env.OPENSANDBOX_K8S_SPREAD_RESTORE==='1'&&Number.isInteger(rounds)&&rounds>0&&rounds<=24)
 const user=await client(),mark=randomUUID()
 const shape={cpuCount:1,memoryMB:384,diskSizeMB:64}
 const maxMs=cluster?230000:45000
@@ -88,17 +88,17 @@ function runtime(active,id=sid){
     assert.equal(pids>0,active)
     return {proof:{controllerCgroupPids:pids}}
   }
-  const raw=execFileSync(env.RELAY_KUBECTL||'kubectl',['--request-timeout=12s','-n',env.RELAY_K8S_NAMESPACE,
-    'get','pods','-l','app.kubernetes.io/name=relay-sandbox,relay.io/session='+id,'-o','json'],
+  const raw=execFileSync(env.OPENSANDBOX_KUBECTL||'kubectl',['--request-timeout=12s','-n',env.OPENSANDBOX_K8S_NAMESPACE,
+    'get','pods','-l','app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/session='+id,'-o','json'],
     {encoding:'utf8',timeout:16000,stdio:['ignore','pipe','pipe']})
   const {items}=JSON.parse(raw)
   assert.equal(items.length,Number(active))
   if(!active)return {proof:{pods:0}}
   const p=items[0],c=p.status.containerStatuses.find(s=>s.name==='runtime')
-  assert.ok(p.metadata.labels['relay.io/session']===id&&p.metadata.uid&&p.spec.nodeName)
+  assert.ok(p.metadata.labels['opensandbox.io/session']===id&&p.metadata.uid&&p.spec.nodeName)
   assert.ok(p.status.phase==='Running'&&c.ready&&c.restartCount===0&&c.containerID)
   return {pod:p.metadata.uid,container:c.containerID,node:p.spec.nodeName,proof:{
-    pods:1,restarts:c.restartCount,podGeneration:Number(p.metadata.labels['relay.io/generation'])}}
+    pods:1,restarts:c.restartCount,podGeneration:Number(p.metadata.labels['opensandbox.io/generation'])}}
 }
 async function state(label,generation,mode,previous){
   stage=label

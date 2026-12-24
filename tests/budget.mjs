@@ -2,9 +2,9 @@
 import {readFileSync} from 'node:fs'
 import {assert,client,root,until} from './runtime.mjs'
 
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state,RELAY_SECOND_PORT:port}=process.env
-assert.match(ns||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_SECOND_PORT:port}=process.env
+assert.match(ns||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 assert.match(port,/^[1-5][0-9]{4}$/)
 const replica='http://127.0.0.1:'+port
 const ready=await (await fetch(replica+'/readyz')).json()
@@ -19,7 +19,7 @@ const adminPath='/admin/api/accounts/'+aid
 const shape={cpuCount:.5,memoryMB:256,diskSizeMB:64,idleSeconds:300}
 const created=new Map()
 async function call(who,team,path,body,method=body===undefined?'GET':'POST',server=root,expect=[200,201,204]){
-  const res=await fetch(server+path,{method,headers:{...who.login,...(team&&{'x-relay-team':team}),'content-type':'application/json'},
+  const res=await fetch(server+path,{method,headers:{...who.login,...(team&&{'x-opensandbox-team':team}),'content-type':'application/json'},
     redirect:'error',signal:AbortSignal.timeout(30000),body:JSON.stringify(body)})
   const value=res.status===204?null:await res.json()
   assert.ok(expect.includes(res.status),method+' '+path+' HTTP '+res.status+' '+(value?.reason||''))

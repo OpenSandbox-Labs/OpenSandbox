@@ -14,7 +14,7 @@ use tokio::{process::Command, sync::Mutex, time::timeout};
 
 const CACHE_SECONDS: u64 = 10;
 const MAX_SAMPLE_AGE: f64 = 120.;
-const SELECTOR: &str = "?labelSelector=app.kubernetes.io%2Fname%3Drelay-sandbox";
+const SELECTOR: &str = "?labelSelector=app.kubernetes.io%2Fname%3Dopensandbox-sandbox";
 static CACHE: Mutex<Option<(Instant, V)>> = Mutex::const_new(None);
 static METRICS: Mutex<Option<(Instant, String)>> = Mutex::const_new(None);
 
@@ -149,7 +149,7 @@ fn nodes(rows: &Source, metrics: &Source, ts: f64) -> Option<Vec<V>> {
             .filter(|c|c["status"]=="True").filter_map(|c|c["type"].as_str())
             .filter(|kind|matches!(*kind,"MemoryPressure"|"DiskPressure"|"PIDPressure"|"NetworkUnavailable")).collect();
         Some(json!({"name":name,"ready":ready(node),"cordoned":node["spec"]["unschedulable"]==true,
-            "dedicated":node["metadata"]["labels"]["relay.io/runtime"]=="gvisor",
+            "dedicated":node["metadata"]["labels"]["opensandbox.io/runtime"]=="gvisor",
             "pressure":pressure,"allocatable":resources(alloc),"sampledAt":sampled,
             "usage":metric.map(|m|resources(&m["usage"]))}))
     }).collect())
@@ -251,9 +251,9 @@ fn pods(ns: &str, rows: &Source, metrics: &Source, ts: f64) -> Option<Vec<V>> {
         let meta=&pod["metadata"];
         let labels=&meta["labels"];
         // 还要检查服务端返回的作用域。运维只接触此执行器沙箱的状态，不能透传完整 Pod 或任意标签。
-        if meta["namespace"]!=ns||labels["app.kubernetes.io/name"]!="relay-sandbox"{return None;}
+        if meta["namespace"]!=ns||labels["app.kubernetes.io/name"]!="opensandbox-sandbox"{return None;}
         let name=meta["name"].as_str()?;
-        let sid=labels["relay.io/session"].as_str().filter(|s|safe_id(s));
+        let sid=labels["opensandbox.io/session"].as_str().filter(|s|safe_id(s));
         let created=timestamp(&meta["creationTimestamp"]);
         let (sampled,metric)=sample(&samples,name,ts,created);
         let containers=pod["spec"]["containers"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -263,7 +263,7 @@ fn pods(ns: &str, rows: &Source, metrics: &Source, ts: f64) -> Option<Vec<V>> {
         }).map(|items|sum(items,"usage"));
         let status=&pod["status"];
         // 沙箱代次来自控制器标签；Pod 的 metadata.generation 在原地变配时也会增长，两者不可混用。
-        let generation=labels["relay.io/generation"].as_str().and_then(|s|s.parse::<u64>().ok());
+        let generation=labels["opensandbox.io/generation"].as_str().and_then(|s|s.parse::<u64>().ok());
         let restarts=container_states(status).filter_map(|s|s["restartCount"].as_u64()).reduce(|a,b|a+b);
         Some(json!({"name":name,"node":pod["spec"]["nodeName"].as_str(),"sessionId":sid,
             "generation":generation,"podGeneration":meta["generation"].as_u64(),"diagnosis":diagnosis(status),"details":pod_details(status),
@@ -274,7 +274,7 @@ fn pods(ns: &str, rows: &Source, metrics: &Source, ts: f64) -> Option<Vec<V>> {
 }
 
 async fn collect(ns: &str) -> (V, HashSet<String>) {
-    let kubectl = env_or("RELAY_KUBECTL", "kubectl");
+    let kubectl = env_or("OPENSANDBOX_KUBECTL", "kubectl");
     let pod_path = format!("/api/v1/namespaces/{ns}/pods{SELECTOR}");
     let metric_path = format!("/apis/metrics.k8s.io/v1beta1/namespaces/{ns}/pods{SELECTOR}");
     let (all_nodes, all_pods, node_metrics, pod_metrics) = tokio::join!(
@@ -314,7 +314,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
     // 只从受控枚举构造标签。实例、节点、命名空间、地址及查询错误正文均不允许进入指标。
     for source in ["nodes", "pods", "nodeMetrics", "podMetrics"] {
         let ok = i32::from(data["sources"][source] == "ok");
-        writeln!(out, "relay_ack_query_success{{source=\"{source}\"}} {ok}").unwrap();
+        writeln!(out, "opensandbox_ack_query_success{{source=\"{source}\"}} {ok}").unwrap();
     }
     const RESOURCES: [(&str, &str, &str); 2] = [
         ("cpu", "cpu", "cpu_cores"),
@@ -340,7 +340,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
             ] {
                 writeln!(
                     out,
-                    "relay_ack_nodes{{runtime=\"{runtime}\",state=\"{state}\"}} {count}"
+                    "opensandbox_ack_nodes{{runtime=\"{runtime}\",state=\"{state}\"}} {count}"
                 )
                 .unwrap();
             }
@@ -352,13 +352,13 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
                     if let Some(v) = value {
                         writeln!(
                             out,
-                            "relay_ack_node_{unit}{{runtime=\"{runtime}\",kind=\"{kind}\"}} {v}"
+                            "opensandbox_ack_node_{unit}{{runtime=\"{runtime}\",kind=\"{kind}\"}} {v}"
                         )
                         .unwrap();
                     }
                 }
                 if let (Some(used), Some(available)) = (usage, capacity.filter(|v| *v > 0.)) {
-                    writeln!(out,"relay_ack_node_utilization_ratio{{runtime=\"{runtime}\",resource=\"{resource}\"}} {}",used/available).unwrap();
+                    writeln!(out,"opensandbox_ack_node_utilization_ratio{{runtime=\"{runtime}\",resource=\"{resource}\"}} {}",used/available).unwrap();
                 }
             }
         } else if !all {
@@ -400,7 +400,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
         ] {
             writeln!(
                 out,
-                "relay_ack_pods{{runtime=\"{runtime}\",state=\"{state}\"}} {count}"
+                "opensandbox_ack_pods{{runtime=\"{runtime}\",state=\"{state}\"}} {count}"
             )
             .unwrap();
         }
@@ -408,7 +408,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
         let restarts: u64 = rows.iter().filter_map(|p| p["restarts"].as_u64()).sum();
         writeln!(
             out,
-            "relay_ack_pod_restarts{{runtime=\"{runtime}\"}} {restarts}"
+            "opensandbox_ack_pod_restarts{{runtime=\"{runtime}\"}} {restarts}"
         )
         .unwrap();
         for (resource, key, unit) in RESOURCES {
@@ -422,7 +422,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
                 if let Some(v) = value {
                     writeln!(
                         out,
-                        "relay_ack_pod_{unit}{{runtime=\"{runtime}\",kind=\"{kind}\"}} {v}"
+                        "opensandbox_ack_pod_{unit}{{runtime=\"{runtime}\",kind=\"{kind}\"}} {v}"
                     )
                     .unwrap();
                 }
@@ -430,7 +430,7 @@ fn summarize(data: &V, dedicated: &HashSet<String>) -> String {
             if let (Some(used), Some(limit)) =
                 (usage, total(&running, "limits", key).filter(|v| *v > 0.))
             {
-                writeln!(out,"relay_ack_pod_utilization_ratio{{runtime=\"{runtime}\",resource=\"{resource}\"}} {}",used/limit).unwrap();
+                writeln!(out,"opensandbox_ack_pod_utilization_ratio{{runtime=\"{runtime}\",resource=\"{resource}\"}} {}",used/limit).unwrap();
             }
         }
     }
@@ -454,7 +454,7 @@ pub async fn refresh_metrics() {
 
 pub async fn append_metrics(out: &mut String) {
     let enabled = crate::ack::enabled();
-    writeln!(out, "relay_ack_enabled {}", i32::from(enabled)).unwrap();
+    writeln!(out, "opensandbox_ack_enabled {}", i32::from(enabled)).unwrap();
     if enabled
         && let Some((at, text)) = &*METRICS.lock().await
         && at.elapsed() < Duration::from_secs(60)
@@ -528,7 +528,7 @@ mod tests {
     #[test]
     fn sandbox_projection_omits_private_data_and_partial_samples() {
         let pod = json!({"metadata":{"name":"p","namespace":"demo","creationTimestamp":"1970-01-01T00:00:30Z",
-            "labels":{"app.kubernetes.io/name":"relay-sandbox","relay.io/session":"s-1","other":"private-field"}},
+            "labels":{"app.kubernetes.io/name":"opensandbox-sandbox","opensandbox.io/session":"s-1","other":"private-field"}},
             "spec":{"nodeName":"n","containers":[{"name":"app","env":[{"value":"private-field"}]},{"name":"sidecar"}]},
             "status":{"phase":"Running","message":"private-field"}});
         let mut outside = pod.clone();
@@ -557,7 +557,7 @@ mod tests {
     #[test]
     fn diagnosis_only_discloses_failure_categories() {
         let mut pod = json!({"metadata":{"name":"p","namespace":"demo","generation":3,
-            "labels":{"app.kubernetes.io/name":"relay-sandbox","relay.io/generation":"7"}},
+            "labels":{"app.kubernetes.io/name":"opensandbox-sandbox","opensandbox.io/generation":"7"}},
             "status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","message":"private"}],
                 "initContainerStatuses":[{"restartCount":1}],
                 "containerStatuses":[{"restartCount":2,"state":{"waiting":{"reason":"ImagePullBackOff","message":"private"}}}]}});
@@ -620,36 +620,36 @@ mod tests {
         let output = summarize(&data, &dedicated);
         assert!(!output.contains("private-"));
         for line in [
-            r#"relay_ack_nodes{runtime="gvisor",state="schedulable"} 0"#,
-            r#"relay_ack_nodes{runtime="all",state="ready"} 2"#,
-            r#"relay_ack_node_utilization_ratio{runtime="gvisor",resource="cpu"} 0.25"#,
-            r#"relay_ack_node_utilization_ratio{runtime="all",resource="cpu"} 0.3"#,
-            r#"relay_ack_pods{runtime="gvisor",state="total"} 1"#,
-            r#"relay_ack_pods{runtime="all",state="pending"} 1"#,
-            r#"relay_ack_pod_restarts{runtime="gvisor"} 2"#,
-            r#"relay_ack_pod_cpu_cores{runtime="all",kind="requests"} 3"#,
-            r#"relay_ack_pod_cpu_cores{runtime="gvisor",kind="limits"} 2"#,
-            r#"relay_ack_pod_utilization_ratio{runtime="all",resource="memory"} 0.4"#,
+            r#"opensandbox_ack_nodes{runtime="gvisor",state="schedulable"} 0"#,
+            r#"opensandbox_ack_nodes{runtime="all",state="ready"} 2"#,
+            r#"opensandbox_ack_node_utilization_ratio{runtime="gvisor",resource="cpu"} 0.25"#,
+            r#"opensandbox_ack_node_utilization_ratio{runtime="all",resource="cpu"} 0.3"#,
+            r#"opensandbox_ack_pods{runtime="gvisor",state="total"} 1"#,
+            r#"opensandbox_ack_pods{runtime="all",state="pending"} 1"#,
+            r#"opensandbox_ack_pod_restarts{runtime="gvisor"} 2"#,
+            r#"opensandbox_ack_pod_cpu_cores{runtime="all",kind="requests"} 3"#,
+            r#"opensandbox_ack_pod_cpu_cores{runtime="gvisor",kind="limits"} 2"#,
+            r#"opensandbox_ack_pod_utilization_ratio{runtime="all",resource="memory"} 0.4"#,
         ] {
             assert!(output.lines().any(|r| r == line), "{line}");
         }
         data["nodes"][1]["usage"] = V::Null;
         let missing = summarize(&data, &dedicated);
-        assert!(!missing.contains(r#"relay_ack_node_utilization_ratio{runtime="all""#));
-        assert!(missing.contains(r#"relay_ack_node_utilization_ratio{runtime="gvisor""#));
+        assert!(!missing.contains(r#"opensandbox_ack_node_utilization_ratio{runtime="all""#));
+        assert!(missing.contains(r#"opensandbox_ack_node_utilization_ratio{runtime="gvisor""#));
         data["nodes"] = V::Null;
         data["sources"]["nodes"] = json!("forbidden");
         let failed = summarize(&data, &dedicated);
-        assert!(failed.contains(r#"relay_ack_query_success{source="nodes"} 0"#));
-        assert!(failed.contains("relay_ack_pods"));
-        assert!(!failed.contains("relay_ack_nodes") && !failed.contains("gvisor"));
+        assert!(failed.contains(r#"opensandbox_ack_query_success{source="nodes"} 0"#));
+        assert!(failed.contains("opensandbox_ack_pods"));
+        assert!(!failed.contains("opensandbox_ack_nodes") && !failed.contains("gvisor"));
     }
 
     #[tokio::test]
     #[ignore = "仅在已授权的 Kubernetes 测试环境执行只读查询"]
     async fn live_metrics() {
-        assert!(env_or("RELAY_EXECUTOR", "") == "kubernetes");
-        let ns = env_or("RELAY_K8S_NAMESPACE", "");
+        assert!(env_or("OPENSANDBOX_EXECUTOR", "") == "kubernetes");
+        let ns = env_or("OPENSANDBOX_K8S_NAMESPACE", "");
         assert!(safe_id(&ns));
         let (data, _) = collect(&ns).await;
         assert!(

@@ -2,9 +2,9 @@
 import { randomBytes } from 'node:crypto'
 import { assert, client, root } from './runtime.mjs'
 
-assert.equal(process.env.RELAY_EXECUTOR, 'kubernetes')
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
-assert.equal(root, 'http://127.0.0.1:' + process.env.RELAY_PORT)
+assert.equal(process.env.OPENSANDBOX_EXECUTOR, 'kubernetes')
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root, 'http://127.0.0.1:' + process.env.OPENSANDBOX_PORT)
 const owner = await client(), other = await client('other')
 const boxes = new Set()
 const fail = (job, status=409) => assert.rejects(job, err => err.status === status)

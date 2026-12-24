@@ -4,15 +4,15 @@ import {existsSync,readFileSync,realpathSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {createHmac,randomUUID} from 'node:crypto'
 
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state,RELAY_FLEET_PORT:port}=process.env
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_FLEET_PORT:port}=process.env
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(port,/^[1-5][0-9]{4}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const second=await testReplica(), tenant=await client(), admin=await client('admin'), other=await client('other')
-const dir=state+'/runs/'+ns, bin=realpathSync('target/debug/relay')
+const dir=state+'/runs/'+ns, bin=realpathSync('target/debug/opensandbox')
 const text=path=>readFileSync(path,'utf8')
 const boot=(pool,ok=true)=>{
-  const env={...process.env,RELAY_NODE:'fleet-b',RELAY_WORKER_PORT:port,RELAY_POOL_ID:pool}
+  const env={...process.env,OPENSANDBOX_NODE:'fleet-b',OPENSANDBOX_WORKER_PORT:port,OPENSANDBOX_POOL_ID:pool}
   const result=spawnSync(bin,['worker-up'],{env,encoding:'utf8',timeout:60000})
   assert.equal(result.status,ok?0:1,'Worker 注册状态异常 '+result.stderr)
 }
@@ -25,7 +25,7 @@ function worker(){
   assert.equal(realpathSync(proc+'/cwd'),process.cwd())
   assert.equal(text(proc+'/cmdline').split('\0')[1],'worker')
   const env=text(proc+'/environ').split('\0')
-  for(const value of ['RELAY_NAMESPACE='+ns,'RELAY_NODE=fleet-b','RELAY_WORKER_PORT='+port])assert.ok(env.includes(value))
+  for(const value of ['OPENSANDBOX_NAMESPACE='+ns,'OPENSANDBOX_NODE=fleet-b','OPENSANDBOX_WORKER_PORT='+port])assert.ok(env.includes(value))
   return Number(pid)
 }
 const gone=pid=>until(()=>!existsSync('/proc/'+pid+'/exe'),'Worker 退出')
@@ -55,7 +55,7 @@ function signedInspect(instance,sid){
   const mac=createHmac('sha256',text(state+'/worker.key').trim()).update(ns+':'+instance+':job:').update(body).digest('hex')
   return async()=>{
     worker()
-    const res=await fetch('http://127.0.0.1:'+port+'/internal/job',{method:'POST',headers:{'x-relay-worker':mac,'content-type':'application/json'},
+    const res=await fetch('http://127.0.0.1:'+port+'/internal/job',{method:'POST',headers:{'x-opensandbox-worker':mac,'content-type':'application/json'},
       body,redirect:'error',signal:AbortSignal.timeout(5000)})
     await res.arrayBuffer()
     return res.status

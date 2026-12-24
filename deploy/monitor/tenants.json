@@ -1,13 +1,13 @@
 {
-  "title": "Relay · 租户配额与数据库",
-  "uid": "relay-tenants",
+  "title": "OpenSandbox · 租户配额与数据库",
+  "uid": "opensandbox-tenants",
   "editable": false,
   "graphTooltip": 1,
   "refresh": "5s",
   "schemaVersion": 39,
   "version": 1,
   "tags": [
-    "relay"
+    "opensandbox"
   ],
   "time": {
     "from": "now-30m",
@@ -17,9 +17,9 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "Relay 运维",
+      "title": "OpenSandbox 运维",
       "tags": [
-        "relay"
+        "opensandbox"
       ],
       "includeVars": true,
       "keepTime": true,
@@ -39,16 +39,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(relay_accounts) or vector(NaN)",
+          "expr": "max(opensandbox_accounts) or vector(NaN)",
           "legendFormat": "账号数",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -95,16 +95,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(relay_quota_pending) or vector(NaN)",
+          "expr": "max(opensandbox_quota_pending) or vector(NaN)",
           "legendFormat": "待审批",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -151,16 +151,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(relay_inflight) or vector(NaN)",
+          "expr": "sum(opensandbox_inflight) or vector(NaN)",
           "legendFormat": "并发占用",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -207,16 +207,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(relay_requests_window{status=\"429\"}) or (0 * max(relay_collection_success == 1)) or vector(NaN)",
+          "expr": "sum(opensandbox_requests_window{status=\"429\"}) or (0 * max(opensandbox_collection_success == 1)) or vector(NaN)",
           "legendFormat": "被限流 · 近五分钟",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -263,16 +263,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_quota_max_ratio",
+          "expr": "opensandbox_quota_max_ratio",
           "legendFormat": "{{resource}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -325,16 +325,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_inflight",
+          "expr": "opensandbox_inflight",
           "legendFormat": "并发请求",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -387,16 +387,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_pg_connections",
+          "expr": "opensandbox_pg_connections",
           "legendFormat": "PostgreSQL 后端连接",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -449,16 +449,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_redis_used_memory_bytes",
+          "expr": "opensandbox_redis_used_memory_bytes",
           "legendFormat": "Redis 内存用量",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -511,16 +511,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by(status)(relay_requests_window{status=~\"429|5..\"})",
+          "expr": "sum by(status)(opensandbox_requests_window{status=~\"429|5..\"})",
           "legendFormat": "{{status}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -573,7 +573,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -582,7 +582,7 @@
           "legendFormat": "{{job}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],

@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# 独立的 Relay 服务、IAM 用户和 S3 兼容对象存储。绝不读取云账号环境变量或复用已有对象桶。
+# 独立的 OpenSandbox 服务、IAM 用户和 S3 兼容对象存储。绝不读取云账号环境变量或复用已有对象桶。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 unset S3_PORT S3_BUCKET S3_ROOT S3_PASSWORD S3_ACCESS S3_SECRET S3_OTHER_ACCESS S3_OTHER_SECRET
-export RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)"
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
-base=${RELAY_S3_TEST_BASE:-19867}
+export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)"
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
+base=${OPENSANDBOX_S3_TEST_BASE:-19867}
 [[ "$base" =~ ^[1-5][0-9]{4}$ ]] || exit 2
-export RELAY_PORT=$base RELAY_SECOND_PORT=$((base+1)) RELAY_WORKER_PORT=$((base+3)) RELAY_TLS_PORT=0
-export RELAY_URL="http://127.0.0.1:$RELAY_PORT"
-dir="$RELAY_STATE/runs/$RELAY_NAMESPACE"
-mkdir -p "$RELAY_STATE/runs"
+export OPENSANDBOX_PORT=$base OPENSANDBOX_SECOND_PORT=$((base+1)) OPENSANDBOX_WORKER_PORT=$((base+3)) OPENSANDBOX_TLS_PORT=0
+export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
+dir="$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
+mkdir -p "$OPENSANDBOX_STATE/runs"
 mkdir "$dir"
-bin="$PWD/target/debug/relay"
-project="relay-s3-${RELAY_NAMESPACE#relay_test_}"
-replica(){ RELAY_PORT="$RELAY_SECOND_PORT" "$bin" "$@"; }
+bin="$PWD/target/debug/opensandbox"
+project="opensandbox-s3-${OPENSANDBOX_NAMESPACE#opensandbox_test_}"
+replica(){ OPENSANDBOX_PORT="$OPENSANDBOX_SECOND_PORT" "$bin" "$@"; }
 storage(){ docker compose --project-name "$project" --file tests/s3.compose.yaml --env-file "$dir/minio.env" "$@"; }
 cleanup(){
   local ret=$?
@@ -28,8 +28,8 @@ cleanup(){
   "$bin" clean-test || ret=1
   exit "$ret"
 }
-# 密钥只写入本次测试的 0600 文件，不放入 Relay 子进程的环境。
-bucket="relay-$RELAY_NAMESPACE"
+# 密钥只写入本次测试的 0600 文件，不放入 OpenSandbox 子进程的环境。
+bucket="opensandbox-$OPENSANDBOX_NAMESPACE"
 bucket=${bucket//_/-}
 ak="test$(openssl rand -hex 8)"
 sk="$(openssl rand -hex 24)"
@@ -56,9 +56,9 @@ if ! storage run --rm --no-deps setup >/dev/null 2>&1; then
   echo "MinIO 初始化或权限检查失败" >&2
   exit 1
 fi
-RELAY_S3_IP=$(docker inspect "$(storage ps -q object)" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
-export RELAY_S3_IP
-curl -fsS --noproxy '*' --max-time 3 "http://$RELAY_S3_IP:9000/minio/health/live" >/dev/null
+OPENSANDBOX_S3_IP=$(docker inspect "$(storage ps -q object)" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
+export OPENSANDBOX_S3_IP
+curl -fsS --noproxy '*' --max-time 3 "http://$OPENSANDBOX_S3_IP:9000/minio/health/live" >/dev/null
 echo 'PASS MinIO 上游策略隔离工作区前缀，拒绝跨区读取与删除'
 "$bin" worker-up
 "$bin" api-up

@@ -3,27 +3,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${KUBECONFIG:?请指定测试集群凭据文件}"
-: "${RELAY_K8S_NAMESPACE:?请指定测试命名空间}"
-: "${RELAY_ACK_RESIZE_IMAGE:?请指定含 BusyBox 工具的镜像摘要}"
-ns=$RELAY_K8S_NAMESPACE
-[[ $ns =~ ^[a-z0-9][-a-z0-9]*$ && $RELAY_ACK_RESIZE_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
+: "${OPENSANDBOX_K8S_NAMESPACE:?请指定测试命名空间}"
+: "${OPENSANDBOX_ACK_RESIZE_IMAGE:?请指定含 BusyBox 工具的镜像摘要}"
+ns=$OPENSANDBOX_K8S_NAMESPACE
+[[ $ns =~ ^[a-z0-9][-a-z0-9]*$ && $OPENSANDBOX_ACK_RESIZE_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
 k() { kubectl --namespace "$ns" --request-timeout=16s "$@"; }
 
 # 先编译再创建，避免构建时间占用 Pod 租期。
-bin=$(cargo test --locked --bin relay --no-run --message-format=json-render-diagnostics |
-    jq -r 'select(.reason=="compiler-artifact" and .target.name=="relay" and .profile.test) | .executable')
+bin=$(cargo test --locked --bin opensandbox --no-run --message-format=json-render-diagnostics |
+    jq -r 'select(.reason=="compiler-artifact" and .target.name=="opensandbox" and .profile.test) | .executable')
 [[ -x $bin ]]
 "$bin" --list | grep -Fx 'ack::resize::tests::live: test'
 sid=resize-$(openssl rand -hex 8)
-pod=relay-$sid
-export RELAY_RESIZE_TEST_SID=$sid
+pod=opensandbox-$sid
+export OPENSANDBOX_RESIZE_TEST_SID=$sid
 cleanup() {
     local rc=$? object id
     trap - EXIT
     object=$(k get pod "$pod" --ignore-not-found -o json)
     if [[ -n $object ]]; then
-        id=$(jq -er --arg sid "$sid" 'select(.metadata.labels["relay.io/resize-test"]==$sid) | .metadata.uid' <<<"$object")
-        [[ -n $id && $id == "${RELAY_RESIZE_TEST_UID:-$id}" ]]
+        id=$(jq -er --arg sid "$sid" 'select(.metadata.labels["opensandbox.io/resize-test"]==$sid) | .metadata.uid' <<<"$object")
+        [[ -n $id && $id == "${OPENSANDBOX_RESIZE_TEST_UID:-$id}" ]]
         # 以服务端 UID 前置条件删除，防止回收同名替代实例。
         jq -n --arg uid "$id" '{apiVersion:"v1",kind:"DeleteOptions",gracePeriodSeconds:1,preconditions:{uid:$uid}}' |
             k delete --raw "/api/v1/namespaces/$ns/pods/$pod" -f - >/dev/null
@@ -36,12 +36,12 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-RELAY_RESIZE_TEST_UID=$(jq -n --arg name "$pod" --arg sid "$sid" --arg image "$RELAY_ACK_RESIZE_IMAGE" '
+OPENSANDBOX_RESIZE_TEST_UID=$(jq -n --arg name "$pod" --arg sid "$sid" --arg image "$OPENSANDBOX_ACK_RESIZE_IMAGE" '
     {apiVersion:"v1",kind:"Pod",
-     metadata:{name:$name,labels:{"relay.io/session":$sid,"relay.io/resize-test":$sid}},
+     metadata:{name:$name,labels:{"opensandbox.io/session":$sid,"opensandbox.io/resize-test":$sid}},
      spec:{automountServiceAccountToken:false,enableServiceLinks:false,restartPolicy:"Never",
-       nodeSelector:{"kubernetes.io/arch":"amd64","relay.io/runtime":"gvisor"},
-       tolerations:[{key:"relay.io/runtime",operator:"Equal",value:"gvisor",effect:"NoSchedule"}],
+       nodeSelector:{"kubernetes.io/arch":"amd64","opensandbox.io/runtime":"gvisor"},
+       tolerations:[{key:"opensandbox.io/runtime",operator:"Equal",value:"gvisor",effect:"NoSchedule"}],
        activeDeadlineSeconds:300,terminationGracePeriodSeconds:1,
        containers:[{name:"runtime",image:$image,
          securityContext:{allowPrivilegeEscalation:false,readOnlyRootFilesystem:true,
@@ -53,8 +53,8 @@ RELAY_RESIZE_TEST_UID=$(jq -n --arg name "$pod" --arg sid "$sid" --arg image "$R
        volumes:[{name:"data",emptyDir:{medium:"Memory",sizeLimit:"400Mi"}},
                 {name:"ticks",emptyDir:{medium:"Memory",sizeLimit:"200Mi"}}]}}' |
     k create -f - -o jsonpath='{.metadata.uid}')
-export RELAY_RESIZE_TEST_UID
-[[ -n $RELAY_RESIZE_TEST_UID ]]
+export OPENSANDBOX_RESIZE_TEST_UID
+[[ -n $OPENSANDBOX_RESIZE_TEST_UID ]]
 k wait --for=condition=Ready "pod/$pod" --timeout=180s --request-timeout=190s
 
 container=
@@ -63,7 +63,7 @@ tick=0
 inspect() {
     local cpu=$1 memory=$2 object now_id reading process birth seq quota period max usage oom
     object=$(k get pod "$pod" -o json)
-    jq -e --arg uid "$RELAY_RESIZE_TEST_UID" --arg cpu "${cpu}m" --arg memory "${memory}Mi" '
+    jq -e --arg uid "$OPENSANDBOX_RESIZE_TEST_UID" --arg cpu "${cpu}m" --arg memory "${memory}Mi" '
         .metadata.uid==$uid and .status.qosClass=="Guaranteed" and .status.phase=="Running" and
         .status.containerStatuses[0].restartCount==0 and .status.containerStatuses[0].ready and
         ([.spec.containers[0].resources, .status.containerStatuses[0].resources] |
@@ -87,8 +87,8 @@ inspect() {
 
 change() {
     local start=$SECONDS
-    RELAY_RESIZE_TEST_CASE=${5:-apply} \
-    RELAY_RESIZE_TEST_SHAPES="[{\"cpuCount\":$1,\"memoryMB\":$2},{\"cpuCount\":$3,\"memoryMB\":$4}]" \
+    OPENSANDBOX_RESIZE_TEST_CASE=${5:-apply} \
+    OPENSANDBOX_RESIZE_TEST_SHAPES="[{\"cpuCount\":$1,\"memoryMB\":$2},{\"cpuCount\":$3,\"memoryMB\":$4}]" \
         "$bin" --ignored --exact ack::resize::tests::live
     printf '专项 %s 耗时约 %s 秒\n' "${5:-apply}" "$((SECONDS-start))"
 }

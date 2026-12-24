@@ -8,14 +8,14 @@ import {readFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {randomBytes} from 'node:crypto'
 
-const env=process.env,ns=env.RELAY_NAMESPACE,node=env.RELAY_NODE,state=env.RELAY_STATE
-assert.match(ns||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env,ns=env.OPENSANDBOX_NAMESPACE,node=env.OPENSANDBOX_NODE,state=env.OPENSANDBOX_STATE
+assert.match(ns||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(node||'',/^[a-zA-Z0-9_-]{1,80}$/)
 assert.ok(state&&!existsSync(state+'/runs/'+ns),'需要尚未启动服务的独立测试空间')
-assert.equal(env.RELAY_EXECUTOR||'local','local')
-assert.equal(env.RELAY_URL,'http://127.0.0.1:'+env.RELAY_PORT)
-const dir=mkdtempSync(state+'/routes-'),bin=process.cwd()+'/target/debug/relay'
-const loop='127.0.0.1',worker='127.0.0.2',port=Number(env.RELAY_WORKER_PORT)
+assert.equal(env.OPENSANDBOX_EXECUTOR||'local','local')
+assert.equal(env.OPENSANDBOX_URL,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+const dir=mkdtempSync(state+'/routes-'),bin=process.cwd()+'/target/debug/opensandbox'
+const loop='127.0.0.1',worker='127.0.0.2',port=Number(env.OPENSANDBOX_WORKER_PORT)
 const processes=[]
 let fallback=0
 const trap=createServer(socket=>{fallback++;socket.destroy()})
@@ -25,7 +25,7 @@ async function listen(server,port=0){
   return server.address().port
 }
 async function launch(role,params,base){
-  const child=spawn(bin,[role],{env:{...env,RELAY_TLS_PORT:'0',RELAY_STATELESS_API:'0',...params},stdio:['ignore','pipe','pipe']})
+  const child=spawn(bin,[role],{env:{...env,OPENSANDBOX_TLS_PORT:'0',OPENSANDBOX_STATELESS_API:'0',...params},stdio:['ignore','pipe','pipe']})
   processes.push(child)
   child.stdout.resume()
   child.stderr.resume()
@@ -36,8 +36,8 @@ async function launch(role,params,base){
     if(r?.ok){
       const ready=await r.json()
       if(role==='worker')assert.ok(ready.namespace===ns&&ready.node===node)
-      else if(params.RELAY_STATELESS_API==='1')assert.ok(ready.instance&&!existsSync(params.RELAY_STATE))
-      else assert.ok(ready.instance===readFileSync(state+'/runs/'+ns+'/api-'+params.RELAY_PORT+'.instance','utf8').trim())
+      else if(params.OPENSANDBOX_STATELESS_API==='1')assert.ok(ready.instance&&!existsSync(params.OPENSANDBOX_STATE))
+      else assert.ok(ready.instance===readFileSync(state+'/runs/'+ns+'/api-'+params.OPENSANDBOX_PORT+'.instance','utf8').trim())
       return
     }
     await sleep(150)
@@ -81,16 +81,16 @@ async function portCheck(tenant,box,port){
     assert.equal(response.statusCode,200)
     const chunks=[]
     for await(const chunk of response)chunks.push(chunk)
-    assert.ok(Buffer.concat(chunks).toString().includes('Relay'))
+    assert.ok(Buffer.concat(chunks).toString().includes('OpenSandbox'))
   }finally{await tenant.ui('domains/'+domain.id,undefined,'DELETE')}
 }
 
 try{
   // 无状态模式缺少路由，以及任意模式显式设置非法值，均须在迁移、绑定端口之前失败。
   for(const raw of [undefined,'{}','{"n":"worker:80"}','{"n":"http://worker"}','{"n":"first","n":"second"}']){
-    const invalid={...env,RELAY_STATELESS_API:raw===undefined?'1':'0',RELAY_STATE:dir+'/absent'}
-    if(raw===undefined)delete invalid.RELAY_WORKER_ROUTES
-    else invalid.RELAY_WORKER_ROUTES=raw
+    const invalid={...env,OPENSANDBOX_STATELESS_API:raw===undefined?'1':'0',OPENSANDBOX_STATE:dir+'/absent'}
+    if(raw===undefined)delete invalid.OPENSANDBOX_WORKER_ROUTES
+    else invalid.OPENSANDBOX_WORKER_ROUTES=raw
     const outcome=spawnSync(bin,['serve'],{env:invalid,encoding:'utf8',timeout:4000})
     assert.ok(outcome.status===1&&outcome.stderr.includes('路由'),'未在启动阶段拒绝无效路由')
   }
@@ -100,18 +100,18 @@ try{
   const extra=createServer(),secure=createServer(),api=createServer()
   const other=await listen(extra),tls=await listen(secure),independent=await listen(api)
   extra.close();secure.close();api.close()
-  await launch('worker',{RELAY_WORKER_BIND:worker},'http://'+worker+':'+port)
+  await launch('worker',{OPENSANDBOX_WORKER_BIND:worker},'http://'+worker+':'+port)
   const routes=JSON.stringify({[node]:worker})
-  await launch('serve',{RELAY_PORT:env.RELAY_PORT,RELAY_WORKER_ROUTES:routes},env.RELAY_URL)
+  await launch('serve',{OPENSANDBOX_PORT:env.OPENSANDBOX_PORT,OPENSANDBOX_WORKER_ROUTES:routes},env.OPENSANDBOX_URL)
   // 第三个进程模拟独立 API Pod，只读取当前隔离环境的测试密钥与共享数据库，不接触 Worker 工作盘。
   const key=file=>encodeURIComponent(readFileSync(state+'/'+file,'utf8').trim())
   const origin='http://'+loop+':'+independent
-  await launch('serve',{RELAY_PORT:String(independent),RELAY_TLS_PORT:String(tls),RELAY_STATELESS_API:'1',
-    RELAY_STATE:dir+'/absent',RELAY_CONFIG_DIR:state,RELAY_WORKER_ROUTES:routes,
-    RELAY_DATABASE_URL:'postgresql://relay:'+key('pg-user')+'@127.0.0.1:'+env.RELAY_PG_PORT+'/relay',
-    RELAY_REDIS_URL:'redis://:'+key('redis-token')+'@127.0.0.1:'+env.RELAY_REDIS_PORT+'/0'},origin)
+  await launch('serve',{OPENSANDBOX_PORT:String(independent),OPENSANDBOX_TLS_PORT:String(tls),OPENSANDBOX_STATELESS_API:'1',
+    OPENSANDBOX_STATE:dir+'/absent',OPENSANDBOX_CONFIG_DIR:state,OPENSANDBOX_WORKER_ROUTES:routes,
+    OPENSANDBOX_DATABASE_URL:'postgresql://opensandbox:'+key('pg-user')+'@127.0.0.1:'+env.OPENSANDBOX_PG_PORT+'/opensandbox',
+    OPENSANDBOX_REDIS_URL:'redis://:'+key('redis-token')+'@127.0.0.1:'+env.OPENSANDBOX_REDIS_PORT+'/0'},origin)
   const wrong='http://'+loop+':'+other
-  await launch('serve',{RELAY_PORT:String(other),RELAY_WORKER_ROUTES:'{"other-worker":"127.0.0.2"}'},wrong)
+  await launch('serve',{OPENSANDBOX_PORT:String(other),OPENSANDBOX_WORKER_ROUTES:'{"other-worker":"127.0.0.2"}'},wrong)
   const {client}=await import('./runtime.mjs')
   const tenant=await client()
   const routed=async(path,body)=>{

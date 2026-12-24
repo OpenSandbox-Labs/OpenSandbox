@@ -4,23 +4,23 @@ set -euo pipefail
 umask 077
 ip=$1 port=$2 user=$3 node=$4 pool=$5 local_port=$6 ns=$7 pg=$8 redis=$9
 IFS= read -r password || [[ -n $password ]]
-dir=$RELAY_STATE/runs/$ns/ssh/$node
+dir=$OPENSANDBOX_STATE/runs/$ns/ssh/$node
 [[ $dir =~ ^/[A-Za-z0-9_./+-]+$ && $EUID == 0 ]]
 mkdir -p "$dir"
 exec 8>"$dir/lock"
 flock -n 8
 echo preflight
-region=${RELAY_REGION:-local}
+region=${OPENSANDBOX_REGION:-local}
 [[ $region =~ ^[a-zA-Z0-9._-]{1,64}$ ]]
 command -v ssh ssh-keygen gzip tar >/dev/null
 bash deploy/worker-pack.sh --check
 echo login
-tmp=$(mktemp -d /tmp/relay-enroll.XXXXXXXX)
+tmp=$(mktemp -d /tmp/opensandbox-enroll.XXXXXXXX)
 host=$user@$ip
 ssh_base=(ssh -F none -o ConnectTimeout=12 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o UserKnownHostsFile="$dir/hosts" -o GlobalKnownHostsFile=none -p "$port")
 channel=("${ssh_base[@]}" -S "$tmp/socket" -o BatchMode=yes)
 cleanup(){
-  if [[ ${archive:-} =~ ^/tmp/relay-worker\.[[:alnum:]]{8}$ ]];then
+  if [[ ${archive:-} =~ ^/tmp/opensandbox-worker\.[[:alnum:]]{8}$ ]];then
     "${channel[@]}" "$host" "rm -f $archive" </dev/null >/dev/null 2>&1 || :
   fi
   "${channel[@]}" -O exit "$host" >/dev/null 2>&1 || :
@@ -50,7 +50,7 @@ admin(){
     pass) run "sudo -S -p \"\" bash -e -c '$1'" <<<"$password" ;;
   esac
 }
-base=/opt/relay-worker
+base=/opt/opensandbox-worker
 # 禁止把管控宿主机以自己的公网地址再次接入。
 machine=$(cat /etc/machine-id)
 [[ $machine =~ ^[a-f0-9]{32}$ ]]
@@ -58,28 +58,28 @@ run "! grep -Fxq $machine /etc/machine-id" </dev/null
 admin "source /etc/os-release; [[ \$ID == ubuntu && \$VERSION_ID == 24.04 && \$(uname -m) == x86_64 && -d /run/systemd/system && -e /sys/fs/cgroup/cgroup.controllers ]]; umask 077; if mkdir $base; then echo $node >$base/.owner; else grep -Fxq $node $base/.owner; fi" >&2
 echo copy
 # 接收目录由 ssh 用户独占。首次纳管须信任宿主与该账户，解包前由 root 移入专有目录。
-archive=$(run 'umask 077; mktemp /tmp/relay-worker.XXXXXXXX' </dev/null)
-[[ $archive =~ ^/tmp/relay-worker\.[[:alnum:]]{8}$ ]]
+archive=$(run 'umask 077; mktemp /tmp/opensandbox-worker.XXXXXXXX' </dev/null)
+[[ $archive =~ ^/tmp/opensandbox-worker\.[[:alnum:]]{8}$ ]]
 # 只在上次完整解包成功且两份镜像摘要一致时复用只读镜像。
 image=$(<.cache/image)
 desktop=$(cat ".cache/desktop/$image" 2>/dev/null || :)
 [[ $image =~ ^[0-9a-f]{64}$ && ( -z $desktop || $desktop =~ ^[0-9a-f]{64}$ ) ]]
 marker=$base/.images-$image-$desktop
-if admin "test -f $marker && test -x $base/.cache/images/$image/bin/relay-guest && test -x $base/.cache/images/${desktop:-$image}/bin/relay-guest";then
-  export RELAY_PACK_CACHED=$image-$desktop
+if admin "test -f $marker && test -x $base/.cache/images/$image/bin/opensandbox-guest && test -x $base/.cache/images/${desktop:-$image}/bin/opensandbox-guest";then
+  export OPENSANDBOX_PACK_CACHED=$image-$desktop
 fi
 if ! bash deploy/worker-pack.sh | run "cat >$archive";then run "rm -f $archive";exit 1;fi
 admin "cd $base; mv $archive payload; trap \"rm -f payload\" EXIT; tar -xzpf payload; touch $marker" >&2
 unset archive
 echo tunnel
-if [[ ! -f $dir/key ]];then ssh-keygen -q -t ed25519 -N '' -C "relay-$node" -f "$dir/key";fi
+if [[ ! -f $dir/key ]];then ssh-keygen -q -t ed25519 -N '' -C "opensandbox-$node" -f "$dir/key";fi
 # 专用密钥不提供 Shell，仅允许指定的本机转发端口。
 line="restrict,port-forwarding,command=\"/bin/false\",permitopen=\"127.0.0.1:$local_port\",permitlisten=\"127.0.0.1:35432\",permitlisten=\"127.0.0.1:36379\" $(cat "$dir/key.pub")"
 printf '%s\n' "$line" | run 'set -e; umask 077; mkdir -p ~/.ssh; read -r key; touch ~/.ssh/authorized_keys; grep -Fqx "$key" ~/.ssh/authorized_keys || printf "%s\n" "$key" >> ~/.ssh/authorized_keys'
-unit=relay-tunnel-$node.service
+unit=opensandbox-tunnel-$node.service
 cat >"/etc/systemd/system/$unit" <<UNIT
 [Unit]
-Description=Relay SSH Worker $node
+Description=OpenSandbox SSH Worker $node
 After=network-online.target
 StartLimitIntervalSec=0
 [Service]

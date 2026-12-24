@@ -84,7 +84,7 @@ fn routes() -> Result<&'static Routes> {
     // 进程启动时固定路由，非法配置和缺少节点均不得降级为回环，也不向调用者回显服务地址。
     ROUTES
         .get_or_init(|| {
-            let value = env::var_os("RELAY_WORKER_ROUTES");
+            let value = env::var_os("OPENSANDBOX_WORKER_ROUTES");
             let raw = value
                 .as_ref()
                 .map(|v| v.to_str().ok_or_else(invalid))
@@ -101,12 +101,12 @@ pub(crate) fn validate_routes() -> anyhow::Result<()> {
 }
 
 pub(super) fn bind_address() -> anyhow::Result<Ipv4Addr> {
-    match env::var("RELAY_WORKER_BIND") {
+    match env::var("OPENSANDBOX_WORKER_BIND") {
         Err(env::VarError::NotPresent) => Ok(Ipv4Addr::LOCALHOST),
         Ok(raw) => raw
             .parse()
-            .map_err(|_| anyhow::anyhow!("RELAY_WORKER_BIND 必须为 IPv4 监听地址")),
-        Err(_) => anyhow::bail!("RELAY_WORKER_BIND 必须为 IPv4 监听地址"),
+            .map_err(|_| anyhow::anyhow!("OPENSANDBOX_WORKER_BIND 必须为 IPv4 监听地址")),
+        Err(_) => anyhow::bail!("OPENSANDBOX_WORKER_BIND 必须为 IPv4 监听地址"),
     }
 }
 
@@ -133,12 +133,12 @@ mod tests {
             "http://127.0.0.1:18790"
         );
         assert!(Routes::parse(None, true).is_err());
-        let config = r#"{"one":"relay-worker","two":"worker-2.sandbox.svc.cluster.local","three":"127.0.0.2"}"#;
+        let config = r#"{"one":"opensandbox-worker","two":"worker-2.sandbox.svc.cluster.local","three":"127.0.0.2"}"#;
         for required in [false, true] {
             let routes = Routes::parse(Some(config), required).unwrap();
             assert_eq!(
                 routes.origin("one", 54321).unwrap(),
-                "http://relay-worker:54321"
+                "http://opensandbox-worker:54321"
             );
             assert_eq!(
                 routes.origin("two", 18790).unwrap(),
@@ -165,7 +165,7 @@ mod tests {
             "not-json",
             r#"{"":"dns"}"#,
             r#"{"one":1}"#,
-            r#"{"a":"relay-worker","b":"unsafe/path"}"#,
+            r#"{"a":"opensandbox-worker","b":"unsafe/path"}"#,
             r#"{"n":"first","n":"second"}"#,
             r#"{"n":"first"} {}"#,
         ] {

@@ -139,7 +139,7 @@ fn sanitize(bytes: &[u8], env: &std::collections::BTreeMap<String, String>) -> S
                 "accesskey",
                 "private key",
                 "sk-",
-                "relay_",
+                "opensandbox_",
                 "e2b_",
             ]
             .iter()

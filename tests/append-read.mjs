@@ -1,7 +1,7 @@
 // 后台追加时，普通文件 API 只能返回完整前缀或版本冲突。不能把正在变化的文件当成进程就绪信号。
 import {Sandbox} from '@e2b/code-interpreter'
 import {assert,client,root,save,until} from './runtime.mjs'
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[0-9a-f]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[0-9a-f]{12}$/)
 const me=await client()
 let box
 const sample={consistent:0,conflicts:0}

@@ -3,8 +3,8 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { readFileSync, statSync } from 'node:fs'
 import { assert, client, request, sleep, until } from './runtime.mjs'
 
-const { RELAY_SSH_FILE:file, RELAY_SSH_NODE:existing } = process.env
-assert.match(process.env.RELAY_NAMESPACE || "", /^relay_test_[a-f0-9]{12}$/)
+const { OPENSANDBOX_SSH_FILE:file, OPENSANDBOX_SSH_NODE:existing } = process.env
+assert.match(process.env.OPENSANDBOX_NAMESPACE || "", /^opensandbox_test_[a-f0-9]{12}$/)
 const pool = 'pool-local', path = 'workers/ssh'
 const admin = await client('admin'), tenant = await client(), viewer = await client('viewer')
 const opts = {...tenant.opts, timeoutMs:300000, requestTimeoutMs:90000}
@@ -39,7 +39,7 @@ try {
     catch { throw new Error('SSH 文件读取或格式错误') }
   }
   if (!remote) {
-    assert.ok(body,'缺少 RELAY_SSH_FILE')
+    assert.ok(body,'缺少 OPENSANDBOX_SSH_FILE')
     const job = await admin.ui(path,body)
     assert.equal(job.status,'installing')
     assert.equal(job.pool,pool)

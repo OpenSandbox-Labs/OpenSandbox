@@ -17,7 +17,7 @@ let stage = '测试空间与副本'
 const marker = randomBytes(24).toString('hex')
 const suffix = randomBytes(6).toString('hex')
 const domain = 'revoke-' + suffix + '.test'
-const tls = process.env.RELAY_TLS_PORT
+const tls = process.env.OPENSANDBOX_TLS_PORT
 const secretValues = [marker]
 const keyHeader = item => ({ 'x-api-key': item.secret })
 function clean(value) {
@@ -49,8 +49,8 @@ function certificate() {
   }
 }
 async function run() {
-  assert.match(process.env.RELAY_NAMESPACE, /^relay_test_[a-f0-9]{12}$/)
-  assert.equal(root, 'http://127.0.0.1:' + process.env.RELAY_PORT)
+  assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_[a-f0-9]{12}$/)
+  assert.equal(root, 'http://127.0.0.1:' + process.env.OPENSANDBOX_PORT)
   assert.match(tls, /^[1-5][0-9]{4}$/)
   const second = await testReplica()
   assert.notEqual(root, second)
@@ -60,7 +60,7 @@ async function run() {
   const { ca, binding } = certificate()
   const clients = []
   let site, key, sid, snap, term, sse, child, wait, revoked
-  secretValues.push(owner.opts.apiKey, other.opts.apiKey, owner.login['x-relay-session'], binding.privateKey.split('\n')[1])
+  secretValues.push(owner.opts.apiKey, other.opts.apiKey, owner.login['x-opensandbox-session'], binding.privateKey.split('\n')[1])
   const ms = () => Math.round(performance.now() - revoked)
   const options = item => ({ ...owner.opts, apiKey: item.secret, apiUrl: second, sandboxUrl: second,
     retries: 0, requestTimeoutMs: 240_000, timeoutMs: 1_800_000 })
@@ -119,10 +119,10 @@ async function run() {
     await box.files.write('/home/user/private.txt', marker)
     const cell = await box.runCode('let kept = 41; kept + 1', { language: 'javascript' })
     assert.equal(cell.text, '42')
-    const parent = await box.commands.run('test -n "$PARENT_ONLY" && test -z "$E2B_API_KEY$KUBECONFIG$RELAY_STATE"')
+    const parent = await box.commands.run('test -n "$PARENT_ONLY" && test -z "$E2B_API_KEY$KUBECONFIG$OPENSANDBOX_STATE"')
     assert.equal(parent.exitCode, 0)
     const probe = await api(tasks, headers, 200, { argv: ['/bin/sh', '-c',
-      'test -z "$PARENT_ONLY$E2B_API_KEY$KUBECONFIG$RELAY_STATE" && test ! -e private.txt && printf isolated'] })
+      'test -z "$PARENT_ONLY$E2B_API_KEY$KUBECONFIG$OPENSANDBOX_STATE" && test ! -e private.txt && printf isolated'] })
     clean(probe)
     assert.ok(probe.reclaimed && probe.exitCode === 0 && probe.stdout === 'isolated')
     pass('B 复用 A 创建的实例，其他工作区不可见，私有子任务未继承父文件、变量或测试访问凭据')
@@ -145,7 +145,7 @@ async function run() {
     stage = '端口分享与业务应用'
     const share = await api(path + '/ports/8070/links', headers, 201, { expiresIn: 900 })
     secretValues.push(share.token)
-    const preview = { 'x-relay-share': share.token }
+    const preview = { 'x-opensandbox-share': share.token }
     await box.files.write('/home/user/service.cjs', readFileSync(new URL('./service-app.cjs', import.meta.url)))
     const app = await box.commands.run('exec node service.cjs', { background: true, timeoutMs: 0 })
     await app.disconnect()
@@ -165,8 +165,8 @@ async function run() {
     stage = '双传输 MCP 与待交付子任务'
     const http = await actor(new StreamableHTTPClientTransport(new URL(second + '/mcp'),
       { requestInit: { headers: { authorization: 'Bearer ' + key.secret }, redirect: 'error' } }))
-    const stdio = await actor(new StdioClientTransport({ command: resolve('target/debug/relay'), args: ['mcp'],
-      env: { RELAY_MCP_URL: second + '/mcp', E2B_API_KEY: key.secret }, stderr: 'ignore' }))
+    const stdio = await actor(new StdioClientTransport({ command: resolve('target/debug/opensandbox'), args: ['mcp'],
+      env: { OPENSANDBOX_MCP_URL: second + '/mcp', E2B_API_KEY: key.secret }, stderr: 'ignore' }))
     for (const agent of clients) {
       const status = await invoke(agent, 'sandbox_status')
       clean(status)

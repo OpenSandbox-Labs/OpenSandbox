@@ -17,7 +17,7 @@ spec:
   podTemplate:
     metadata:
       labels:
-        relay-test: state-check
+        opensandbox-test: state-check
     spec:
       terminationGracePeriodSeconds: 1
       automountServiceAccountToken: false
@@ -48,7 +48,7 @@ spec:
 YAML
 ready(){
   k wait "$sb" --for=condition=Ready --timeout=300s
-  pod=$(k get pods -l relay-test=state-check -o json|jq -er '.items | select(length==1) | .[0].metadata.name')
+  pod=$(k get pods -l opensandbox-test=state-check -o json|jq -er '.items | select(length==1) | .[0].metadata.name')
   k wait pod/"$pod" --for=condition=Ready --timeout=90s
   uid=$(k get pod "$pod" -o jsonpath='{.metadata.uid}')
 }
@@ -67,16 +67,16 @@ k patch pod "$pod" --subresource=resize --type=strategic -p '{"spec":{"container
 k wait "pod/$pod" --for=jsonpath='{.status.containerStatuses[0].resources.limits.cpu}'=200m --timeout=90s
 [[ $(read_ram) == "$ram" ]]
 echo 'PASS SIG 管理的运行中 Pod 经 resize 从 100m 调整到 200m，进程变量保持'
-k exec "$pod" -- sh -c 'echo relay-proof >/work/proof; sync'
+k exec "$pod" -- sh -c 'echo opensandbox-proof >/work/proof; sync'
 k patch "$sb" --type=merge -p '{"spec":{"operatingMode":"Suspended"}}'
 k wait "$sb" --for=condition=Suspended --timeout=180s
-[[ $(k get pods -l relay-test=state-check -o json|jq '.items|length') == 0 ]]
+[[ $(k get pods -l opensandbox-test=state-check -o json|jq '.items|length') == 0 ]]
 [[ $(volume) == "$disk" ]]
 echo 'PASS Suspended 后执行 Pod 为零，原 PVC 仍处于 Bound'
 k patch "$sb" --type=merge -p '{"spec":{"operatingMode":"Running"}}'
 ready
 [[ "$uid" != "$first" && $(volume) == "$disk" ]]
-[[ $(k exec "$pod" -- cat /work/proof) == relay-proof ]]
+[[ $(k exec "$pod" -- cat /work/proof) == opensandbox-proof ]]
 [[ $(read_ram) != "$ram" ]]
 cpu=$(k get pod "$pod" -o jsonpath='{.status.containerStatuses[0].resources.limits.cpu}')
 echo "恢复后的 CPU 限制 $cpu"

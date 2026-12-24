@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAl
 // 只允许返回当前站点的租户路由，离线版不读浏览器存储。
 const back=$('#back')
 if(back){
-  const path=sessionStorage.getItem('relay.manualReturn')
+  const path=sessionStorage.getItem('opensandbox.manualReturn')
   if(path&&/^\/sandbox\/[a-z0-9-]+(?:\?.*)?$/.test(path))back.href=path
 }
 const pages=all('article'), links=all('nav a'), search=$('input'), toc=$('#toc')
@@ -73,7 +73,7 @@ function render(){
     /^(ram|(?:mount-|append-|dynamic-)?(?:oss|agenticfs|bucket|juice))$/.test(original)?'volumes':original
   const i=Math.max(0,pages.findIndex(p=>p.id===key)), current=pages[i]
   pages.forEach((p,n)=>{p.hidden=n!==i;active(links[n],n===i)})
-  document.title=current.querySelector('h1').textContent+' - Relay 用户手册'
+  document.title=current.querySelector('h1').textContent+' - OpenSandbox 用户手册'
   const a=links[i]
   // 页内锚点的 hashchange 可能晚于下一次输入，不能清空读者刚填的筛选词。
   if(a.hidden && document.activeElement!==search){search.value='';filter()}

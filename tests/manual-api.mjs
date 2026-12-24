@@ -8,16 +8,16 @@ import {randomBytes} from 'node:crypto'
 import {once} from 'node:events'
 import {resolve} from 'node:path'
 const env=process.env
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_TEST_SMTP,/^[1-5][0-9]{4}$/)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_TEST_SMTP,/^[1-5][0-9]{4}$/)
 const dir='web/help/'
 const examples=page=>[...readFileSync(dir+page+'.md','utf8').matchAll(/^```javascript\n([\s\S]*?)^```/gm)].map(m=>m[1])
 const [helper]=examples('接口调用准备')
 const workspace=examples('工作区')
 const test=resolve(mkdtempSync('tests/.manual-api-'))
 const admin=await client('admin')
-const email='guide-'+randomBytes(6).toString('hex')+'@relay.test'
+const email='guide-'+randomBytes(6).toString('hex')+'@opensandbox.test'
 let code
 const smtp=createServer(socket=>{
   socket.setTimeout(15000,()=>socket.destroy())
@@ -46,34 +46,34 @@ try {
     for(const snippet of examples(page))execFileSync(process.execPath,['--input-type=module','--check'],{input:snippet})
   }
   console.log('PASS API 示例语法')
-  smtp.listen(Number(env.RELAY_TEST_SMTP),'127.0.0.1')
+  smtp.listen(Number(env.OPENSANDBOX_TEST_SMTP),'127.0.0.1')
   await once(smtp,'listening')
-  await admin.ui('mailer',{email:'relay@portal.test',appPassword:randomBytes(8).toString('hex')},'PUT')
-  writeFileSync(test+'/relay.mjs',helper)
+  await admin.ui('mailer',{email:'opensandbox@portal.test',appPassword:randomBytes(8).toString('hex')},'PUT')
+  writeFileSync(test+'/opensandbox.mjs',helper)
   const team=workspace.find(s=>s.startsWith('const workspace ='))
   const quota=workspace.find(s=>s.startsWith('const {team}'))
   assert.ok(team&&quota)
   writeFileSync(test+'/test.mjs',`
-    import {login,logout,relay} from './relay.mjs'
+    import {login,logout,opensandbox} from './opensandbox.mjs'
     import assert from 'node:assert/strict'
     await login()
     try {
-      const profile=await relay('/console/me')
+      const profile=await opensandbox('/console/me')
       assert.equal(profile.access,'owner')
       ${team}
       assert.equal(renamed.name,'研发联调')
-      assert.equal((await relay('/console/me',{team:workspace.id})).team,workspace.id)
+      assert.equal((await opensandbox('/console/me',{team:workspace.id})).team,workspace.id)
       ${quota}
       assert.ok(limit>0)
       ${workspace.find(s=>s.startsWith('const appKey ='))}
       const k=appKey
       assert.ok(k.secret)
-      await relay('/console/keys/'+k.id,{method:'PATCH',body:{enabled:false}})
+      await opensandbox('/console/keys/'+k.id,{method:'PATCH',body:{enabled:false}})
       for(const path of ['keys','members','applications','templates','market','images','volumes','snapshots','events','requests','monitor','billing','rules','domains','sandboxes']){
-        await relay('/console/'+path)
+        await opensandbox('/console/'+path)
       }
     } finally {await logout()}
-    await assert.rejects(relay('/console/me'),/login/)
+    await assert.rejects(opensandbox('/console/me'),/login/)
   `)
   const child=spawn(process.execPath,['test.mjs'],{cwd:test,timeout:45000})
   let err=''

@@ -4,12 +4,12 @@ import { existsSync,mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { client,root,assert,until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const me=await client()
 const name='desktop-'+randomBytes(5).toString('hex')
 const {sandboxID:sid}=await me.api('/sandboxes',{templateID:'desktop',metadata:{name},idleSeconds:300})
-const exe=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+const exe=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
 const project='/home/user/project/'
 const tool=body=>me.ui('sandboxes/'+sid+'/tool',body)
 const write=(name,str)=>tool({type:'write',path:project+name,data:Buffer.from(str).toString('base64')})

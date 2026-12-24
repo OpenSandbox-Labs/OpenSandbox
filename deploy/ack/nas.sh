@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # 仅为运行环境预置一个空的专用 NAS。工作盘和客户文件不经过发布卷。
 set -euo pipefail
-ns=${RELAY_K8S_NAMESPACE:-relay-sandboxes}
-server=${RELAY_NAS_SERVER:?指定该 VPC 专用的 NAS 挂载点}
+ns=${OPENSANDBOX_K8S_NAMESPACE:-opensandbox-sandboxes}
+server=${OPENSANDBOX_NAS_SERVER:?指定该 VPC 专用的 NAS 挂载点}
 [[ $ns =~ ^[a-z0-9][a-z0-9-]{0,45}$ && $server =~ ^[[:alnum:]-]+\.[a-z0-9-]+\.nas\.aliyuncs\.com$ ]] || exit 2
-claim=relay-images
+claim=opensandbox-images
 pv="$ns-$claim"
-kubectl apply --server-side --field-manager=relay-install -f - <<EOF
+kubectl apply --server-side --field-manager=opensandbox-install -f - <<EOF
 apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: $pv
   labels:
-    app.kubernetes.io/managed-by: relay
+    app.kubernetes.io/managed-by: opensandbox
 spec:
   accessModes: [ReadWriteMany]
   capacity: {storage: 10Gi}
@@ -35,7 +35,7 @@ metadata:
   namespace: $ns
   name: $claim
   labels:
-    app.kubernetes.io/managed-by: relay
+    app.kubernetes.io/managed-by: opensandbox
 spec:
   volumeName: $pv
   storageClassName: ""

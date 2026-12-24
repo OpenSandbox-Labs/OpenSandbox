@@ -544,7 +544,7 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
             "/assets/manual.js" => Some(("manual.js", "text/javascript; charset=utf-8")),
             "/assets/console.js" => Some(("console.js", "text/javascript; charset=utf-8")),
             "/assets/console.css" => Some(("console.css", "text/css; charset=utf-8")),
-            "/assets/relay.svg" | "/favicon.ico" => Some(("relay.svg", "image/svg+xml")),
+            "/assets/opensandbox.svg" | "/favicon.ico" => Some(("opensandbox.svg", "image/svg+xml")),
             "/" | "/admin" | "/share" => Some(("index.html", "text/html; charset=utf-8")),
             p if p.starts_with("/sandbox/")
                 || (p.starts_with("/admin/") && !p.starts_with("/admin/api/")) =>
@@ -575,7 +575,7 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
         .map_err(|_| Fault::new(408, "deadline", "读取请求超时"))?
         .map_err(|_| Fault::new(413, "size", "请求内容过大"))?;
     if method == "POST" && path == "/internal/node-lease" {
-        return Ok(ok(crate::node_identity::accept(&st, header(&h, "x-relay-signature"), &raw).await?));
+        return Ok(ok(crate::node_identity::accept(&st, header(&h, "x-opensandbox-signature"), &raw).await?));
     }
     let login = match (method, path) {
         ("POST", "/ops/tickets") => Some("ticket"),
@@ -611,11 +611,11 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
         if method != "GET"
             || !raw.is_empty()
             || query.keys().any(|k| k != "path")
-            || h.get_all("x-relay-share").iter().count() != 1
+            || h.get_all("x-opensandbox-share").iter().count() != 1
         {
             return Err(Fault::absent());
         }
-        Some(crate::port_grants::resolve(&st, header(&h, "x-relay-share"), peer.ip()).await?)
+        Some(crate::port_grants::resolve(&st, header(&h, "x-opensandbox-share"), peer.ip()).await?)
     } else {
         None
     };
@@ -700,7 +700,7 @@ pub async fn handle(st: Store, peer: SocketAddr, req: Request) -> Response {
 }
 pub async fn serve() -> anyhow::Result<()> {
     crate::worker::validate_routes()?;
-    let address: std::net::IpAddr = env_or("RELAY_API_BIND", "127.0.0.1").parse()?;
+    let address: std::net::IpAddr = env_or("OPENSANDBOX_API_BIND", "127.0.0.1").parse()?;
     let st = Store::connect(false).await?;
     let listener = tokio::net::TcpListener::bind((address, api_port())).await?;
     tokio::spawn(crate::oncall::run(st.clone()));
@@ -713,7 +713,7 @@ pub async fn serve() -> anyhow::Result<()> {
         )
         .await?;
     }
-    if port("RELAY_TLS_PORT", 18443) != 0 {
+    if port("OPENSANDBOX_TLS_PORT", 18443) != 0 {
         crate::domains::listen(st.clone()).await?;
     }
     let router = Router::new().fallback(gateway).with_state(st);

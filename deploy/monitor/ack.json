@@ -1,23 +1,23 @@
 {
-  "title": "Relay · ACK 执行集群",
-  "uid": "relay-ack",
+  "title": "OpenSandbox · ACK 执行集群",
+  "uid": "opensandbox-ack",
   "editable": false,
   "graphTooltip": 1,
   "refresh": "20s",
   "schemaVersion": 39,
   "version": 1,
-  "tags": ["relay"],
+  "tags": ["opensandbox"],
   "time": {"from":"now-30m","to":"now"},
   "timezone": "browser",
-  "links": [{"type":"dashboards","title":"Relay 运维","tags":["relay"],"includeVars":true,"keepTime":true,"asDropdown":true}],
+  "links": [{"type":"dashboards","title":"OpenSandbox 运维","tags":["opensandbox"],"includeVars":true,"keepTime":true,"asDropdown":true}],
   "panels": [
     {
       "id": 1, "title": "gVisor 可调度节点", "type": "stat",
       "description": "就绪且未停调的 gVisor 专用节点。",
       "gridPos": {"x":0,"y":0,"w":6,"h":4},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"max(relay_ack_nodes{runtime=\"gvisor\",state=\"schedulable\"}) or vector(NaN)","legendFormat":"专用池可调度"}
+        {"refId":"A","expr":"max(opensandbox_ack_nodes{runtime=\"gvisor\",state=\"schedulable\"}) or vector(NaN)","legendFormat":"专用池可调度"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"}},"overrides":[]},
       "options": {"colorMode":"none","graphMode":"area","textMode":"value","reduceOptions":{"calcs":["last"],"values":false}}
@@ -25,9 +25,9 @@
     {
       "id": 2, "title": "集群就绪节点", "type": "stat",
       "gridPos": {"x":6,"y":0,"w":6,"h":4},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"max(relay_ack_nodes{runtime=\"all\",state=\"ready\"}) or vector(NaN)","legendFormat":"全群就绪"}
+        {"refId":"A","expr":"max(opensandbox_ack_nodes{runtime=\"all\",state=\"ready\"}) or vector(NaN)","legendFormat":"全群就绪"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"}},"overrides":[]},
       "options": {"colorMode":"none","graphMode":"area","textMode":"value","reduceOptions":{"calcs":["last"],"values":false}}
@@ -35,9 +35,9 @@
     {
       "id": 3, "title": "沙箱 Pod", "type": "stat",
       "gridPos": {"x":12,"y":0,"w":6,"h":4},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"max(relay_ack_pods{runtime=\"all\",state=\"total\"}) or vector(NaN)","legendFormat":"全部沙箱 Pod"}
+        {"refId":"A","expr":"max(opensandbox_ack_pods{runtime=\"all\",state=\"total\"}) or vector(NaN)","legendFormat":"全部沙箱 Pod"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"}},"overrides":[]},
       "options": {"colorMode":"none","graphMode":"area","textMode":"value","reduceOptions":{"calcs":["last"],"values":false}}
@@ -46,9 +46,9 @@
       "id": 4, "title": "容器重启次数", "type": "stat",
       "description": "当前可见沙箱 Pod 的容器重启合计，删除后会回落。",
       "gridPos": {"x":18,"y":0,"w":6,"h":4},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"max(relay_ack_pod_restarts{runtime=\"all\"}) or vector(NaN)","legendFormat":"重启次数"}
+        {"refId":"A","expr":"max(opensandbox_ack_pod_restarts{runtime=\"all\"}) or vector(NaN)","legendFormat":"重启次数"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"}},"overrides":[]},
       "options": {"colorMode":"none","graphMode":"area","textMode":"value","reduceOptions":{"calcs":["last"],"values":false}}
@@ -57,9 +57,9 @@
       "id": 5, "title": "ACK 查询状态", "type": "timeseries",
       "description": "每个来源独立采集，1 表示成功，0 表示失败。",
       "gridPos": {"x":0,"y":4,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_query_success","legendFormat":"{{source}}"}
+        {"refId":"A","expr":"opensandbox_ack_query_success","legendFormat":"{{source}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"percentunit","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"stepAfter"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -67,9 +67,9 @@
     {
       "id": 6, "title": "gVisor 节点与全群节点", "type": "timeseries",
       "gridPos": {"x":12,"y":4,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_nodes{state=~\"total|ready|schedulable\"}","legendFormat":"{{runtime}} · {{state}}"}
+        {"refId":"A","expr":"opensandbox_ack_nodes{state=~\"total|ready|schedulable\"}","legendFormat":"{{runtime}} · {{state}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"stepAfter"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -78,10 +78,10 @@
       "id": 7, "title": "沙箱 Pod 状态", "type": "timeseries",
       "description": "专用池仅统计已分配到 gVisor 节点的 Pod。",
       "gridPos": {"x":0,"y":12,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_pods{runtime=\"all\",state=~\"running|pending|failed\"}","legendFormat":"全部 · {{state}}"},
-        {"refId":"B","expr":"relay_ack_pods{runtime=\"gvisor\",state=\"running\"}","legendFormat":"专用池 · 运行中"}
+        {"refId":"A","expr":"opensandbox_ack_pods{runtime=\"all\",state=~\"running|pending|failed\"}","legendFormat":"全部 · {{state}}"},
+        {"refId":"B","expr":"opensandbox_ack_pods{runtime=\"gvisor\",state=\"running\"}","legendFormat":"专用池 · 运行中"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"stepAfter"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -90,10 +90,10 @@
       "id": 8, "title": "缺少采样", "type": "timeseries",
       "description": "CPU 或内存缺样时省略相应水位。",
       "gridPos": {"x":12,"y":12,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_nodes{state=\"missing\"}","legendFormat":"节点 · {{runtime}}"},
-        {"refId":"B","expr":"relay_ack_pods{state=\"missing\"}","legendFormat":"运行中 Pod · {{runtime}}"}
+        {"refId":"A","expr":"opensandbox_ack_nodes{state=\"missing\"}","legendFormat":"节点 · {{runtime}}"},
+        {"refId":"B","expr":"opensandbox_ack_pods{state=\"missing\"}","legendFormat":"运行中 Pod · {{runtime}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"short","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"stepAfter"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -102,9 +102,9 @@
       "id": 9, "title": "节点实耗 / 可分配", "type": "timeseries",
       "description": "节点实耗包含全部负载。按可分配量加权，all 为全群，gvisor 为专用池。",
       "gridPos": {"x":0,"y":20,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_node_utilization_ratio","legendFormat":"{{runtime}} · {{resource}}"}
+        {"refId":"A","expr":"opensandbox_ack_node_utilization_ratio","legendFormat":"{{runtime}} · {{resource}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"percentunit","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"linear"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -113,9 +113,9 @@
       "id": 10, "title": "运行中沙箱实耗 / 上限", "type": "timeseries",
       "description": "仅计运行中 Pod，未设置上限或缺样时不展示。",
       "gridPos": {"x":12,"y":20,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_pod_utilization_ratio","legendFormat":"{{runtime}} · {{resource}}"}
+        {"refId":"A","expr":"opensandbox_ack_pod_utilization_ratio","legendFormat":"{{runtime}} · {{resource}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"percentunit","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"linear"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -124,9 +124,9 @@
       "id": 11, "title": "沙箱 CPU · 实耗、请求与上限", "type": "timeseries",
       "description": "usage 为运行中 Pod 实耗，requests 和 limits 另含等待中的 Pod。",
       "gridPos": {"x":0,"y":28,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_pod_cpu_cores","legendFormat":"{{runtime}} · {{kind}}"}
+        {"refId":"A","expr":"opensandbox_ack_pod_cpu_cores","legendFormat":"{{runtime}} · {{kind}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"cores","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"linear"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}
@@ -135,9 +135,9 @@
       "id": 12, "title": "沙箱内存 · 实耗、请求与上限", "type": "timeseries",
       "description": "usage 为运行中 Pod 实耗，requests 和 limits 另含等待中的 Pod。",
       "gridPos": {"x":12,"y":28,"w":12,"h":8},
-      "datasource": {"type":"prometheus","uid":"relay-prom"},
+      "datasource": {"type":"prometheus","uid":"opensandbox-prom"},
       "targets": [
-        {"refId":"A","expr":"relay_ack_pod_memory_bytes","legendFormat":"{{runtime}} · {{kind}}"}
+        {"refId":"A","expr":"opensandbox_ack_pod_memory_bytes","legendFormat":"{{runtime}} · {{kind}}"}
       ],
       "fieldConfig": {"defaults":{"unit":"bytes","noValue":"未采集","color":{"mode":"palette-classic"},"custom":{"lineWidth":2,"fillOpacity":7,"showPoints":"never","spanNulls":false,"lineInterpolation":"linear"}},"overrides":[]},
       "options": {"legend":{"displayMode":"list","placement":"bottom","showLegend":true},"tooltip":{"mode":"multi"}}

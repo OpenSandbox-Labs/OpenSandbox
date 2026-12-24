@@ -1,13 +1,13 @@
 {
-  "title": "Relay · 资源池与节点水位",
-  "uid": "relay-capacity",
+  "title": "OpenSandbox · 资源池与节点水位",
+  "uid": "opensandbox-capacity",
   "editable": false,
   "graphTooltip": 1,
   "refresh": "5s",
   "schemaVersion": 39,
   "version": 1,
   "tags": [
-    "relay"
+    "opensandbox"
   ],
   "time": {
     "from": "now-30m",
@@ -17,9 +17,9 @@
   "links": [
     {
       "type": "dashboards",
-      "title": "Relay 运维",
+      "title": "OpenSandbox 运维",
       "tags": [
-        "relay"
+        "opensandbox"
       ],
       "includeVars": true,
       "keepTime": true,
@@ -39,16 +39,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "count(relay_node_heartbeat_age_seconds) or (0 * max(relay_collection_success == 1)) or vector(NaN)",
+          "expr": "count(opensandbox_node_heartbeat_age_seconds) or (0 * max(opensandbox_collection_success == 1)) or vector(NaN)",
           "legendFormat": "已注册执行节点",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -95,16 +95,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "max(relay_pool_watermark_ratio) or vector(NaN)",
+          "expr": "max(opensandbox_pool_watermark_ratio) or vector(NaN)",
           "legendFormat": "最高分配比例",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -151,7 +151,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -160,7 +160,7 @@
           "legendFormat": "可用内存",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -207,7 +207,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -216,7 +216,7 @@
           "legendFormat": "根盘可用",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -263,16 +263,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_pool_watermark_ratio",
+          "expr": "opensandbox_pool_watermark_ratio",
           "legendFormat": "{{pool}} · {{resource}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -325,16 +325,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_pool_actual{resource=\"cpuCount\"}",
+          "expr": "opensandbox_pool_actual{resource=\"cpuCount\"}",
           "legendFormat": "{{pool}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -387,16 +387,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_pool_actual{resource=\"memoryBytes\"}",
+          "expr": "opensandbox_pool_actual{resource=\"memoryBytes\"}",
           "legendFormat": "{{pool}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -449,7 +449,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -458,7 +458,7 @@
           "legendFormat": "宿主 CPU 使用率",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -511,16 +511,16 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "relay_node_heartbeat_age_seconds",
+          "expr": "opensandbox_node_heartbeat_age_seconds",
           "legendFormat": "{{node}}",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],
@@ -573,7 +573,7 @@
       },
       "datasource": {
         "type": "prometheus",
-        "uid": "relay-prom"
+        "uid": "opensandbox-prom"
       },
       "targets": [
         {
@@ -582,7 +582,7 @@
           "legendFormat": "宿主网络接收速率",
           "datasource": {
             "type": "prometheus",
-            "uid": "relay-prom"
+            "uid": "opensandbox-prom"
           }
         }
       ],

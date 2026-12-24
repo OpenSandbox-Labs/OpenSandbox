@@ -9,7 +9,7 @@ use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 pub fn region() -> String {
     // 本地安装不冒充某个云地域。多个 API 和 Worker 的运行环境不一致时拒绝调度。
-    env_or("RELAY_REGION", "local")
+    env_or("OPENSANDBOX_REGION", "local")
 }
 
 pub fn profile() -> V {
@@ -44,7 +44,7 @@ pub fn health(image: &str) -> V {
             let digest = entry.file_name().to_string_lossy().into_owned();
             if digest.len() == 64
                 && digest.bytes().all(|v| v.is_ascii_hexdigit())
-                && executable(&entry.path().join("bin/relay-guest"))
+                && executable(&entry.path().join("bin/opensandbox-guest"))
             {
                 images.push(digest);
             }

@@ -1,11 +1,11 @@
 [package]
-name = "relay-guest"
+name = "opensandbox-guest"
 version = "0.1.0"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "relay-guest"
+name = "opensandbox-guest"
 path = "src/main.rs"
 
 [dependencies]

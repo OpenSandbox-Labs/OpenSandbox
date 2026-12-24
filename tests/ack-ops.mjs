@@ -19,7 +19,7 @@ async function verify(){
   const [member,operator,observer]=await Promise.all([tenant.ui("me"),admin.ui("me"),viewer.ui("me")])
   for(const user of [member,operator,observer])assert.equal(user.region,placement.requirements.region)
   only(member,["account","teams","team","email","invitations","access","actor","role","pools","region","vpaEnabled","autoscalingEngine"])
-  assert.equal(member.vpaEnabled,!a.enabled||process.env.RELAY_VPA==="1")
+  assert.equal(member.vpaEnabled,!a.enabled||process.env.OPENSANDBOX_VPA==="1")
   assert.equal(member.autoscalingEngine,!a.enabled?"local-cgroup":member.vpaEnabled?"kubernetes-vpa":null)
   for(const pool of member.pools){
     only(pool,["id","name","mode","execution","available"])
@@ -39,7 +39,7 @@ async function verify(){
     }
   }
   if(!a.enabled){
-    assert.ok(process.env.RELAY_EXECUTOR!=="kubernetes"&&!process.env.RELAY_ACK_EXPECT_SESSION)
+    assert.ok(process.env.OPENSANDBOX_EXECUTOR!=="kubernetes"&&!process.env.OPENSANDBOX_ACK_EXPECT_SESSION)
     assert.deepEqual(a,{enabled:false})
     console.log("PASS 本机后端未查询集群，未登录和租户访问均被拒绝")
     return
@@ -47,7 +47,7 @@ async function verify(){
   const check=data=>{
     only(data,["enabled","namespace","observedAt","cacheSeconds","sources","nodes","pods"])
     assert.ok(data.namespace===builtin.namespace&&!builtin.hasCredential)
-    assert.ok(data.namespace===(process.env.RELAY_K8S_NAMESPACE||"relay-sandboxes"))
+    assert.ok(data.namespace===(process.env.OPENSANDBOX_K8S_NAMESPACE||"opensandbox-sandboxes"))
     assert.equal(data.cacheSeconds,10)
     assert.deepEqual(data.sources,{nodes:"ok",pods:"ok",nodeMetrics:"ok",podMetrics:"ok"})
     assert.ok(data.nodes.length>0&&Array.isArray(data.pods))
@@ -93,8 +93,8 @@ async function verify(){
   const next=await admin.ui("ack")
   assert.ok(next.observedAt>last.observedAt)
   check(next)
-  if(process.env.RELAY_ACK_EXPECT_SESSION){
-    assert.ok(next.pods.some(p=>p.sessionId===process.env.RELAY_ACK_EXPECT_SESSION&&p.generation>0&&p.sessionState&&
+  if(process.env.OPENSANDBOX_ACK_EXPECT_SESSION){
+    assert.ok(next.pods.some(p=>p.sessionId===process.env.OPENSANDBOX_ACK_EXPECT_SESSION&&p.generation>0&&p.sessionState&&
       next.nodes.some(n=>n.name===p.node&&n.dedicated)),"未找到预期沙箱的代次、专用节点和当前会话")
   }
   console.log("PASS 管理员与只读席位、租户隔离、四项只读采集、缓存过期及字段白名单")

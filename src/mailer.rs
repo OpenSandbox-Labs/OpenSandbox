@@ -48,8 +48,8 @@ async fn config(st: &Store) -> Result<V> {
 
 fn transport(st: &Store, addr: &str, password: &str) -> Result<Smtp> {
     // 仅独立验收空间允许测试接收器。正常命名空间无法切换到明文 SMTP。
-    if st.ns.starts_with("relay_test_") {
-        let p = port("RELAY_TEST_SMTP", 0);
+    if st.ns.starts_with("opensandbox_test_") {
+        let p = port("OPENSANDBOX_TEST_SMTP", 0);
         if p == 0 || !addr.ends_with(".test") {
             return Err(smtp_error());
         }
@@ -82,7 +82,7 @@ async fn deliver(
     subject: &str,
     content: String,
 ) -> Result<()> {
-    if st.ns.starts_with("relay_test_") && !to.ends_with(".test") {
+    if st.ns.starts_with("opensandbox_test_") && !to.ends_with(".test") {
         return Err(smtp_error());
     }
     let msg = Message::builder()
@@ -120,8 +120,8 @@ pub async fn invitation(st: &Store, team: &str, addr: &str, until: f64) -> Resul
         ));
     }
     // 只发送固定通知。没有可转交的入组令牌，不接受用户自填的邮件正文或跳转地址。
-    deliver(st,&from,smtp,addr,"Relay 工作区邀请",format!(
-        "你收到了一份 Relay 工作区邀请。\n\n请使用收件邮箱登录 Relay，在「工作区成员」的「收到的邀请」中核对工作区和角色，确认后加入。\n\n邀请到期时间为 {}。如果你不认识邀请人，请忽略此邮件。",iso(until))).await
+    deliver(st,&from,smtp,addr,"OpenSandbox 工作区邀请",format!(
+        "你收到了一份 OpenSandbox 工作区邀请。\n\n请使用收件邮箱登录 OpenSandbox，在「工作区成员」的「收到的邀请」中核对工作区和角色，确认后加入。\n\n邀请到期时间为 {}。如果你不认识邀请人，请忽略此邮件。",iso(until))).await
 }
 
 pub async fn manage(st: &Store, u: &User, op: &str, b: &V, rid: &str) -> Result<V> {
@@ -167,8 +167,8 @@ pub async fn manage(st: &Store, u: &User, op: &str, b: &V, rid: &str) -> Result<
                 &addr,
                 smtp,
                 &addr,
-                "Relay 发信测试",
-                "Relay 沙箱服务的 Gmail SMTP 连接测试成功。".into(),
+                "OpenSandbox 发信测试",
+                "OpenSandbox 沙箱服务的 Gmail SMTP 连接测试成功。".into(),
             )
             .await?;
             st.audit(u, "mailer.test", "gmail", "测试邮件已提交", rid)
@@ -258,7 +258,7 @@ pub async fn request(st: &Store, b: &V, ip: IpAddr) -> Result<V> {
     if issued != 1 {
         return Err(Fault::new(429, "otp_limit", "验证码请求频繁，请稍后再试"));
     }
-    let result=deliver(st,&from,smtp,&addr,"Relay 沙箱登录验证码",
+    let result=deliver(st,&from,smtp,&addr,"OpenSandbox 沙箱登录验证码",
         format!("你的登录验证码是\n\n{code}\n\n请在 5 分钟内使用。请勿向任何人提供此验证码。如非本人操作，请忽略本邮件。")).await;
     if let Err(err) = result {
         // 投递失败不锁死收件人。保留批量限速，避免失效凭证引发对 SMTP 服务的重试风暴。

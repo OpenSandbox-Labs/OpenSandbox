@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const {
-  RELAY_HA_A: a, RELAY_HA_B: b, RELAY_HA_ID_A: idA, RELAY_HA_ID_B: idB,
-  RELAY_HA_SECRETS: dir, RELAY_HA_MARKER: marker, RELAY_NAMESPACE: namespace
+  OPENSANDBOX_HA_A: a, OPENSANDBOX_HA_B: b, OPENSANDBOX_HA_ID_A: idA, OPENSANDBOX_HA_ID_B: idB,
+  OPENSANDBOX_HA_SECRETS: dir, OPENSANDBOX_HA_MARKER: marker, OPENSANDBOX_NAMESPACE: namespace
 } = process.env
 const requestTimeoutMs = 240_000
 const proof = { checks: [], generations: [], counters: [], sequence: [] }
@@ -33,7 +33,7 @@ const flag = phase => join(dir, '.' + phase + '-ready')
 async function inject(phase) {
   assert.ok(!existsSync(flag(phase)))
   const since = performance.now()
-  console.log('RELAY_HA_' + phases[phase])
+  console.log('OPENSANDBOX_HA_' + phases[phase])
   while (!existsSync(flag(phase))) {
     assert.ok(elapsed(since) < requestTimeoutMs)
     await sleep(150)
@@ -58,14 +58,14 @@ async function ticket(url, key) {
   const since = performance.now()
   const row = await request(url, '/ops/tickets', key, {})
   assert.ok(row.ticket && row.expiresIn === 60)
-  return { header: { 'x-relay-ticket': row.ticket }, since, ttlMs: row.expiresIn * 1000 }
+  return { header: { 'x-opensandbox-ticket': row.ticket }, since, ttlMs: row.expiresIn * 1000 }
 }
 async function login(source, destination, key) {
   const { header } = await ticket(source, key)
   const { session } = await request(destination, '/ops/login', header, {})
   assert.ok(session)
   await request(source, '/ops/login', header, {}, 'POST', [401])
-  return { 'x-relay-session': session }
+  return { 'x-opensandbox-session': session }
 }
 
 async function quota(session) {
@@ -80,7 +80,7 @@ async function quota(session) {
 
 async function run() {
   assert.match(marker, /^[a-f0-9]{12}$/)
-  assert.equal(namespace, 'relay_test_' + marker)
+  assert.equal(namespace, 'opensandbox_test_' + marker)
   for (const url of [a, b]) {
     assert.match(url, /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
     assert.equal(new URL(url).origin, url)

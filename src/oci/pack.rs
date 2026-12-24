@@ -86,7 +86,7 @@ pub(super) fn layer(root: &Path, role: &str) -> Result<Vec<u8>> {
 
 pub fn pack(args: &[String]) -> Result<()> {
     let [source, output] = args else {
-        anyhow::bail!("用法：relay oci-pack 源目录 新布局目录")
+        anyhow::bail!("用法：opensandbox oci-pack 源目录 新布局目录")
     };
     let src = Path::new(source);
     let dest = Path::new(output);

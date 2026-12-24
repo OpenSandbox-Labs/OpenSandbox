@@ -2,14 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
-state="$RELAY_STATE"
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
+state="$OPENSANDBOX_STATE"
 mkdir -p "$state"
 [[ "$(stat -c '%a %u' "$state")" = "700 $EUID" ]] || { echo "状态目录必须归当前用户所有且权限为 0700" >&2; exit 1; }
 exec 9>"$state/deps.lock"
 flock 9
 if [[ ! -e "$state/project" ]]; then
-  printf 'relay-%s\n' "$(openssl rand -hex 5)" > "$state/project"
+  printf 'opensandbox-%s\n' "$(openssl rand -hex 5)" > "$state/project"
 fi
 compose=(docker compose -p "$(cat "$state/project")" -f "$PWD/compose.yaml")
 if [[ "${1:-up}" = up ]]; then

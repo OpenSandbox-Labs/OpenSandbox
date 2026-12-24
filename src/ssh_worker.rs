@@ -30,7 +30,7 @@ pub async fn status(c: &Call, node: Option<&str>) -> Result<V> {
 }
 pub async fn enroll(c: &Call, b: &V) -> Result<V> {
     c.user.root()?;
-    if crate::ack::enabled() || stateless_api() || std::env::var_os("RELAY_WORKER_ROUTES").is_some()
+    if crate::ack::enabled() || stateless_api() || std::env::var_os("OPENSANDBOX_WORKER_ROUTES").is_some()
     {
         return Err(Fault::bad("请在本机 gVisor 管理节点接入 SSH Worker"));
     }
@@ -136,8 +136,8 @@ pub async fn enroll(c: &Call, b: &V) -> Result<V> {
             pool.clone(),
             local.to_string(),
             scope(),
-            port("RELAY_PG_PORT", 15432).to_string(),
-            port("RELAY_REDIS_PORT", 16379).to_string(),
+            port("OPENSANDBOX_PG_PORT", 15432).to_string(),
+            port("OPENSANDBOX_REDIS_PORT", 16379).to_string(),
         ]);
         let installed = timeout(
             Duration::from_secs(1700),
@@ -187,7 +187,7 @@ pub async fn enroll(c: &Call, b: &V) -> Result<V> {
                     }
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
-                "Worker 未就绪，请检查远端 relay-worker 服务及 SSH 转发"
+                "Worker 未就绪，请检查远端 opensandbox-worker 服务及 SSH 转发"
             }
             Ok(Err(reason)) => reason,
             Err(_) => "安装超时，请检查网络后重试",
@@ -227,7 +227,7 @@ async fn install(
         let (msg, reason) = match line.as_str() {
             "preflight" => (
                 "检查本机运行包",
-                "本机镜像或依赖不完整，请先运行 ./relay build",
+                "本机镜像或依赖不完整，请先运行 ./opensandbox build",
             ),
             "login" => ("验证 SSH 身份", "SSH 连接失败，请检查地址、密码和主机指纹"),
             "check" => (

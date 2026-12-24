@@ -21,7 +21,7 @@ use std::os::unix::net::{SocketAddr, UnixStream};
 use serde_json::{json, Value};
 
 // 抽象 socket 不依赖可写的文件系统，快照恢复后也不会残留旧路径。
-const SOCKET: &[u8] = b"relay-kernel";
+const SOCKET: &[u8] = b"opensandbox-kernel";
 const REQUEST_LIMIT: usize = 2 * 1024 * 1024;
 
 fn rpc(mut stream: UnixStream, req: &Value) -> Result<Value, &'static str> {

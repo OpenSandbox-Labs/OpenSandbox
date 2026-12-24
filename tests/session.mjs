@@ -3,7 +3,7 @@ import { Sandbox, CommandExitError } from '@e2b/code-interpreter'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline/promises'
 import { assert, sleep, client, timed, until, save } from './runtime.mjs'
-const step=process.env.RELAY_STEP==='1' && process.stdin.isTTY
+const step=process.env.OPENSANDBOX_STEP==='1' && process.stdin.isTTY
 const keyboard=step?createInterface({input:process.stdin,output:process.stdout}):null
 const next=async()=>{if(keyboard)await keyboard.question('按回车继续  ')}
 const runId=randomUUID()

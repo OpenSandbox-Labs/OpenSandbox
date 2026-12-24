@@ -6,7 +6,7 @@ umask 077
 mkdir -p .cache
 lab=$(mktemp -d "$PWD/.cache/stateless.XXXXXXXX")
 trap 'rm -rf -- "$lab"' EXIT
-install -m 755 target/debug/relay "$lab/relay"
+install -m 755 target/debug/opensandbox "$lab/opensandbox"
 # 仅在私有挂载、网络和 PID 空间操作。清空继承环境，确保不会连上部署中的数据库或服务。
 unshare --mount --net --pid --fork --kill-child --mount-proc --propagation private \
   env -i PATH="$(pg_config --bindir):/usr/bin:/usr/sbin:/bin" HOME=/tmp \
@@ -46,7 +46,7 @@ printf 'postgres://migrator@127.0.0.1:15432/postgres' >config/database-url
 printf 'redis://127.0.0.1:16379/0' >config/redis-url
 chmod 400 config/..version/*
 install -d -m 700 classic
-export RELAY_STATE=/tmp/classic RELAY_CONFIG_DIR=/tmp/config RELAY_TLS_PORT=0
+export OPENSANDBOX_STATE=/tmp/classic OPENSANDBOX_CONFIG_DIR=/tmp/config OPENSANDBOX_TLS_PORT=0
 request() { curl --noproxy '*' -fsS --max-time 4 "$@"; }
 wait_ready() {
   for n in {1..80}; do
@@ -57,59 +57,59 @@ wait_ready() {
   return 1
 }
 # 单机启动仍走 Worker 同一套迁移并写入实例标记。
-RELAY_PORT=18101 ./relay serve >classic.log 2>&1 &
+OPENSANDBOX_PORT=18101 ./opensandbox serve >classic.log 2>&1 &
 classic_pid=$!
 wait_ready 18101 "$classic_pid"
-test -s classic/runs/relay/api-18101.instance
+test -s classic/runs/opensandbox/api-18101.instance
 if request http://127.0.0.2:18101/healthz >bind.log 2>&1; then exit 1; fi
 kill "$classic_pid"
 wait "$classic_pid"
 "${db[@]}" <<'SQL'
 CREATE ROLE api LOGIN;
-GRANT USAGE ON SCHEMA relay TO api;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA relay TO api;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA relay TO api;
-INSERT INTO relay.nodes(id,port,instance,image,heartbeat,limits)
+GRANT USAGE ON SCHEMA opensandbox TO api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA opensandbox TO api;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA opensandbox TO api;
+INSERT INTO opensandbox.nodes(id,port,instance,image,heartbeat,limits)
 VALUES('node-local',19000,'test','test',extract(epoch FROM now()),'{}');
 SQL
 printf 'postgres://api@127.0.0.1:15432/postgres' >config/database-url
-export RELAY_STATELESS_API=1 RELAY_STATE=/tmp/app/.state RELAY_API_BIND=0.0.0.0
+export OPENSANDBOX_STATELESS_API=1 OPENSANDBOX_STATE=/tmp/app/.state OPENSANDBOX_API_BIND=0.0.0.0
 reject() {
   local status=0
   timeout 5 "$@" >reject.log 2>&1 || status=$?
   test "$status" = 1
 }
-reject ./relay worker
-reject ./relay serve --systemd
-reject ./relay serve
-export RELAY_WORKER_ROUTES='{"node-local":"127.0.0.1"}'
-reject env RELAY_NAMESPACE=relay_unmigrated ./relay serve
-reject env RELAY_CONFIG_DIR=/tmp/keys ./relay serve
-reject env RELAY_CONFIG_DIR=/tmp/keys RELAY_DATABASE_URL=postgres://api@127.0.0.1:15432/postgres ./relay serve
+reject ./opensandbox worker
+reject ./opensandbox serve --systemd
+reject ./opensandbox serve
+export OPENSANDBOX_WORKER_ROUTES='{"node-local":"127.0.0.1"}'
+reject env OPENSANDBOX_NAMESPACE=opensandbox_unmigrated ./opensandbox serve
+reject env OPENSANDBOX_CONFIG_DIR=/tmp/keys ./opensandbox serve
+reject env OPENSANDBOX_CONFIG_DIR=/tmp/keys OPENSANDBOX_DATABASE_URL=postgres://api@127.0.0.1:15432/postgres ./opensandbox serve
 chmod 644 config/..version/worker.key
-reject ./relay serve
+reject ./opensandbox serve
 chgrp 65534 config/..version/*
 chmod 440 config/..version/*
-reject ./relay serve
+reject ./opensandbox serve
 # 非 root、只读工作目录和只读配置，API 只有业务 DML 权限。
 for dir in config keys app; do
   mount --bind "$dir" "$dir"
   mount -o remount,bind,ro "$dir"
 done
 start() {
-  ( cd app; exec "${unprivileged[@]}" env RELAY_PORT="$1" "${@:2}" ) >"api-$1.log" 2>&1 &
+  ( cd app; exec "${unprivileged[@]}" env OPENSANDBOX_PORT="$1" "${@:2}" ) >"api-$1.log" 2>&1 &
   pid=$!
   wait_ready "$1" "$pid"
 }
-start 18102 /tmp/relay serve
+start 18102 /tmp/opensandbox serve
 first=$pid
-start 18103 RELAY_CONFIG_DIR=/tmp/keys RELAY_DATABASE_URL=postgres://api@127.0.0.1:15432/postgres RELAY_REDIS_URL=redis://127.0.0.1:16379/0 /tmp/relay serve
+start 18103 OPENSANDBOX_CONFIG_DIR=/tmp/keys OPENSANDBOX_DATABASE_URL=postgres://api@127.0.0.1:15432/postgres OPENSANDBOX_REDIS_URL=redis://127.0.0.1:16379/0 /tmp/opensandbox serve
 one=http://127.0.0.2:18102
 two=http://127.0.0.1:18103
 request "$one/readyz" | jq -e '.status=="ready" and .workers==1'
 printf 'x-api-key: %s\n' "$(cat config/demo.key)" >header
-request -H @header -X POST "$one/ops/tickets" | jq -er '"x-relay-ticket: "+.ticket' >ticket
-request -H @ticket -X POST "$two/ops/login" | jq -er '"x-relay-session: "+.session' >session
+request -H @header -X POST "$one/ops/tickets" | jq -er '"x-opensandbox-ticket: "+.ticket' >ticket
+request -H @ticket -X POST "$two/ops/login" | jq -er '"x-opensandbox-session: "+.session' >session
 test "$(curl --noproxy '*' -sS --max-time 4 -H @ticket -X POST -w '%{http_code}' -o replay.log "$one/ops/login")" = 401
 request -H @session "$one/console/me" | jq -e '.team=="demo"'
 kill "$first"

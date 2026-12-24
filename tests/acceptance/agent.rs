@@ -50,7 +50,7 @@ pub(super) async fn sessions(first: &Api, other: &Api) -> anyhow::Result<()> {
         .error_for_status()?
         .json()
         .await?;
-    let sibling = port("RELAY_SECOND_PORT", 19789);
+    let sibling = port("OPENSANDBOX_SECOND_PORT", 19789);
     let again: V = submit(sibling, 3).await?.error_for_status()?.json().await?;
     for i in 0..3 {
         ensure!(fork[i]["sandbox"]["sandboxID"] == again[i]["sandbox"]["sandboxID"]);
@@ -69,7 +69,7 @@ pub(super) async fn sessions(first: &Api, other: &Api) -> anyhow::Result<()> {
         "未按分支返回配额错误"
     );
     // 在专用 schema 给三条真实会话布置相同排序时间，检验边界的次排序键。
-    ensure!(st.ns.starts_with("relay_test_"));
+    ensure!(st.ns.starts_with("opensandbox_test_"));
     let mut expected = vec![
         sid.clone(),
         text(&parts[0]["sandbox"], "sandboxID")?,
@@ -326,7 +326,7 @@ fn certificate() -> anyhow::Result<(String, String, reqwest::Certificate)> {
         n.append_entry_by_text("CN", s)?;
         Ok(n.build())
     };
-    let root = name("relay-e2e")?;
+    let root = name("opensandbox-e2e")?;
     let mut ca = X509::builder()?;
     let mut leaf = X509::builder()?;
     for (i, c) in [&mut ca, &mut leaf].into_iter().enumerate() {
@@ -348,13 +348,13 @@ fn certificate() -> anyhow::Result<(String, String, reqwest::Certificate)> {
     )?;
     ca.sign(&ca_key, MessageDigest::sha256())?;
     let ca = ca.build();
-    leaf.set_subject_name(name("api.relay.test")?.as_ref())?;
+    leaf.set_subject_name(name("api.opensandbox.test")?.as_ref())?;
     leaf.set_pubkey(&cert_key)?;
     leaf.append_extension(BasicConstraints::new().critical().build()?)?;
     leaf.append_extension(
         SubjectAlternativeName::new()
-            .dns("api.relay.test")
-            .dns("*.app.relay.test")
+            .dns("api.opensandbox.test")
+            .dns("*.app.opensandbox.test")
             .build(&leaf.x509v3_context(Some(&ca), None))?,
     )?;
     leaf.sign(&ca_key, MessageDigest::sha256())?;
@@ -372,23 +372,23 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
         .expect(
             Method::POST,
             "/console/domains",
-            body("other.relay.test"),
+            body("other.opensandbox.test"),
             400,
         )
         .await?;
     let ctrl = first
-        .post("/console/domains", body("api.relay.test"))
+        .post("/console/domains", body("api.opensandbox.test"))
         .await?;
     let apps = first
-        .post("/console/domains", body("*.app.relay.test"))
+        .post("/console/domains", body("*.app.opensandbox.test"))
         .await?;
     ensure!(ctrl["status"] == "ready" && !apps.to_string().contains("PRIVATE KEY"));
-    let tls = port("RELAY_TLS_PORT", 19443);
+    let tls = port("OPENSANDBOX_TLS_PORT", 19443);
     let addr = format!("127.0.0.1:{tls}").parse()?;
-    let host = format!("8000-{sid}.app.relay.test");
-    let file_host = format!("49983-{sid}.app.relay.test");
+    let host = format!("8000-{sid}.app.opensandbox.test");
+    let file_host = format!("49983-{sid}.app.opensandbox.test");
     let server = format!("https://{host}:{tls}/");
-    let api = format!("https://api.relay.test:{tls}/sandboxes");
+    let api = format!("https://api.opensandbox.test:{tls}/sandboxes");
     // 明确本地解析和临时根证书，绝不关闭 TLS 校验，也不依赖机器全局 DNS。
     let client = || {
         Client::builder()
@@ -398,7 +398,7 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
             .timeout(Duration::from_secs(6))
             .resolve(&host, addr)
             .resolve(&file_host, addr)
-            .resolve("api.relay.test", addr)
+            .resolve("api.opensandbox.test", addr)
     };
     let https = client().build()?;
     let get = |api: &Api| https.get(&server).header(&api.key, &api.value);
@@ -407,7 +407,7 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
     let access = first
         .post(&format!("/sandboxes/{sid}/connect"), json!({}))
         .await?;
-    ensure!(access["domain"] == format!("app.relay.test:{tls}"));
+    ensure!(access["domain"] == format!("app.opensandbox.test:{tls}"));
     let token = text(&access, "trafficAccessToken")?;
     ensure!(
         first
@@ -429,7 +429,7 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
     for i in 0..25 {
         if let Ok(r) = preview().send().await {
             ensure!(
-                r.status() == 200 && r.text().await?.contains("Relay"),
+                r.status() == 200 && r.text().await?.contains("OpenSandbox"),
                 "授权预览未返回页面"
             );
             break;
@@ -467,7 +467,7 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
         .json()
         .await?;
     let relative = text(&issued, "relativeUrl")?;
-    ensure!(issued["url"] == format!("https://api.relay.test:{tls}{relative}"));
+    ensure!(issued["url"] == format!("https://api.opensandbox.test:{tls}{relative}"));
     let put = |name: &str| {
         https
             .post(format!("https://{name}:{tls}{relative}"))
@@ -491,7 +491,7 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
     println!("PASS 自定义 TLS 控制域和单文件授权，预览端口拒绝文件链接");
     ensure!(
         preview()
-            .header("Host", "other.relay.test")
+            .header("Host", "other.opensandbox.test")
             .send()
             .await?
             .status()

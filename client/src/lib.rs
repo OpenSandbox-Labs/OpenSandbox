@@ -1,4 +1,4 @@
-//! Relay 的 E2B 兼容子集。管理操作用 Client，文件与命令复用 Sandbox 的短期令牌。
+//! OpenSandbox 的 E2B 兼容子集。管理操作用 Client，文件与命令复用 Sandbox 的短期令牌。
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use reqwest::{Method, RequestBuilder, Url, header::HeaderValue};
 use serde::Serialize;
@@ -30,7 +30,7 @@ impl Error {
         } else {
             Self::local(
                 "transport",
-                "连接中断或证书不受信，请检查 RELAY_URL 和 RELAY_CA_CERT",
+                "连接中断或证书不受信，请检查 OPENSANDBOX_URL 和 OPENSANDBOX_CA_CERT",
             )
         }
     }
@@ -150,8 +150,8 @@ pub struct Sandbox {
 impl Client {
     /// 必须显式指定同一个网关。只允许回环明文或验证证书和主机名的 HTTPS。
     pub fn from_env() -> Result<Self> {
-        let endpoint = env::var("RELAY_URL").map_err(|_| input("需要 RELAY_URL"))?;
-        let origin = Url::parse(&endpoint).map_err(|_| input("RELAY_URL 格式错误"))?;
+        let endpoint = env::var("OPENSANDBOX_URL").map_err(|_| input("需要 OPENSANDBOX_URL"))?;
+        let origin = Url::parse(&endpoint).map_err(|_| input("OPENSANDBOX_URL 格式错误"))?;
         let local = matches!(origin.host_str(), Some("127.0.0.1" | "[::1]"));
         if !(origin.scheme() == "https" || (origin.scheme() == "http" && local))
             || origin.host().is_none()
@@ -161,31 +161,31 @@ impl Client {
             || origin.fragment().is_some()
         {
             return Err(input(
-                "RELAY_URL 仅支持 HTTPS 或回环 HTTP 地址，不能含账号、路径、查询参数或片段",
+                "OPENSANDBOX_URL 仅支持 HTTPS 或回环 HTTP 地址，不能含账号、路径、查询参数或片段",
             ));
         }
         let key = env::var("E2B_API_KEY")
             .ok()
             .and_then(|s| secret(&s))
             .ok_or_else(|| input("E2B_API_KEY 缺失或格式错误"))?;
-        let timeout = env::var("RELAY_HTTP_TIMEOUT_SECS")
+        let timeout = env::var("OPENSANDBOX_HTTP_TIMEOUT_SECS")
             .unwrap_or_else(|_| "120".into())
             .parse::<u64>()
             .ok()
             .filter(|v| (1..=604800).contains(v))
-            .ok_or_else(|| input("RELAY_HTTP_TIMEOUT_SECS 应为 1 到 604800 秒"))?;
+            .ok_or_else(|| input("OPENSANDBOX_HTTP_TIMEOUT_SECS 应为 1 到 604800 秒"))?;
         // 重定向和环境代理都可能把管理密钥发往另一个主机。非幂等请求不能隐式重放。
         let mut builder = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(timeout));
-        if let Some(path) = env::var_os("RELAY_CA_CERT") {
-            let pem = fs::read(path).map_err(|_| input("无法读取 RELAY_CA_CERT"))?;
+        if let Some(path) = env::var_os("OPENSANDBOX_CA_CERT") {
+            let pem = fs::read(path).map_err(|_| input("无法读取 OPENSANDBOX_CA_CERT"))?;
             let certs = reqwest::Certificate::from_pem_bundle(&pem)
-                .map_err(|_| input("RELAY_CA_CERT 应为 PEM 根证书"))?;
+                .map_err(|_| input("OPENSANDBOX_CA_CERT 应为 PEM 根证书"))?;
             if certs.is_empty() {
-                return Err(input("RELAY_CA_CERT 缺少 PEM 根证书"));
+                return Err(input("OPENSANDBOX_CA_CERT 缺少 PEM 根证书"));
             }
             for cert in certs {
                 builder = builder.add_root_certificate(cert)
@@ -193,7 +193,7 @@ impl Client {
         }
         let http = builder
             .build()
-            .map_err(|_| input("请检查 RELAY_CA_CERT 和 TLS 配置"))?;
+            .map_err(|_| input("请检查 OPENSANDBOX_CA_CERT 和 TLS 配置"))?;
         Ok(Self { http, origin, key })
     }
     fn control(&self, method: Method, path: &str) -> RequestBuilder {

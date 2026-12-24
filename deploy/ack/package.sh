@@ -8,7 +8,7 @@ mkdir -p "$out"
 stage=$(mktemp -d "$out/staging.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 mode=${1:-all}
-bin=${RELAY_BIN:-target/debug/relay}
+bin=${OPENSANDBOX_BIN:-target/debug/opensandbox}
 im=$(cat .cache/image)
 [[ $(uname -m) = x86_64 && $im =~ ^[0-9a-f]{64}$ ]] || exit 2
 archive() {
@@ -22,26 +22,26 @@ archive() {
 }
 if [[ $mode = control ]]; then
   # 只有集群内管控需要 kubectl 和 Web 静态文件。租户执行镜像不挂这层。
-  tool=${RELAY_KUBECTL:-$PWD/.cache/kube/kubectl}
+  tool=${OPENSANDBOX_KUBECTL:-$PWD/.cache/kube/kubectl}
   echo "ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d  $tool" | sha256sum --status -c -
-  install -Dm755 "$tool" "$stage/relay/kubectl"
-  install -Dm644 /etc/ssl/certs/ca-certificates.crt "$stage/relay/ca-certificates.crt"
-  install -m644 -Dt "$stage/relay/web" web/{console.js,console.css,manual.html,manual.js,index.html,tokens.css,relay.svg}
-  archive control -C "$stage" relay
+  install -Dm755 "$tool" "$stage/opensandbox/kubectl"
+  install -Dm644 /etc/ssl/certs/ca-certificates.crt "$stage/opensandbox/ca-certificates.crt"
+  install -m644 -Dt "$stage/opensandbox/web" web/{console.js,console.css,manual.html,manual.js,index.html,tokens.css,opensandbox.svg}
+  archive control -C "$stage" opensandbox
   exit 0
 fi
 if [[ $mode = all || $mode = base ]]; then
-  mkdir -p "$stage/relay/.cache/images"
-  cp -a .cache/{image,runsc} "$stage/relay/.cache/"
-  cp -al ".cache/images/$im" "$stage/relay/.cache/images/"
+  mkdir -p "$stage/opensandbox/.cache/images"
+  cp -a .cache/{image,runsc} "$stage/opensandbox/.cache/"
+  cp -al ".cache/images/$im" "$stage/opensandbox/.cache/images/"
   # 桌面是独立根目录。仅携带同一基镜像派生的桌面，共用的文件由 tar 硬链接去重。
   printf '%s\n' "$im" > "$out/images.tmp"
   if [[ -s .cache/desktop/$im ]]; then
     desktop=$(cat ".cache/desktop/$im")
-    [[ $desktop =~ ^[0-9a-f]{64}$ && -x .cache/images/$desktop/usr/bin/relay-desktop ]] || exit 2
-    mkdir -p "$stage/relay/.cache/desktop"
-    cp -a ".cache/desktop/$im" "$stage/relay/.cache/desktop/"
-    cp -al ".cache/images/$desktop" "$stage/relay/.cache/images/"
+    [[ $desktop =~ ^[0-9a-f]{64}$ && -x .cache/images/$desktop/usr/bin/opensandbox-desktop ]] || exit 2
+    mkdir -p "$stage/opensandbox/.cache/desktop"
+    cp -a ".cache/desktop/$im" "$stage/opensandbox/.cache/desktop/"
+    cp -al ".cache/images/$desktop" "$stage/opensandbox/.cache/images/"
     printf '%s\n' "$desktop" >> "$out/images.tmp"
   fi
   # 容器内控制命令只用这几个可信二进制，不安装通用运行环境。
@@ -51,11 +51,11 @@ if [[ $mode = all || $mode = base ]]; then
   while read -r dep; do
     install -Dm755 "$dep" "$stage$dep"
   done < <(ldd "$bin" /usr/bin/{mount,umount,timeout,tar} | awk '/=> \// {print $3} /^[[:space:]]+\// && $1 !~ /:$/ {print $1}' | sort -u)
-  archive base -C "$stage" lib lib64 usr relay
+  archive base -C "$stage" lib lib64 usr opensandbox
   mv "$out/images.tmp" "$out/images"
 fi
 if [[ $mode = all || $mode = runner ]]; then
-  install -Dm755 "$bin" "$stage/relay/relay"
-  strip --strip-unneeded "$stage/relay/relay"
-  archive runner -C "$stage" relay/relay
+  install -Dm755 "$bin" "$stage/opensandbox/opensandbox"
+  strip --strip-unneeded "$stage/opensandbox/opensandbox"
+  archive runner -C "$stage" opensandbox/opensandbox
 fi

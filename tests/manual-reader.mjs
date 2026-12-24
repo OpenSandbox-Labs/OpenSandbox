@@ -16,7 +16,7 @@ const topics=[
   'storage-errors','append-volume','snapshot','monitor','events','log-config','cost'
 ]
 assert.equal(new Set(topics).size,56)
-const browser=await chromium.launch({executablePath:[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))})
+const browser=await chromium.launch({executablePath:[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))})
 const temp=mkdtempSync(resolve('tests/.reader-'))
 const standalone=resolve(temp,'offline.html')
 writeFileSync(standalone, readFileSync('web/manual.html','utf8').replace(/<a id="back".*?<\/a>/,'').replace('<script src="/assets/manual.js"></script>',()=>'<script>'+readFileSync('web/manual.js','utf8')+'</script>'))

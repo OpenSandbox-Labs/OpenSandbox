@@ -7,10 +7,10 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, root, save } from './runtime.mjs'
 
 const env = process.env
-assert.equal(env.RELAY_EXECUTOR, 'kubernetes')
-assert.match(env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
-assert.equal(root, 'http://127.0.0.1:' + env.RELAY_PORT)
-const run = resolve(env.RELAY_STATE, 'runs', env.RELAY_NAMESPACE)
+assert.equal(env.OPENSANDBOX_EXECUTOR, 'kubernetes')
+assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root, 'http://127.0.0.1:' + env.OPENSANDBOX_PORT)
+const run = resolve(env.OPENSANDBOX_STATE, 'runs', env.OPENSANDBOX_NAMESPACE)
 const tmp = mkdtempSync(join(run, 'ack-oci-'))
 const [owner, admin, other] = await Promise.all(['demo', 'admin', 'other'].map(client))
 const team = (await owner.ui('me')).team
@@ -18,7 +18,7 @@ const name = 'ack-oci-' + randomBytes(5).toString('hex')
 const before = await owner.quota()
 const timeout = 300_000
 const cli = (...args) => {
-  const r = spawnSync('./target/debug/relay', args, { encoding: 'utf8', timeout: 30_000 })
+  const r = spawnSync('./target/debug/opensandbox', args, { encoding: 'utf8', timeout: 30_000 })
   assert.equal(r.status, 0, args[0] + ' 失败')
   return r.stdout.trim().split('\n').at(-1)
 }
@@ -59,7 +59,7 @@ try {
   sid = instance.sandboxID
   assert.match(sid, /^rl-[a-f0-9]{20}$/)
   assert.equal(instance.artifactDigest, digest)
-  const bundle = join(run, 'worker', env.RELAY_NODE || 'node-local', sid)
+  const bundle = join(run, 'worker', env.OPENSANDBOX_NODE || 'node-local', sid)
   const active = join(bundle, 'active')
   const uid = () => readFileSync(active, 'utf8').trim()
   const first = uid()

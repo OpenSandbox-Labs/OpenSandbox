@@ -1,7 +1,7 @@
 // 仅在明确指定的新建、暂停且空闲的 SSH 验证池使用。临时准入演示账号，最后恢复停调。
 import { client, assert } from './runtime.mjs'
 import { Sandbox } from '@e2b/code-interpreter'
-const id=process.env.RELAY_SSH_TEST_POOL
+const id=process.env.OPENSANDBOX_SSH_TEST_POOL
 assert.match(id,/^pool-[a-f0-9]{20}$/)
 const admin=await client('admin'),tenant=await client()
 const pool=async()=>(await admin.ui('pools')).find(p=>p.id===id)
@@ -18,9 +18,9 @@ try{
   assert.ok(sid)
   assert.equal((await admin.ui('sandboxes/'+sid)).node,original.nodes[0].id)
   const box=await Sandbox.connect(sid,{...tenant.opts,requestTimeoutMs:90000})
-  await box.files.write('/home/user/sample','relay-ssh')
+  await box.files.write('/home/user/sample','opensandbox-ssh')
   const result=await box.commands.run('cat /home/user/sample')
-  assert.equal(result.stdout,'relay-ssh')
+  assert.equal(result.stdout,'opensandbox-ssh')
   const current=await pool()
   assert.equal(current.allocated.active,1)
   assert.ok(current.watermark>0)

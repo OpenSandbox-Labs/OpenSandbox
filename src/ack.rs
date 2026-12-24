@@ -18,11 +18,11 @@ use std::{
 };
 
 pub fn enabled() -> bool {
-    std::env::var("RELAY_EXECUTOR").as_deref() == Ok("kubernetes")
+    std::env::var("OPENSANDBOX_EXECUTOR").as_deref() == Ok("kubernetes")
 }
 
 pub fn inside() -> bool {
-    std::env::var("RELAY_SANDBOX_POD").as_deref() == Ok("1")
+    std::env::var("OPENSANDBOX_SANDBOX_POD").as_deref() == Ok("1")
 }
 
 fn kube() -> Command {
@@ -36,16 +36,16 @@ fn kube_timeout(seconds: u64) -> Command {
         "-k",
         "3s",
         &format!("{}s", seconds + 4),
-        &std::env::var("RELAY_KUBECTL").unwrap_or_else(|_| "kubectl".to_string()),
+        &std::env::var("OPENSANDBOX_KUBECTL").unwrap_or_else(|_| "kubectl".to_string()),
         "--namespace",
-        &std::env::var("RELAY_K8S_NAMESPACE").unwrap_or_else(|_| "relay-sandboxes".to_string()),
+        &std::env::var("OPENSANDBOX_K8S_NAMESPACE").unwrap_or_else(|_| "opensandbox-sandboxes".to_string()),
         &format!("--request-timeout={seconds}s"),
     ]);
     cmd
 }
 
 fn pod_name(sid: &str) -> String {
-    format!("relay-{sid}")
+    format!("opensandbox-{sid}")
 }
 
 pub(crate) fn exec(sid: &str) -> Command {
@@ -119,7 +119,7 @@ pub async fn pod_main() -> anyhow::Result<()> {
 
 pub fn port(sid: &str, port: u16) -> Command {
     let mut cmd = exec(sid);
-    cmd.args(["/relay/relay", "pod-port", &port.to_string()]);
+    cmd.args(["/opensandbox/opensandbox", "pod-port", &port.to_string()]);
     cmd
 }
 
@@ -238,13 +238,13 @@ pub fn publish(e: &Engine, s: &Session) -> Result<u64> {
         Ok(value) => value.as_bool().ok_or_else(offline)?,
         Err(err) if err.reason == "forbidden" => {
             // 旧版管理进程不认识查询操作。仅探测旧版约定的目录，不向客体重发原请求。
-            let path = format!("/relay/.state/runs/relay/worker/node-local/{sid}/captured");
+            let path = format!("/opensandbox/.state/runs/opensandbox/worker/node-local/{sid}/captured");
             let out = transfer(sid, false)
                 .args([
                     "/bin/sh",
                     "-ec",
                     r#"if test -d "$1"; then echo yes; else echo no; fi"#,
-                    "relay",
+                    "opensandbox",
                     &path,
                 ])
                 .output()?;

@@ -6,16 +6,16 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { exerciseConsole } from './operations-web.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
-assert.equal(process.env.RELAY_ONCALL_PORT,'19796')
-assert.equal(process.env.RELAY_OTLP_PORT,'19796')
-assert.equal(process.env.RELAY_EXPORTER_PORT,'19797')
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
+assert.equal(process.env.OPENSANDBOX_ONCALL_PORT,'19796')
+assert.equal(process.env.OPENSANDBOX_OTLP_PORT,'19796')
+assert.equal(process.env.OPENSANDBOX_EXPORTER_PORT,'19797')
 const tenant=await client(), other=await client('other'), admin=await client('admin'), viewer=await client('viewer')
 const operator=async alias=>{
-  const {ticket}=await request('/admin/tickets',{'x-admin-key':readFileSync(process.env.RELAY_STATE+'/admin.key','utf8').trim()},{role:'ops',operator:alias})
-  const {session}=await request('/ops/login',{'x-relay-ticket':ticket},{})
-  return (path,body,method)=>request('/admin/api/'+path,{'x-relay-session':session},body,method)
+  const {ticket}=await request('/admin/tickets',{'x-admin-key':readFileSync(process.env.OPENSANDBOX_STATE+'/admin.key','utf8').trim()},{role:'ops',operator:alias})
+  const {session}=await request('/ops/login',{'x-opensandbox-ticket':ticket},{})
+  return (path,body,method)=>request('/admin/api/'+path,{'x-opensandbox-session':session},body,method)
 }
 const ops=await operator('1001'), next=await operator('second')
 const reject=(promise,status)=>assert.rejects(promise,e=>e.status===status)
@@ -43,7 +43,7 @@ const server=createServer(async(req,res)=>{
     return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(reject?{partialSuccess:{rejectedSpans:'1'}}:{}))
   }
   assert.deepEqual(Object.keys(event).sort(),['id','kind','severity'])
-  assert.equal(req.url,'/relay/oncall')
+  assert.equal(req.url,'/opensandbox/oncall')
   const key=req.headers['idempotency-key']
   assert.equal(key,event.id+'.'+event.kind)
   // 首次首报故意失败。后续重试必须使用相同事件键，另一个 API 不应重复产生通知。
@@ -57,7 +57,7 @@ const metrics=async()=>{
   const res=await fetch('http://127.0.0.1:19797/metrics')
   assert.equal(res.status,200)
   const value=await res.text()
-  assert.match(value,/relay_collection_success 1/)
+  assert.match(value,/opensandbox_collection_success 1/)
   return value
 }
 const raw=async(path,headers,data)=>{
@@ -214,16 +214,16 @@ try {
   const killed=await waitOutcome(active.rid,'cancelled')
   assert.equal(killed.request.trace.exitCode,137)
   await until(async()=>batches.flat().some(s=>s.spanId===killed.request.trace.span&&s.attributes.some(a=>
-    a.key==='relay.outcome' && a.value.stringValue==='cancelled')),'链路只导出流式终态')
+    a.key==='opensandbox.outcome' && a.value.stringValue==='cancelled')),'链路只导出流式终态')
   assert.equal(batches.flat().filter(s=>s.spanId===killed.request.trace.span).length,1)
   await tenant.ui('sandboxes/'+sid+'/tool',{type:'shell',code:'true'})
   const totals=(await ops('monitor?sid='+sid)).totals
   assert.ok(totals.failed>=3 && totals.cancelled===1 && totals.timeouts===1 && totals.readerTimeouts===1 && totals.disconnected>=1)
   const metricsText=await metrics()
-  assert.match(metricsText,/relay_request_outcomes_window\{outcome="cancelled"\} 1/)
-  assert.match(metricsText,/relay_request_stage_ms\{stage="queue"/)
-  assert.match(metricsText,/relay_request_stage_ms\{stage="firstFrame"/)
-  assert.match(metricsText,/relay_request_stage_ms\{stage="lastFrame"/)
+  assert.match(metricsText,/opensandbox_request_outcomes_window\{outcome="cancelled"\} 1/)
+  assert.match(metricsText,/opensandbox_request_stage_ms\{stage="queue"/)
+  assert.match(metricsText,/opensandbox_request_stage_ms\{stage="firstFrame"/)
+  assert.match(metricsText,/opensandbox_request_stage_ms\{stage="lastFrame"/)
   for(const value of [privateValue,trace,sid,killed.request.rid,box.envdAccessToken])assert.ok(!metricsText.includes(value))
   console.log('PASS Connect 建流后的失败、真实超时、取消、读者断开与超时、并发队列告警和低基数指标')
 
@@ -234,14 +234,14 @@ try {
   assert.equal((await pool()).admission,'saturated')
   assert.equal((await pool()).readyNodes,0)
   assert.equal((await tenant.ui('me')).pools.find(p=>p.id==='pool-local').available,false)
-  assert.match(await metrics(),/relay_pool_saturated\{pool="pool-local"\} 1/)
+  assert.match(await metrics(),/opensandbox_pool_saturated\{pool="pool-local"\} 1/)
   const beforeRefusal=(await ops('monitor')).totals
   await reject(tenant.api('/sandboxes',{}),503)
   const refused=(await ops('monitor')).totals
   assert.equal(refused.errors,beforeRefusal.errors+1)
   assert.equal(refused.failed,beforeRefusal.failed)
   assert.ok((await ops('requests?status=service_error')).some(r=>r.reason==='capacity' && r.status===503))
-  assert.match(await metrics(),/relay_request_outcomes_window\{outcome="service_error"\} [1-9]/)
+  assert.match(await metrics(),/opensandbox_request_outcomes_window\{outcome="service_error"\} [1-9]/)
   await admin.ui('nodes/'+nodeId,{revision:limited.revision,limits:before.limits,reason:'恢复容量'},'PATCH')
   await policy('paused')
   await reject(tenant.api('/sandboxes',{}),503)

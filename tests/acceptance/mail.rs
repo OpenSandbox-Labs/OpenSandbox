@@ -51,7 +51,7 @@ async fn smtp(stream: TcpStream, sink: mpsc::Sender<String>) -> anyhow::Result<(
 }
 impl Inbox {
     pub async fn start() -> anyhow::Result<Self> {
-        let listener = TcpListener::bind(("127.0.0.1", port("RELAY_TEST_SMTP", 0))).await?;
+        let listener = TcpListener::bind(("127.0.0.1", port("OPENSANDBOX_TEST_SMTP", 0))).await?;
         let (tx, mail) = mpsc::channel(16);
         let task = tokio::spawn(async move {
             while let Ok((s, _)) = listener.accept().await {
@@ -95,7 +95,7 @@ impl Inbox {
 }
 fn client(port: u16, login: &V) -> anyhow::Result<Api> {
     Ok(Api {
-        key: "x-relay-session".into(),
+        key: "x-opensandbox-session".into(),
         value: text(login, "session")?,
         ..Api::bare(port)
     })
@@ -216,7 +216,7 @@ pub(super) async fn suite(
         .post("/console/members", json!({"email":email,"role":"viewer"}))
         .await?;
     let old_id = text(&expired, "id")?;
-    ensure!(st.ns.starts_with("relay_test_"));
+    ensure!(st.ns.starts_with("opensandbox_test_"));
     sqlx::query(
         "UPDATE workspace_members SET created=created-604801 WHERE id=$1 AND accepted IS NULL",
     )

@@ -1,7 +1,7 @@
 apiVersion: 1
 providers:
-  - name: Relay
-    folder: Relay
+  - name: OpenSandbox
+    folder: OpenSandbox
     type: file
     disableDeletion: false
     allowUiUpdates: false

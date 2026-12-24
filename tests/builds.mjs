@@ -3,14 +3,14 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { assert, client, request, timed, until, save } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'', /^opensandbox_test_[a-f0-9]{12}$/)
 const a=await client(), b=await client('other')
 const token=()=>randomBytes(8).toString('hex')
 const title='builds-'+token()
-const secondPort=process.env.RELAY_SECOND_PORT
+const secondPort=process.env.OPENSANDBOX_SECOND_PORT
 assert.match(secondPort,/^[1-5][0-9]{4}$/)
 const twin='http://127.0.0.1:'+secondPort
-const ident=readFileSync(process.env.RELAY_STATE+'/runs/'+process.env.RELAY_NAMESPACE+'/api-'+secondPort+'.instance','utf8').trim()
+const ident=readFileSync(process.env.OPENSANDBOX_STATE+'/runs/'+process.env.OPENSANDBOX_NAMESPACE+'/api-'+secondPort+'.instance','utf8').trim()
 assert.ok(ident&&(await (await fetch(twin+'/readyz',{redirect:'error'})).json()).instance===ident,'副本身份不一致')
 async function replica(body) {
   const response=await fetch(twin+'/sandboxes',{method:'POST',headers:{...a.login,'content-type':'application/json'},
@@ -35,7 +35,7 @@ for (const t of names) {
   const tasks={base:'test "$(id -u)" = 1000 && test -x /usr/bin/python3.12',
     'code-interpreter-v1':'node -e "process.exit(40+2===42 ? 0 : 1)"',
     node:'node --version | grep "^v22\\."',workspace:'test -d project',
-    web:'wget -qO- http://127.0.0.1:8000/ | grep Relay','all-in-one':'wget -qO- http://127.0.0.1:8000/ | grep Ready'}
+    web:'wget -qO- http://127.0.0.1:8000/ | grep OpenSandbox','all-in-one':'wget -qO- http://127.0.0.1:8000/ | grep Ready'}
   await shell(built,tasks[t.id]||'test -x /bin/bash')
   assert.match(built.imageDigest,/^[a-f0-9]{64}$/)
   await remove(built)

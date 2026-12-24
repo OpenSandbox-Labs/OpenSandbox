@@ -19,9 +19,9 @@ async function step(action, pick = String) {
 let box = await step(() => Sandbox.create('code-interpreter-v1', opts), b => b.sandboxId)
 const id = box.sandboxId
 try {
-  await step(() => box.files.write('/home/user/probe.txt', 'relay-ok'), f => f.path)
+  await step(() => box.files.write('/home/user/probe.txt', 'opensandbox-ok'), f => f.path)
   const probe = await step(() => box.commands.run('cat /home/user/probe.txt'), r => r.stdout)
-  assert.equal(probe.stdout, 'relay-ok')
+  assert.equal(probe.stdout, 'opensandbox-ok')
   // 变量只留在解释器内存中，恢复后独立验证内存和工作盘。
   const init = await step(() => box.runCode('const counter = 41; counter', js), r => r.text)
   assert.equal(init.text, '41')
@@ -31,7 +31,7 @@ try {
   const resumed = await step(() => box.runCode('counter + 1', js), r => r.text)
   assert.equal(resumed.text, '42')
   assert.equal(await step(() => box.files.read('/home/user/probe.txt')), probe.stdout)
-  const check = await step(() => box.commands.run('test "$(cat /home/user/probe.txt)" = relay-ok && echo verified'), r => r.stdout.trim())
+  const check = await step(() => box.commands.run('test "$(cat /home/user/probe.txt)" = opensandbox-ok && echo verified'), r => r.stdout.trim())
   assert.equal(check.stdout.trim(), 'verified')
 } finally {
   // 即使恢复失败也能按原实例 ID 清理。

@@ -27,18 +27,18 @@ pub fn home() -> PathBuf {
     env::current_dir().expect("working directory")
 }
 pub(crate) fn stateless_api() -> bool {
-    env::var("RELAY_STATELESS_API").as_deref() == Ok("1")
+    env::var("OPENSANDBOX_STATELESS_API").as_deref() == Ok("1")
 }
 pub fn state_root() -> PathBuf {
-    env::var_os("RELAY_STATE")
+    env::var_os("OPENSANDBOX_STATE")
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".state"))
 }
 pub fn scope() -> String {
-    env_or("RELAY_NAMESPACE", "relay")
+    env_or("OPENSANDBOX_NAMESPACE", "opensandbox")
 }
 pub fn node_id() -> String {
-    env_or("RELAY_NODE", "node-local")
+    env_or("OPENSANDBOX_NODE", "node-local")
 }
 pub fn run_root() -> PathBuf {
     state_root().join("runs").join(scope())
@@ -52,7 +52,7 @@ fn read_only_mount(file: &fs::File) -> io::Result<bool> {
     Ok(unsafe { info.assume_init() }.f_flag & libc::ST_RDONLY != 0)
 }
 pub fn secret(key: &str) -> io::Result<String> {
-    let Some(dir) = env::var_os("RELAY_CONFIG_DIR") else {
+    let Some(dir) = env::var_os("OPENSANDBOX_CONFIG_DIR") else {
         return Ok(fs::read_to_string(state_root().join(key))?.trim().into());
     };
     // Kubernetes 会用 ..data 链接原子切换 Secret。跟随链接后只信任已打开的文件，
@@ -98,10 +98,10 @@ pub fn port(key: &str, d: u16) -> u16 {
     env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(d)
 }
 pub fn api_port() -> u16 {
-    port("RELAY_PORT", 18789)
+    port("OPENSANDBOX_PORT", 18789)
 }
 pub fn worker_port() -> u16 {
-    port("RELAY_WORKER_PORT", 18790)
+    port("OPENSANDBOX_WORKER_PORT", 18790)
 }
 pub fn http() -> reqwest::Client {
     reqwest::Client::builder()
@@ -133,7 +133,7 @@ impl std::ops::Deref for Store {
 }
 impl Store {
     pub async fn connect(worker: bool) -> anyhow::Result<Self> {
-        if !stateless_api() || env::var_os("RELAY_CONFIG_DIR").is_none() {
+        if !stateless_api() || env::var_os("OPENSANDBOX_CONFIG_DIR").is_none() {
             let meta = fs::metadata(state_root())?;
             anyhow::ensure!(
                 meta.mode() & 0o077 == 0 && meta.uid() == unsafe { libc::geteuid() },
@@ -143,21 +143,21 @@ impl Store {
         let ns = scope();
         anyhow::ensure!(
             ns.len() <= 42
-                && ns.starts_with("relay")
+                && ns.starts_with("opensandbox")
                 && ns
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
                 && safe_id(&node_id()),
             "invalid namespace or node"
         );
-        let pg = match service_url("RELAY_DATABASE_URL", "database-url")? {
+        let pg = match service_url("OPENSANDBOX_DATABASE_URL", "database-url")? {
             Some(dsn) => PgConnectOptions::from_str(&dsn)
                 .map_err(|_| anyhow::anyhow!("PostgreSQL 地址格式错误"))?,
             None => PgConnectOptions::new()
                 .host("127.0.0.1")
-                .port(port("RELAY_PG_PORT", 15432))
-                .username("relay")
-                .database("relay")
+                .port(port("OPENSANDBOX_PG_PORT", 15432))
+                .username("opensandbox")
+                .database("opensandbox")
                 .password(&secret("pg-user")?),
         };
         let begin =
@@ -176,12 +176,12 @@ impl Store {
             .connect_with(pg)
             .await?;
         // 仅单机兼容路径读取本地密码。显式配置 URL 时不能提前读取 redis-token。
-        let redis_url = match service_url("RELAY_REDIS_URL", "redis-url")? {
+        let redis_url = match service_url("OPENSANDBOX_REDIS_URL", "redis-url")? {
             Some(url) => url,
             None => format!(
                 "redis://:{}@127.0.0.1:{}/0",
                 secret("redis-token")?,
-                port("RELAY_REDIS_PORT", 16379)
+                port("OPENSANDBOX_REDIS_PORT", 16379)
             ),
         };
         let rc =

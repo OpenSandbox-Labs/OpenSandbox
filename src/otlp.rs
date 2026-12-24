@@ -14,7 +14,7 @@ pub fn enqueue(rid: &str) {
     }
 }
 pub fn start(st: Store) {
-    let target = port("RELAY_OTLP_PORT", 0);
+    let target = port("OPENSANDBOX_OTLP_PORT", 0);
     if target == 0 {
         return;
     }
@@ -65,9 +65,9 @@ async fn send(st: &Store, endpoint: &str, ids: &[String]) -> Result<()> {
     for (rid, route, outcome, status, trace) in rows {
         let mut span = json!({"traceId":trace["id"],"spanId":trace["span"],"kind":2,"name":route,"flags":1,
             "startTimeUnixNano":nanos(&trace["started"]),"endTimeUnixNano":nanos(&trace["ended"]),
-            "attributes":[{"key":"relay.request.id","value":{"stringValue":rid}},
+            "attributes":[{"key":"opensandbox.request.id","value":{"stringValue":rid}},
                 {"key":"http.response.status_code","value":{"intValue":status.to_string()}},
-                {"key":"relay.outcome","value":{"stringValue":outcome}}],
+                {"key":"opensandbox.outcome","value":{"stringValue":outcome}}],
             "status":{"code":if matches!(outcome.as_str(),"failed"|"service_error"|"timeout"|"unknown"){2}else{0}}});
         if !trace["parent"].is_null() {
             span["parentSpanId"] = trace["parent"].clone()
@@ -81,8 +81,8 @@ async fn send(st: &Store, endpoint: &str, ids: &[String]) -> Result<()> {
         }
     }
     let payload = json!({"resourceSpans":[{"resource":{"attributes":[
-        {"key":"service.name","value":{"stringValue":"relay"}}]},
-        "scopeSpans":[{"scope":{"name":"relay.runtime"},"spans":spans}]}]});
+        {"key":"service.name","value":{"stringValue":"opensandbox"}}]},
+        "scopeSpans":[{"scope":{"name":"opensandbox.runtime"},"spans":spans}]}]});
     // 接收器故障不阻塞业务。只对暂时性错误重试一次，部分拒收不可整批重发。
     for attempt in 0..2 {
         let response = st

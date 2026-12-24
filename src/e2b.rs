@@ -756,7 +756,7 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
             if reply["truncated"] == true {
                 // SDK 没有日志游标字段，普通命令的 stdout 保持二进制原样，缺口写入诊断通道。
                 let name = if pty { "pty" } else { "stderr" };
-                let note = B64.encode("\r\n[Relay] 早期输出超出保留窗口，以下为可用内容。\r\n");
+                let note = B64.encode("\r\n[OpenSandbox] 早期输出超出保留窗口，以下为可用内容。\r\n");
                 if tx
                     .send(Ok(frame(json!({"event":{"data":{(name):note}}}), 0)))
                     .await
@@ -825,7 +825,7 @@ async fn usage(c: &Call, metrics: bool) -> Result<Response> {
             ("calls", "calls"),
         ] {
             out.push_str(&format!(
-                "# TYPE relay_{name} gauge\nrelay_{name} {}\n",
+                "# TYPE opensandbox_{name} gauge\nopensandbox_{name} {}\n",
                 data[key]
             ));
         }

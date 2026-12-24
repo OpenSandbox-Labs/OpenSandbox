@@ -7,8 +7,8 @@ use serde_json::{Value as V, json};
 async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
     // 仅在敞明的独立测试 schema 运行，绝不在已有租户中插入测试节点。
     assert!(
-        scope().starts_with("relay_test_"),
-        "请用 ./relay test 启动隔离环境"
+        scope().starts_with("opensandbox_test_"),
+        "请用 ./opensandbox test 启动隔离环境"
     );
     let a = Store::connect(false).await?;
     let b = Store::connect(false).await?;

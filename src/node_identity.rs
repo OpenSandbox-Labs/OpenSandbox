@@ -104,7 +104,7 @@ fn private_key() -> Result<PKey<Private>> {
 
 pub async fn check_claim(st: &Store, tx: &mut Tx<'_>) -> Result<()> {
     let row:Option<(String,bool)>=sqlx::query_as("SELECT i.public_key,NOT i.revoked AND i.pool=n.pool AND i.port=n.port FROM node_identities i JOIN nodes n ON i.node=n.id WHERE i.node=$1 FOR UPDATE OF i").bind(&st.node).fetch_optional(&mut **tx).await?;
-    match (row, env::var_os("RELAY_REGISTRY_URL")) {
+    match (row, env::var_os("OPENSANDBOX_REGISTRY_URL")) {
         (None, None) => Ok(()),
         (Some((key, true)), Some(_))
             if hex::encode(
@@ -120,7 +120,7 @@ pub async fn check_claim(st: &Store, tx: &mut Tx<'_>) -> Result<()> {
 }
 
 pub async fn renew(w: &Worker, conn: &mut sqlx::PgConnection) -> Result<bool> {
-    let Some(base) = env::var_os("RELAY_REGISTRY_URL") else {
+    let Some(base) = env::var_os("OPENSANDBOX_REGISTRY_URL") else {
         return Ok(false);
     };
     // 保留原持锁连接的存活检查。API 暂时切换副本不应导致执行机立即退出。
@@ -144,7 +144,7 @@ pub async fn renew(w: &Worker, conn: &mut sqlx::PgConnection) -> Result<bool> {
             .http
             .post(&url)
             .timeout(Duration::from_secs(2))
-            .header("x-relay-signature", hex::encode(&sig))
+            .header("x-opensandbox-signature", hex::encode(&sig))
             .body(body.clone())
             .send()
             .await

@@ -4,11 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 [[ "$(uname -m)" = x86_64 ]] || { echo "可选控制面验收使用 amd64 二进制";exit 1; }
-export RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)" RELAY_PORT=19887 RELAY_WORKER_PORT=19890 RELAY_TLS_PORT=0
-export RELAY_CLUSTER_ENDPOINTS=https://127.0.0.1:19643
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
+export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_PORT=19887 OPENSANDBOX_WORKER_PORT=19890 OPENSANDBOX_TLS_PORT=0
+export OPENSANDBOX_CLUSTER_ENDPOINTS=https://127.0.0.1:19643
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
 project=$PWD
-relay="$project/target/debug/relay"
+opensandbox="$project/target/debug/opensandbox"
 cache="$PWD/.cache/kube"
 mkdir -p "$cache"
 work=$(mktemp -d "$cache/suite.XXXXXX")
@@ -17,7 +17,7 @@ flock 8
 cleanup(){
   local ret=$?
   trap - EXIT
-  if [[ -n "${started:-}" ]];then "$relay" api-down; "$relay" worker-down; "$relay" clean-test; fi
+  if [[ -n "${started:-}" ]];then "$opensandbox" api-down; "$opensandbox" worker-down; "$opensandbox" clean-test; fi
   if [[ -n "${apipid:-}" ]];then kill "$apipid" 2>/dev/null || true;wait "$apipid" || true;fi
   if [[ -n "${etcdpid:-}" ]];then kill "$etcdpid" 2>/dev/null || true;wait "$etcdpid" || true;fi
   if [[ "$ret" != 0 ]];then tail -n 4 "$work/etcd.log" "$work/apiserver.log" 2>/dev/null |cut -c1-230 || true;fi
@@ -36,7 +36,7 @@ done
 if [[ ! -s "$cache/etcd.tar.gz" ]];then curl -fsSL --max-time 300 --retry 3 https://github.com/etcd-io/etcd/releases/download/v3.7.4/etcd-v3.7.4-linux-amd64.tar.gz -o "$cache/etcd.tar.gz";fi
 echo "a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e  $cache/etcd.tar.gz" |sha256sum --status -c -
 tar xfz "$cache/etcd.tar.gz" --no-same-owner -C "$cache" --strip-components=1 etcd-v3.7.4-linux-amd64/etcd
-openssl req -new -x509 -newkey rsa:2048 -nodes -subj /CN=relay-k8s -addext basicConstraints=critical,CA:true -days 1 \
+openssl req -new -x509 -newkey rsa:2048 -nodes -subj /CN=opensandbox-k8s -addext basicConstraints=critical,CA:true -days 1 \
   -keyout "$work/ca-key" -out "$work/ca" 2>"$work/openssl.log"
 # 叶证书须与 CA 分开。etcd 双向认证，其他本机进程不应读到临时控制面的数据。
 openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$work/key" -out "$work/csr" 2>>"$work/openssl.log"
@@ -46,7 +46,7 @@ openssl genrsa -out "$work/sa" 2048 2>>"$work/openssl.log"
 openssl rsa -in "$work/sa" -pubout -out "$work/sa.pub" 2>>"$work/openssl.log"
 admin="$(openssl rand -hex 32)"
 reader="$(openssl rand -hex 32)"
-printf '%s,bootstrap,1,"system:masters"\n%s,relay-reader,2,"relay-test"\n' "$admin" "$reader" >"$work/tokens"
+printf '%s,bootstrap,1,"system:masters"\n%s,opensandbox-reader,2,"opensandbox-test"\n' "$admin" "$reader" >"$work/tokens"
 export KUBECONFIG="$work/config"
 cat > "$KUBECONFIG" <<EOF
 apiVersion: v1
@@ -55,7 +55,7 @@ clusters:
 - name: local
   cluster:
     certificate-authority: $work/ca
-    server: $RELAY_CLUSTER_ENDPOINTS
+    server: $OPENSANDBOX_CLUSTER_ENDPOINTS
 contexts:
 - name: local
   context:
@@ -79,7 +79,7 @@ etcdpid=$!
   --secure-port=19643 --etcd-cafile="$work/ca" --etcd-certfile="$work/server" --etcd-keyfile="$work/key" \
   --tls-cert-file="$work/server" --tls-private-key-file="$work/key" --token-auth-file="$work/tokens" \
   --anonymous-auth=false --authorization-mode=RBAC --service-cluster-ip-range=10.252.0.0/16 \
-  --service-account-signing-key-file="$work/sa" --service-account-key-file="$work/sa.pub" --service-account-issuer=https://relay.invalid \
+  --service-account-signing-key-file="$work/sa" --service-account-key-file="$work/sa.pub" --service-account-issuer=https://opensandbox.invalid \
   --cert-dir="$work/certs" >"$work/apiserver.log" 2>&1 8>&- &
 apipid=$!
 kube() { "$cache/kubectl" --kubeconfig="$KUBECONFIG" --cache-dir="$work/client" --request-timeout=6s "$@"; }
@@ -90,11 +90,11 @@ for _ in {1..90};do
 done
 kube get --raw /readyz
 echo
-kube create clusterrole relay-discovery --verb=list --resource=nodes
-kube create clusterrolebinding relay-discovery --clusterrole=relay-discovery --user=relay-reader
-kube create role relay-pods --verb=list --resource=pods -n default
-kube create rolebinding relay-pods --role=relay-pods --user=relay-reader -n default
+kube create clusterrole opensandbox-discovery --verb=list --resource=nodes
+kube create clusterrolebinding opensandbox-discovery --clusterrole=opensandbox-discovery --user=opensandbox-reader
+kube create role opensandbox-pods --verb=list --resource=pods -n default
+kube create rolebinding opensandbox-pods --role=opensandbox-pods --user=opensandbox-reader -n default
 started=1
-"$relay" worker-up 8>&-
-"$relay" api-up 8>&-
-RELAY_KUBE_TEST="$work" "$relay" kube-test
+"$opensandbox" worker-up 8>&-
+"$opensandbox" api-up 8>&-
+OPENSANDBOX_KUBE_TEST="$work" "$opensandbox" kube-test

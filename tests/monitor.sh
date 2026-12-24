@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# 与现有 Relay、监控和数据库完全分离。即使由正在运行的实例目录调用，也只操作本次启动的进程和卷。
+# 与现有 OpenSandbox、监控和数据库完全分离。即使由正在运行的实例目录调用，也只操作本次启动的进程和卷。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 [[ "$EUID" == 0 ]] || { echo '监控验收需以 root 运行' >&2;exit 2; }
-bin="$PWD/target/debug/relay"
+bin="$PWD/target/debug/opensandbox"
 [[ -x "$bin" && -x .cache/runsc && -s .cache/image ]] || { echo '请先构建调试版和 Guest 镜像' >&2;exit 2; }
 work="$(mktemp -d "$PWD/.cache/monitor-test.XXXXXXXXXX")"
-export RELAY_STATE="$work/state" RELAY_MON_BASE="$work" RELAY_MON_KEEP_CACHE=1 TMPDIR="$work"
-export RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)" RELAY_NODE="monitor-${work##*.}"
-export RELAY_TLS_PORT=0 RELAY_ONCALL_PORT=0 RELAY_ESCALATE_SECONDS=8
-unset RELAY_DATABASE_URL RELAY_REDIS_URL RELAY_POOL_ID RELAY_OTLP_PORT RELAY_CLUSTER_ENDPOINTS RELAY_TEST_SMTP
-mkdir "$RELAY_STATE"
-project="relay-$(openssl rand -hex 5)"
-echo "$project" > "$RELAY_STATE/project"
+export OPENSANDBOX_STATE="$work/state" OPENSANDBOX_MON_BASE="$work" OPENSANDBOX_MON_KEEP_CACHE=1 TMPDIR="$work"
+export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_NODE="monitor-${work##*.}"
+export OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_ONCALL_PORT=0 OPENSANDBOX_ESCALATE_SECONDS=8
+unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID OPENSANDBOX_OTLP_PORT OPENSANDBOX_CLUSTER_ENDPOINTS OPENSANDBOX_TEST_SMTP
+mkdir "$OPENSANDBOX_STATE"
+project="opensandbox-$(openssl rand -hex 5)"
+echo "$project" > "$OPENSANDBOX_STATE/project"
 export DOCKER_CONFIG="$work/docker"
 mkdir "$DOCKER_CONFIG"
 touch "$work/env"
@@ -22,7 +22,7 @@ cat >"$work/test.yml" <<EOF
 services:
   pg:
     restart: "no"
-    volumes: ["$work/init-pg.sh:/docker-entrypoint-initdb.d/relay.sh:ro"]
+    volumes: ["$work/init-pg.sh:/docker-entrypoint-initdb.d/opensandbox.sh:ro"]
   redis:
     restart: "no"
 EOF
@@ -32,10 +32,10 @@ cleanup() {
   local status=$? failed=0
   trap - EXIT INT TERM
   set +e
-  if [[ -s "$RELAY_STATE/monitor-home" ]]; then
+  if [[ -s "$OPENSANDBOX_STATE/monitor-home" ]]; then
     bash deploy/monitor.sh stop >>"$work/stop.log" 2>&1 || failed=1
   fi
-  if [[ -d "$RELAY_STATE/runs/$RELAY_NAMESPACE" ]];then
+  if [[ -d "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE" ]];then
     for role in exporter api worker;do
       "$bin" "$role-down" >>"$work/stop.log" 2>&1 || failed=1
     done
@@ -73,21 +73,21 @@ console.log(servers.map(s=>s.address().port).join(' '))
 for(const s of servers) s.close()
 JS
 )
-read -r RELAY_PG_PORT RELAY_REDIS_PORT RELAY_WORKER_PORT RELAY_PORT RELAY_EXPORTER_PORT \
-  RELAY_NODE_EXPORTER_PORT RELAY_PROMETHEUS_PORT RELAY_ALERTMANAGER_PORT RELAY_GRAFANA_PORT RELAY_ONCALL_PORT <<<"$ports"
-export RELAY_PG_PORT RELAY_REDIS_PORT RELAY_WORKER_PORT RELAY_PORT RELAY_EXPORTER_PORT
-export RELAY_NODE_EXPORTER_PORT RELAY_PROMETHEUS_PORT RELAY_ALERTMANAGER_PORT RELAY_GRAFANA_PORT RELAY_ONCALL_PORT
-export RELAY_URL="http://127.0.0.1:$RELAY_PORT"
+read -r OPENSANDBOX_PG_PORT OPENSANDBOX_REDIS_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_PORT OPENSANDBOX_EXPORTER_PORT \
+  OPENSANDBOX_NODE_EXPORTER_PORT OPENSANDBOX_PROMETHEUS_PORT OPENSANDBOX_ALERTMANAGER_PORT OPENSANDBOX_GRAFANA_PORT OPENSANDBOX_ONCALL_PORT <<<"$ports"
+export OPENSANDBOX_PG_PORT OPENSANDBOX_REDIS_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_PORT OPENSANDBOX_EXPORTER_PORT
+export OPENSANDBOX_NODE_EXPORTER_PORT OPENSANDBOX_PROMETHEUS_PORT OPENSANDBOX_ALERTMANAGER_PORT OPENSANDBOX_GRAFANA_PORT OPENSANDBOX_ONCALL_PORT
+export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
 
 # 本次验收只使用现场生成的短期凭据，不加载既有安装的数据库配置、通知密钥或 Grafana 账号。
 for file in pg-root pg-user redis-token worker.key admin.key session.key demo.key other.key;do
-  openssl rand -hex 32 >"$RELAY_STATE/$file"
+  openssl rand -hex 32 >"$OPENSANDBOX_STATE/$file"
 done
 {
-  sed 's/^/requirepass /' "$RELAY_STATE/redis-token"
+  sed 's/^/requirepass /' "$OPENSANDBOX_STATE/redis-token"
   printf 'maxmemory 128mb\nmaxmemory-policy noeviction\nsave ""\nappendonly no\n'
-} > "$RELAY_STATE/redis.conf"
-chmod 0444 "$RELAY_STATE/pg-root" "$RELAY_STATE/pg-user" "$RELAY_STATE/redis.conf"
+} > "$OPENSANDBOX_STATE/redis.conf"
+chmod 0444 "$OPENSANDBOX_STATE/pg-root" "$OPENSANDBOX_STATE/pg-user" "$OPENSANDBOX_STATE/redis.conf"
 touch "$work/composed"
 "${compose[@]}" up --pull never -d --wait --wait-timeout 90 >"$work/compose.log" 2>&1 || { echo '临时 PG / Redis 未就绪，请检查本机锁定镜像' >&2;exit 1; }
 echo "PASS 临时数据库已就绪，KVM 设备 $([[ -e /dev/kvm ]] && echo 存在 || echo 不存在)"
@@ -96,14 +96,14 @@ echo "PASS 临时数据库已就绪，KVM 设备 $([[ -e /dev/kvm ]] && echo 存
 "$bin" exporter-up
 bash deploy/monitor.sh up || {
   # 只回显程序报错的有限类型，避免输出部署目录里的口令和通知地址。
-  grep -hoiE 'permission denied|no such file or directory|address already in use|operation not permitted|no space left on device|read-only file system|invalid argument|error loading rule file' "$RELAY_STATE"/monitor-logs/*.log | sort -u >&2 || true
+  grep -hoiE 'permission denied|no such file or directory|address already in use|operation not permitted|no space left on device|read-only file system|invalid argument|error loading rule file' "$OPENSANDBOX_STATE"/monitor-logs/*.log | sort -u >&2 || true
   exit 1
 }
-if [[ ${RELAY_EXECUTOR:-} == kubernetes ]]; then
+if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then
   # 仅让这个临时 Exporter 无法查询集群，不撤销真实 ServiceAccount 的权限。
   node tests/ack-monitor.mjs
   "$bin" exporter-down
-  RELAY_KUBECTL=/usr/bin/false "$bin" exporter-up
+  OPENSANDBOX_KUBECTL=/usr/bin/false "$bin" exporter-up
   node tests/ack-monitor.mjs failure
   "$bin" exporter-down
   "$bin" exporter-up

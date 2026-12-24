@@ -5,17 +5,17 @@ import {randomUUID} from 'node:crypto'
 import {Sandbox} from '@e2b/code-interpreter'
 import {client,root,save,until,sleep} from './runtime.mjs'
 const env=process.env
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(env.RELAY_KUBECTL,process.cwd()+'/tests/ack-admission.sh')
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(env.OPENSANDBOX_KUBECTL,process.cwd()+'/tests/ack-admission.sh')
 const a=await client(),b=await client('other')
 const start=performance.now(),ms=()=>Math.round(performance.now()-start)
 const report={timeUTC:new Date().toISOString(),cases:{},ok:false}
 const tracked=[]
 const list=sid=>{
   assert.match(sid,/^rl-[0-9a-f]{20}$/)
-  const path='/api/v1/namespaces/'+env.RELAY_K8S_NAMESPACE+'/pods?labelSelector='+encodeURIComponent('relay.io/session='+sid)
-  const result=JSON.parse(execFileSync(env.RELAY_TEST_KUBECTL,['--request-timeout=10s','get','--raw',path],
+  const path='/api/v1/namespaces/'+env.OPENSANDBOX_K8S_NAMESPACE+'/pods?labelSelector='+encodeURIComponent('opensandbox.io/session='+sid)
+  const result=JSON.parse(execFileSync(env.OPENSANDBOX_TEST_KUBECTL,['--request-timeout=10s','get','--raw',path],
     {timeout:14000,stdio:['ignore','pipe','ignore']})).items
   assert.ok(result.length<=1)
   return result[0]
@@ -38,7 +38,7 @@ async function submit(user,name,cpuCount){
 }
 function observed(task,pod){
   const spec=pod.spec.containers[0]
-  assert.equal(pod.metadata.name,'relay-'+task.sid)
+  assert.equal(pod.metadata.name,'opensandbox-'+task.sid)
   assert.equal(spec.resources.requests.cpu,task.proof.cpuCount*1000+'m')
   assert.equal(spec.resources.limits.cpu,spec.resources.requests.cpu)
   task.proof.automount=pod.spec.automountServiceAccountToken

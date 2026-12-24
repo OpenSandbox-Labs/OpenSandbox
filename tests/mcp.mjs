@@ -7,13 +7,13 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { assert, client, request, root, until } from './runtime.mjs'
 
-const ns = process.env.RELAY_NAMESPACE
-const port = process.env.RELAY_SECOND_PORT
-assert.match(ns, /^relay_test_[a-f0-9]+$/)
+const ns = process.env.OPENSANDBOX_NAMESPACE
+const port = process.env.OPENSANDBOX_SECOND_PORT
+assert.match(ns, /^opensandbox_test_[a-f0-9]+$/)
 assert.match(port, /^\d+$/)
 const second = 'http://127.0.0.1:' + port
 const ready = await fetch(second + '/readyz', {redirect:'error'}).then(r => r.json())
-assert.ok(ready.instance === readFileSync(process.env.RELAY_STATE+'/runs/'+ns+'/api-'+port+'.instance','utf8').trim())
+assert.ok(ready.instance === readFileSync(process.env.OPENSANDBOX_STATE+'/runs/'+ns+'/api-'+port+'.instance','utf8').trim())
 
 const demo = await client()
 const other = await client('other')
@@ -21,7 +21,7 @@ const admin = await client('admin')
 const key = demo.opts.apiKey
 const version = '2025-11-25'
 const secret = randomUUID()
-const skip = [key, other.opts.apiKey, demo.login['x-relay-session'], secret, 'envdAccessToken', 'trafficAccessToken', '_cfg']
+const skip = [key, other.opts.apiKey, demo.login['x-opensandbox-session'], secret, 'envdAccessToken', 'trafficAccessToken', '_cfg']
 const clients = new Set()
 const boxes = new Set()
 const snapshots = new Set()
@@ -31,10 +31,10 @@ function clean(data) {
   assert.ok(skip.every(token => !text.includes(token)), '响应或审计中出现凭据')
 }
 async function connect(transport) {
-  const actor = new Client({name:'relay-test', version:'1.0.0'})
+  const actor = new Client({name:'opensandbox-test', version:'1.0.0'})
   clients.add(actor)
   await actor.connect(transport)
-  assert.equal(actor.getServerVersion().name, 'relay')
+  assert.equal(actor.getServerVersion().name, 'opensandbox')
   assert.ok(actor.getServerCapabilities().tools)
   assert.deepEqual(await actor.ping(), {})
   return actor
@@ -100,8 +100,8 @@ try {
   const next = await http(second)
   const foreign = await http(second,other.opts.apiKey)
   const stdio = await connect(new StdioClientTransport({
-    command:resolve('target/debug/relay'),args:['mcp'],
-    env:{RELAY_MCP_URL:second+'/mcp',E2B_API_KEY:key}
+    command:resolve('target/debug/opensandbox'),args:['mcp'],
+    env:{OPENSANDBOX_MCP_URL:second+'/mcp',E2B_API_KEY:key}
   }))
   const {tools} = await first.listTools()
   clean(tools)
@@ -157,7 +157,7 @@ try {
   assert.equal((await run(first,'sandbox_renew',{timeout:180})).state,'running')
   const endpoint=await run(first,'endpoint_get',{port:8000})
   assert.equal(endpoint.status,200)
-  assert.match(endpoint.content,/Relay/)
+  assert.match(endpoint.content,/OpenSandbox/)
   await run(first,'endpoint_get',{port:8888},'port_denied')
   const path='proof.txt'
   const content='a'.repeat(65535)+'中文'

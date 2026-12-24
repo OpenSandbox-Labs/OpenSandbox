@@ -5,9 +5,9 @@ import { resolve } from 'node:path'
 import { assert, client, request, root, save, testReplica, until } from './runtime.mjs'
 
 const env=process.env
-assert.match(env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
-const privateDir=env.RELAY_ISOLATION_DIR
-const nodeDir=env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE+'/worker/'+(env.RELAY_NODE||'node-local')
+assert.match(env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
+const privateDir=env.OPENSANDBOX_ISOLATION_DIR
+const nodeDir=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE+'/worker/'+(env.OPENSANDBOX_NODE||'node-local')
 const otherApi=await testReplica()
 const [owner,other,admin]=await Promise.all([client(),client('other'),client('admin')])
 const token=randomBytes(6).toString('hex')
@@ -82,8 +82,8 @@ async function adjust(patch){
 
 // 仅专属 Worker 能临时隐藏本地 runsc。其他运行模式不接触任何运行时文件。
 async function isolatedRuntime(){
-  assert.match(privateDir,/^\/tmp\/relay-iso\.[0-9A-Za-z]{8}$/)
-  assert.equal(env.RELAY_STATE,privateDir+'/state')
+  assert.match(privateDir,/^\/tmp\/opensandbox-iso\.[0-9A-Za-z]{8}$/)
+  assert.equal(env.OPENSANDBOX_STATE,privateDir+'/state')
   assert.equal(existsSync('/dev/kvm'),false)
   const link=privateDir+'/.cache/runsc',real=resolve('.cache/runsc')
   assert.equal(readlinkSync(link),real)

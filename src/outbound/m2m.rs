@@ -54,9 +54,9 @@ fn unavailable() -> Fault {
 }
 
 fn test_host(ns: &str) -> Option<String> {
-    let suffix = ns.strip_prefix("relay_test_")?;
+    let suffix = ns.strip_prefix("opensandbox_test_")?;
     (suffix.len() == 12 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| format!("{}.relay-id.test", ns.replace('_', "-")))
+        .then(|| format!("{}.opensandbox-id.test", ns.replace('_', "-")))
 }
 
 fn domain(s: &str) -> bool {
@@ -141,7 +141,7 @@ impl Provider {
         let url = Url::parse(&self.token_url).map_err(|_| invalid())?;
         let host = url.domain().ok_or_else(invalid)?;
         // 测试空间只能使用固定的本地模拟签发站；正式空间不接受自定义信任根或非标准端口。
-        if ns.starts_with("relay_test_") {
+        if ns.starts_with("opensandbox_test_") {
             if self.token_url
                 != format!("https://{}:22415/token", test_host(ns).ok_or_else(invalid)?)
             {

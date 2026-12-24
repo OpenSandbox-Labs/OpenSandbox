@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {existsSync,readFileSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[0-9a-f]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[0-9a-f]{12}$/)
 const tenant=await client(), sibling=await client(), other=await client('other'), admin=await client('admin')
 const side=await testReplica()
 const capabilities=async(who=tenant)=>(await who.api('/v2/capabilities')).placement
@@ -37,7 +37,7 @@ async function shell(who,sid,code) {
 }
 
 async function inspectBrowser(node,pool){
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
   const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-extensions','--disable-gpu']})
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'})
@@ -45,7 +45,7 @@ async function inspectBrowser(node,pool){
     const faults=[]
     page.on('pageerror',e=>faults.push(e.name))
     await page.route('**/*',route=>new URL(route.request().url()).origin===root?route.continue():route.abort())
-    const key=readFileSync(process.env.RELAY_STATE+'/admin.key','utf8').trim()
+    const key=readFileSync(process.env.OPENSANDBOX_STATE+'/admin.key','utf8').trim()
     const {ticket}=await request('/admin/tickets',{'x-admin-key':key},{role:'viewer'})
     await page.goto(root+'/admin/pools?tab=nodes&q='+node.id+'#login='+ticket)
     const button=name=>page.getByRole('button',{name,exact:true})
@@ -76,7 +76,7 @@ try {
   assert.deepEqual(local.profile,health.profile)
   assert.equal(health.profile.os,'linux')
   assert.equal(health.profile.architecture,process.arch==='x64'?'x86_64':'aarch64')
-  assert.equal(health.profile.region,process.env.RELAY_REGION||'local')
+  assert.equal(health.profile.region,process.env.OPENSANDBOX_REGION||'local')
   assert.equal(health.profile.runtime,'gvisor')
   assert.ok(health.ready && health.runnerReady && health.imageCached && health.hostKernel)
   assert.ok(health.images.includes(original.image))

@@ -43,7 +43,7 @@ impl Endpoint {
         st.http
             .post(format!("{}/internal/{route}", self.origin))
             .header(
-                "x-relay-worker",
+                "x-opensandbox-worker",
                 signature(st, &self.instance, route, &body),
             )
             .body(body)
@@ -500,7 +500,7 @@ async fn job(
     body: Bytes,
 ) -> Result<axum::response::Response> {
     let token = headers
-        .get("x-relay-worker")
+        .get("x-opensandbox-worker")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     if !equal(token, &signature(&w.st, &w.st.instance, "job", &body)) {

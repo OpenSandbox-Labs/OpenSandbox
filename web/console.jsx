@@ -151,7 +151,7 @@ function App() {
   function openManual() {
     // 登录态按标签页隔离。只记住租户页面地址，绝不把票据或会话附到手册 URL。
     rememberPosition()
-    sessionStorage.setItem("relay.manualReturn",location.pathname+location.search)
+    sessionStorage.setItem("opensandbox.manualReturn",location.pathname+location.search)
     location.assign("/help")
   }
   function switchTeam(id) {
@@ -192,7 +192,7 @@ function App() {
     addEventListener("popstate",back)
     addEventListener("sessionExpired",expired)
     async function init(){
-      if (ticket) await signIn(await api("/ops/login",{},"POST",{"X-Relay-Ticket":ticket}))
+      if (ticket) await signIn(await api("/ops/login",{},"POST",{"X-OpenSandbox-Ticket":ticket}))
       else if (signedIn()) setMe(await api("me"))
       else setMe(null)
     }
@@ -231,7 +231,7 @@ function App() {
     addEventListener("focus",check)
     return ()=>{active=false;clearInterval(handle);removeEventListener("focus",check)}
   },[revision,me?.team,me?.access,me?.actor,route,connection])
-  useEffect(()=>{document.title=(title || "智能体沙箱") + (ops?" · 沙箱运维":" · Relay")},[title])
+  useEffect(()=>{document.title=(title || "智能体沙箱") + (ops?" · 沙箱运维":" · OpenSandbox")},[title])
   if(connection)return <div className="grid gap-4 max-w-lg mx-auto p-8 justify-items-start">
     <ErrorLine error={connection}/><Btn onClick={()=>{setConnection(null);refresh()}}>重新连接</Btn>
   </div>
@@ -246,7 +246,7 @@ function App() {
       <header className="flex items-center justify-between gap-3 border-b border-subtle px-3 sm:px-5 h-14 shrink-0">
         <div className="flex items-center gap-3">
           <Btn icon="切换侧栏" quiet size="sm" onClick={()=>window.matchMedia("(min-width: 1024px)").matches?setCollapsed(!collapsed):setMobile(!mobile)}><Sidebar/></Btn>
-          <img alt="Relay" src="/assets/relay.svg" className="size-7"/>
+          <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-7"/>
           <span className="font-semibold text-base whitespace-nowrap">{ops?"沙箱运维中心":"智能体沙箱"}</span>
           {me.region&&<span aria-label="地域" className="hidden md:flex items-center gap-1.5 text-secondary border-l border-subtle ml-2 pl-5">
             <MapPin className="size-4"/>{me.region}

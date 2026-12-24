@@ -1,5 +1,5 @@
-//! 可在任意目录运行。只需要 RELAY_URL、E2B_API_KEY 和可选的私有根证书。
-use relay_client::{Client, Error, Result, Sandbox};
+//! 可在任意目录运行。只需要 OPENSANDBOX_URL、E2B_API_KEY 和可选的私有根证书。
+use opensandbox_client::{Client, Error, Result, Sandbox};
 use serde_json::{Value, json};
 
 async fn count_lines(client: &Client, sandbox: &Sandbox) -> Result<Value> {

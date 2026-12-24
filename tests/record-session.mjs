@@ -5,9 +5,9 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const actor = await client()
-const browser = await chromium.launch({executablePath:process.env.RELAY_CHROME || '/usr/bin/google-chrome'})
+const browser = await chromium.launch({executablePath:process.env.OPENSANDBOX_CHROME || '/usr/bin/google-chrome'})
 const ui = await browser.newPage({viewport:{width:1080,height:810}, locale:'zh-CN',deviceScaleFactor:1.5})
 const screen = await browser.newPage({viewport:{width:1920,height:1080}})
 const dry = process.env.REHEARSE === '1'
@@ -137,7 +137,7 @@ try{
   await prompt()
   await ui.evaluate(()=>document.fonts.ready)
   if(!dry){
-    rec=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate','10','-c:v','mjpeg','-i','-','-vf','fps=30,format=yuv420p','-c:v','libx264','-threads','5','-preset','veryfast','-crf','15','-movflags','+faststart','.cache/Relay-session.mp4'],{stdio:['pipe','ignore','inherit']})
+    rec=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate','10','-c:v','mjpeg','-i','-','-vf','fps=30,format=yuv420p','-c:v','libx264','-threads','5','-preset','veryfast','-crf','15','-movflags','+faststart','.cache/OpenSandbox-session.mp4'],{stdio:['pipe','ignore','inherit']})
     exit=once(rec,'exit')
     recording=true
     loop=capture()

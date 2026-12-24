@@ -5,37 +5,37 @@ import { randomUUID } from 'node:crypto'
 import { CommandExitError, Sandbox, SandboxNotFoundError } from '@e2b/code-interpreter'
 
 const apiKey = process.env.E2B_API_KEY
-const relayUrl = (process.env.RELAY_URL || 'http://127.0.0.1:18789').replace(/\/+$/, '')
+const opensandboxUrl = (process.env.OPENSANDBOX_URL || 'http://127.0.0.1:18789').replace(/\/+$/, '')
 
 if (!apiKey) {
   console.error('缺少 E2B_API_KEY；脚本不会连接服务，也不会打印密钥。')
   process.exit(2)
 }
 
-let relay
+let opensandbox
 try {
-  relay = new URL(relayUrl)
+  opensandbox = new URL(opensandboxUrl)
 } catch {
-  console.error(`RELAY_URL 不是合法 URL：${relayUrl}`)
+  console.error(`OPENSANDBOX_URL 不是合法 URL：${opensandboxUrl}`)
   process.exit(2)
 }
-if (!['http:', 'https:'].includes(relay.protocol)) {
-  console.error('RELAY_URL 必须是 http 或 https URL。')
+if (!['http:', 'https:'].includes(opensandbox.protocol)) {
+  console.error('OPENSANDBOX_URL 必须是 http 或 https URL。')
   process.exit(2)
 }
 
 const opts = {
   apiKey,
-  apiUrl: relayUrl,
-  sandboxUrl: relayUrl,
-  requestTimeoutMs: process.env.RELAY_EXECUTOR === "kubernetes" ? 240_000 : 30_000,
+  apiUrl: opensandboxUrl,
+  sandboxUrl: opensandboxUrl,
+  requestTimeoutMs: process.env.OPENSANDBOX_EXECUTOR === "kubernetes" ? 240_000 : 30_000,
 }
 
 const runId = randomUUID()
-const dir = `/home/user/.relay-acceptance-${runId}`
+const dir = `/home/user/.opensandbox-acceptance-${runId}`
 const textPath = `${dir}/hello.txt`
 const binaryPath = `${dir}/raw.bin`
-const snapshotName = `relay-js-${runId}`
+const snapshotName = `opensandbox-js-${runId}`
 const createdSandboxes = new Set()
 const createdSnapshots = new Set()
 
@@ -109,7 +109,7 @@ async function cleanup() {
 }
 
 async function main() {
-  console.log(`Relay JavaScript SDK 验收：${relayUrl}，SDK 2.8.3，run=${runId}`)
+  console.log(`OpenSandbox JavaScript SDK 验收：${opensandboxUrl}，SDK 2.8.3，run=${runId}`)
 
   let box
   let restored
@@ -125,14 +125,14 @@ async function main() {
     box = trackSandbox(
       await Sandbox.create('code-interpreter-v1', {
         ...opts,
-        metadata: { relay_acceptance: runId },
+        metadata: { opensandbox_acceptance: runId },
         timeoutMs: 600_000,
         lifecycle: { onTimeout: 'pause', autoResume: true },
       }),
     )
     const info = await box.getInfo()
     assert.equal(info.sandboxId, box.sandboxId)
-    assert.equal(info.metadata.relay_acceptance, runId)
+    assert.equal(info.metadata.opensandbox_acceptance, runId)
     assert.equal(info.state, 'running')
     assert.ok(info.envdVersion)
     assert.equal(info.lifecycle?.onTimeout, 'pause')
@@ -159,9 +159,9 @@ async function main() {
   })
 
   await check('文本文件写入/读取', async () => {
-    const info = await box.files.write(textPath, 'hello relay\n')
+    const info = await box.files.write(textPath, 'hello opensandbox\n')
     assert.equal(info.path, textPath)
-    assert.equal(await box.files.read(textPath), 'hello relay\n')
+    assert.equal(await box.files.read(textPath), 'hello opensandbox\n')
   })
 
   await check('二进制文件写入/读取', async () => {
@@ -175,7 +175,7 @@ async function main() {
     assert.deepEqual(names, ['hello.txt', 'raw.bin'])
     const info = await box.files.getInfo(textPath)
     assert.equal(info.name, 'hello.txt')
-    assert.equal(info.size, Buffer.byteLength('hello relay\n'))
+    assert.equal(info.size, Buffer.byteLength('hello opensandbox\n'))
     assert.equal(info.type, 'file')
     assert.equal(await box.files.exists(textPath), true)
     assert.equal(await box.files.exists(`${dir}/missing.txt`), false)
@@ -185,7 +185,7 @@ async function main() {
     const renamed = `${dir}/renamed.txt`
     const info = await box.files.rename(textPath, renamed)
     assert.equal(info.path, renamed)
-    assert.equal(await box.files.read(renamed), 'hello relay\n')
+    assert.equal(await box.files.read(renamed), 'hello opensandbox\n')
     await box.files.remove(renamed)
     assert.equal(await box.files.exists(renamed), false)
     const trashDir = `${dir}/trash`
@@ -364,7 +364,7 @@ async function main() {
     await waitFor(async()=>!(await box.commands.list()).some(p=>p.pid===h.pid),'命令按时终止',5000)
   })
 
-  if(process.env.RELAY_LONG==='1') await check('超过 90 秒的无期限与显式期限任务均正常完成',async()=>{
+  if(process.env.OPENSANDBOX_LONG==='1') await check('超过 90 秒的无期限与显式期限任务均正常完成',async()=>{
     const handles = await Promise.all([0,120000].map(timeoutMs=>box.commands.run('sleep 95; printf done',{timeoutMs,background:true})))
     const results=await Promise.all(handles.map(h=>h.wait()))
     for(const r of results){assert.equal(r.exitCode,0);assert.equal(r.stdout,'done')}

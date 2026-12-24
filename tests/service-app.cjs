@@ -14,14 +14,14 @@ let streams = 0
 
 function hasCredential(headers) {
   return Object.keys(headers).some(name =>
-    /^(authorization|cookie|proxy-authorization|x-api-key|x-access-token|e2b-|x-relay-|x-admin-|x-forwarded-)/.test(name))
+    /^(authorization|cookie|proxy-authorization|x-api-key|x-access-token|e2b-|x-opensandbox-|x-admin-|x-forwarded-)/.test(name))
 }
 const app = http.createServer(async (req,res)=>{
   const chunks=[]
   for await (const data of req) chunks.push(data)
   const body=Buffer.concat(chunks).toString()
   const json=(value,status=200)=>{
-    res.writeHead(status,{'content-type':'application/json','set-cookie':'bad=1','x-relay-worker':'never','etag':'"fixture"'})
+    res.writeHead(status,{'content-type':'application/json','set-cookie':'bad=1','x-opensandbox-worker':'never','etag':'"fixture"'})
     res.end(JSON.stringify(value))
   }
   if(hasCredential(req.headers))return json({error:'credential leaked'},500)
@@ -129,13 +129,13 @@ rpc.on('stream',(stream,h)=>{
   stream.on('error',()=>{})
   stream.on('data',data=>frames.push(data))
   stream.on('end',()=>{
-    const denied=h[':path']==='/relay.Echo/Deny'||hasCredential(h)
+    const denied=h[':path']==='/opensandbox.Echo/Deny'||hasCredential(h)
     stream.respond({':status':200,'content-type':'application/grpc'},{waitForTrailers:true})
     stream.on('wantTrailers',()=>stream.sendTrailers({'grpc-status':denied?'7':'0'}))
     if(denied)return stream.end()
     const payload=Buffer.concat(frames)
     stream.write(payload)
-    if(h[':path']==='/relay.Echo/Hold'){
+    if(h[':path']==='/opensandbox.Echo/Hold'){
       streams++
       stream.on('close',()=>streams--)
       return

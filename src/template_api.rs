@@ -1,4 +1,4 @@
-// Sandbox 2026-08-20 的模板管理子集。身份只取自 Relay 工作区密钥。
+// Sandbox 2026-08-20 的模板管理子集。身份只取自 OpenSandbox 工作区密钥。
 use crate::{gateway::Call, model::*, resources};
 use serde_json::{Value as V, json};
 
@@ -7,7 +7,7 @@ fn fields(value: &V, allowed: &[&str]) -> Result<()> {
         .as_object()
         .ok_or_else(|| Fault::bad("配置应为对象"))?;
     if obj.keys().any(|k| !allowed.contains(&k.as_str())) {
-        return Err(Fault::bad("包含 Relay 暂不支持的模板字段"));
+        return Err(Fault::bad("包含 OpenSandbox 暂不支持的模板字段"));
     }
     Ok(())
 }

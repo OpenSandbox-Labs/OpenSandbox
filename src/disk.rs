@@ -90,7 +90,7 @@ pub fn mount(p: &Path, mb: i64) -> Result<()> {
             "tmpfs",
             "-o",
             &format!("size={mb}m,nosuid,nodev,mode=0700,uid=1000,gid=1000,nr_inodes=16384"),
-            "relay",
+            "opensandbox",
         ])
         .arg(p))
 }

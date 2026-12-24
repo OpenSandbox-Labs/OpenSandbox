@@ -1,5 +1,5 @@
 {
-  "name": "relay-console",
+  "name": "opensandbox-console",
   "private": true,
   "scripts": {
     "build": "bash build.sh"

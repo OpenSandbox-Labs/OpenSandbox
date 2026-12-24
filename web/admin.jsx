@@ -318,14 +318,14 @@ export function Alerts(){
   const [tab,select]=useState("incidents")
   const drill=()=>open(close=><Editor title="测试告警投递" close={close} confirm="开始测试" save={()=>api("stack/test",{})}
      message="测试信号已发出，等待告警投递">
-      <p>向 Prometheus 发出 35 秒测试信号。Alertmanager 将向本系统投递 RelayDeliveryTest 告警和恢复事件。</p>
+      <p>向 Prometheus 发出 35 秒测试信号。Alertmanager 将向本系统投递 OpenSandboxDeliveryTest 告警和恢复事件。</p>
   </Editor>)
   return <>
     <Header title="告警与值班">{operate&&<Btn onClick={drill}>测试告警投递</Btn>}</Header>
     <Tabs value={tab} onChange={select} options={{incidents:"告警事件",monitoring:"采集与看板"}}/>
     {tab==="incidents"?<Incidents/>:<Data source={stack}>{r=><>
       <div className={line}>
-        {[["运行看板",r.grafana+"/d/relay-runtime"],["租户看板",r.grafana+"/d/relay-tenants"],["容量看板",r.grafana+"/d/relay-capacity"],
+        {[["运行看板",r.grafana+"/d/opensandbox-runtime"],["租户看板",r.grafana+"/d/opensandbox-tenants"],["容量看板",r.grafana+"/d/opensandbox-capacity"],
           ["Prometheus",r.prometheus],["Alertmanager",r.alertmanager]].map(([label,href])=>
           <a className="text-info mr-4 hover:underline" key={label} href={href} target="_blank" rel="noreferrer">{label} ↗</a>)}
         <Refresh onClick={stack.reload}/>

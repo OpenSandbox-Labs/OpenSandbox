@@ -3,8 +3,8 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { createHash,randomBytes } from 'node:crypto'
 import { assert,client,request,root,sleep,until,testReplica } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const second=await testReplica()
 const me=await client(),other=await client('other')
 const apiHeaders={'x-api-key':me.opts.apiKey}

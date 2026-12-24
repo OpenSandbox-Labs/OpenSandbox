@@ -2,7 +2,7 @@
 import {assert, client, request} from './runtime.mjs'
 import {randomUUID} from 'node:crypto'
 
-assert.match(process.env.RELAY_NAMESPACE, /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_[a-f0-9]{12}$/)
 const [owner, other] = await Promise.all([client(), client('other')])
 const prefix = '/pop/2026-08-20/'
 const call = (path, body, method, headers=owner.login) => request(prefix+path, headers, body, method)
@@ -15,7 +15,7 @@ try {
   teamID = created.team.teamID
   assert.ok(teamID && created.requestId && created.code==='200')
   const team = 'teams/'+teamID
-  selected = {...owner.login,'x-relay-team':teamID}
+  selected = {...owner.login,'x-opensandbox-team':teamID}
   const list = await call('teams?pageSize=1&teamName='+teamName)
   assert.equal(list.total,1)
   assert.equal(list.teams[0].teamID,teamID)

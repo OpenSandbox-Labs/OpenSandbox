@@ -3,7 +3,7 @@ import {client,assert,until,root} from './runtime.mjs'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client(),other=await client('other')
 const {api,ui}=owner
 const {sandboxID:sid,templateID:template}=await api('/sandboxes',{templateID:'base',idleSeconds:180})
@@ -29,7 +29,7 @@ try {
     for(const field of ['statuses','samples','actions','requests'])assert.deepEqual(empty[field],[])
     assert.deepEqual(empty.utilization.cpu,[null,null])
   }
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   const browser=await chromium.launch({executablePath,headless:true})
   try {
     const page=await browser.newPage({viewport:{width:1440,height:900}})

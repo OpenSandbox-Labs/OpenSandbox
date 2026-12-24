@@ -6,13 +6,13 @@ import { promisify } from 'node:util'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, request, root, save, sleep, testReplica, timed, until } from './runtime.mjs'
 
-const env=process.env,namespace=env.RELAY_K8S_NAMESPACE,node=env.RELAY_NODE||'node-local'
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env,namespace=env.OPENSANDBOX_K8S_NAMESPACE,node=env.OPENSANDBOX_NODE||'node-local'
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(namespace||'',/^[a-z0-9][a-z0-9-]{0,45}$/)
 assert.match(node,/^[a-zA-Z0-9_-]+$/)
-const dir=env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE+'/worker/'+node
+const dir=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE+'/worker/'+node
 const user=await client(),other=await client('other'),second=await testReplica()
 const baseline=await user.quota(),suffix=randomUUID().slice(0,8)
 const report={timeUTC:new Date().toISOString(),deliveries:[],uncachedProven:false,assistedInitialization:'manual-full-snapshot'}
@@ -48,15 +48,15 @@ async function create(args={},server=root){
   return result
 }
 async function kube(...args){
-  const {stdout}=await promisify(execFile)(env.RELAY_KUBECTL||'kubectl',
+  const {stdout}=await promisify(execFile)(env.OPENSANDBOX_KUBECTL||'kubectl',
     ['-n',namespace,'--request-timeout=12s','get',...args,'-o','json'],{timeout:16000})
   return JSON.parse(stdout)
 }
 async function pod(id){
   assert.match(id,/^rl-[a-f0-9]{20}$/)
-  const p=await kube('pod','relay-'+id)
+  const p=await kube('pod','opensandbox-'+id)
   assert.equal(p.metadata.namespace,namespace)
-  assert.equal(p.metadata.labels['relay.io/session'],id)
+  assert.equal(p.metadata.labels['opensandbox.io/session'],id)
   assert.ok(p.metadata.uid&&p.spec.nodeName)
   const runtime=p.status.containerStatuses.find(c=>c.name==='runtime')
   assert.ok(runtime.ready&&runtime.restartCount===0)

@@ -27,7 +27,7 @@ impl Interpreter {
         let (pipe, child_pipe) = UnixStream::pair()?;
         pipe.set_read_timeout(Some(Duration::from_millis(50)))?;
         pipe.set_write_timeout(Some(Duration::from_secs(1)))?;
-        let mut cmd = Command::new("/bin/relay-guest");
+        let mut cmd = Command::new("/bin/opensandbox-guest");
         crate::process::new_session(&mut cmd);
         let child = cmd
             .current_dir(cwd)

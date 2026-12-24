@@ -72,7 +72,7 @@ pub async fn list(c: &Call) -> Result<V> {
 
 pub async fn import(args: &[String]) -> anyhow::Result<()> {
     let [team, digest, layout] = args else {
-        anyhow::bail!("用法：relay oci-import 工作区ID sha256:清单摘要 绝对目录")
+        anyhow::bail!("用法：opensandbox oci-import 工作区ID sha256:清单摘要 绝对目录")
     };
     anyhow::ensure!(unsafe { libc::geteuid() } == 0, "仅本机管理员可导入 OCI");
     sha(digest)?;

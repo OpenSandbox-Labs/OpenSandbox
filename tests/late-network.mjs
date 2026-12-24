@@ -2,7 +2,7 @@
 import { Sandbox } from 'e2b'
 import { assert, client } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE, /^relay_test_/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_/)
 const { opts } = await client()
 const box = await Sandbox.create('base', { ...opts, timeoutMs: 180000 })
 try {

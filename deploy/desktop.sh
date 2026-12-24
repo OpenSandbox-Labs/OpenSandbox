@@ -46,7 +46,7 @@ lib=usr/lib/x86_64-linux-gnu
 fonts=/usr/share/X11/fonts
 mkdir -p "$root"/{usr/bin,usr/share/X11,"$lib"/imlib2/loaders}
 cp "$pkg"/usr/bin/{Xvfb,xkbcomp,evilwm,nedit,xdotool,scrot} "$root/usr/bin"
-cat > "$root/usr/bin/relay-desktop" <<'X11'
+cat > "$root/usr/bin/opensandbox-desktop" <<'X11'
 #!/bin/sh
 # X 服务、套接字和 XKB 缓存只存在于当前沙箱。使用普通用户，在无网络的 X11 显示器上运行。
 export DISPLAY=:9
@@ -60,7 +60,7 @@ until xdotool getdisplaygeometry >/dev/null 2>&1; do
 done
 exec evilwm -term /bin/false
 X11
-chmod 0755 "$root/usr/bin/relay-desktop"
+chmod 0755 "$root/usr/bin/opensandbox-desktop"
 cp -a "$pkg/$lib"/lib*.so* "$root/$lib"
 cp "$pkg/$lib/imlib2/loaders/png.so" "$root/$lib/imlib2/loaders/"
 cp -a "$pkg"/usr/share/X11/{xkb,locale,XErrorDB} "$root/usr/share/X11"

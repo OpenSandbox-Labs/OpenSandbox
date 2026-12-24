@@ -15,7 +15,7 @@ spec:
   podTemplate:
     metadata:
       labels:
-        relay-test: warm
+        opensandbox-test: warm
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 1
@@ -38,7 +38,7 @@ wait_pool() {
   k wait "$pool" --for=jsonpath='{.status.readyReplicas}'=1 --timeout=180s
 }
 pods() {
-  k get pods -l relay-test=warm -o json | jq '[.items[] |
+  k get pods -l opensandbox-test=warm -o json | jq '[.items[] |
     select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .metadata]'
 }
@@ -77,7 +77,7 @@ for ((attempt=0; attempt<90; attempt++)); do
     for ((i=0; i<30; i++)); do
       if k get "$pool" -o json | jq -e '.metadata.generation==.status.observedGeneration and
         .spec.replicas==0 and (.status.replicas//0)==0' >/dev/null &&
-        k get pods -l relay-test=warm -o json | jq -e --arg uid "$original" '
+        k get pods -l opensandbox-test=warm -o json | jq -e --arg uid "$original" '
         .items | length == 1 and .[0].metadata.uid == $uid and
         .[0].metadata.deletionTimestamp == null and .[0].status.phase=="Running"' >/dev/null; then
         echo 'PASS WarmPool 经 scale 缩至零，已领取 Pod 保持原 UID 和 Running'

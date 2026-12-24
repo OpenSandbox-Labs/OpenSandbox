@@ -5,13 +5,13 @@ import { arch, availableParallelism, freemem, loadavg, release, totalmem } from 
 import { assert, client, root, save, sleep, testReplica, until } from './runtime.mjs'
 
 const env=process.env
-assert.match(env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-for(const port of [env.RELAY_PORT,env.RELAY_SECOND_PORT])assert.ok(!['8787','18789'].includes(port))
-assert.notEqual(env.RELAY_PORT,env.RELAY_SECOND_PORT)
+assert.match(env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+for(const port of [env.OPENSANDBOX_PORT,env.OPENSANDBOX_SECOND_PORT])assert.ok(!['8787','18789'].includes(port))
+assert.notEqual(env.OPENSANDBOX_PORT,env.OPENSANDBOX_SECOND_PORT)
 const all=['cold','warm','async','manual','auto','pressure']
-const cases=env.RELAY_PERF_CASES?.split(',')||all
-const rounds=Number(env.RELAY_PERF_ROUNDS||3), budget=Number(env.RELAY_PERF_MAX_CONCURRENCY||8)
+const cases=env.OPENSANDBOX_PERF_CASES?.split(',')||all
+const rounds=Number(env.OPENSANDBOX_PERF_ROUNDS||3), budget=Number(env.OPENSANDBOX_PERF_MAX_CONCURRENCY||8)
 assert.ok(cases.every(k=>all.includes(k))&&new Set(cases).size===cases.length)
 assert.ok(Number.isInteger(rounds)&&rounds>=1&&rounds<=12)
 assert.ok(Number.isInteger(budget)&&budget>=1&&budget<=32)
@@ -19,7 +19,7 @@ const shape={cpuCount:0.5,memoryMB:256,diskSizeMB:64}
 const config={cases,rounds,budget,shape,pollMs:15,holdMs:200,jobMs:150,apiReplicas:2}
 const started=performance.now()
 const report={timeUTC:new Date().toISOString(),config,samples:[],errors:[]}
-const dir=env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE+'/worker/'+(env.RELAY_NODE||'node-local')
+const dir=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE+'/worker/'+(env.OPENSANDBOX_NODE||'node-local')
 const clock=()=>performance.now()
 const ms=start=>Math.round((clock()-start)*10)/10
 const usageKeys=['sessions','active','cpuCount','memoryMB','diskSizeMB','concurrency','snapshots','volumes','templates']

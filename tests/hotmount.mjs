@@ -3,10 +3,10 @@ import {randomBytes} from 'node:crypto'
 import {Sandbox} from '@e2b/code-interpreter'
 import {assert,client,request,root,testReplica,until} from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const replica=await testReplica()
-const cluster=process.env.RELAY_EXECUTOR==='kubernetes'
+const cluster=process.env.OPENSANDBOX_EXECUTOR==='kubernetes'
 const owner=await client(),other=await client('other')
 const suffix=randomBytes(6).toString('hex')
 const volumes=[],boxes=new Set()

@@ -40,9 +40,9 @@ impl Key {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.root.as_bytes()).unwrap();
         // v3 只读兼容。新格式只认清单指定的节点密钥，绝不回退到登录密钥。
         mac.update(if self.id.is_empty() {
-            b"relay/checkpoint/v3"
+            b"opensandbox/checkpoint/v3"
         } else {
-            b"relay/checkpoint/v4"
+            b"opensandbox/checkpoint/v4"
         });
         mac.update(salt);
         mac.finalize().into_bytes().into()

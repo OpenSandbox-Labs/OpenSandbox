@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, root, save, sleep, until } from './runtime.mjs'
 
-const env=process.env, ns=env.RELAY_K8S_NAMESPACE
-assert.equal(env.RELAY_EXECUTOR,'kubernetes')
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env, ns=env.OPENSANDBOX_K8S_NAMESPACE
+assert.equal(env.OPENSANDBOX_EXECUTOR,'kubernetes')
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(ns||'',/^[a-z0-9][a-z0-9-]{0,45}$/)
 const user=await client(), before=await user.ui('quota')
 const team=q=>q.teams.find(t=>t.id==='demo')
@@ -22,15 +22,15 @@ const read=name=>box.files.read('/home/user/'+name)
 
 function get(kind){
   assert.match(sid,/^rl-[a-f0-9]{20}$/)
-  const r=spawnSync(env.RELAY_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get',kind,
-    'relay-'+sid,'--ignore-not-found','-o','json'],{encoding:'utf8',timeout:26000})
+  const r=spawnSync(env.OPENSANDBOX_KUBECTL||'kubectl',['--request-timeout=20s','-n',ns,'get',kind,
+    'opensandbox-'+sid,'--ignore-not-found','-o','json'],{encoding:'utf8',timeout:26000})
   assert.ifError(r.error)
   assert.equal(r.status,0,'读取 '+kind+' 失败')
   return r.stdout.trim()?JSON.parse(r.stdout):null
 }
 function effective(){
   const {metadata,status}=get('pod')
-  assert.equal(metadata.labels['relay.io/session'],sid)
+  assert.equal(metadata.labels['opensandbox.io/session'],sid)
   const c=status.containerStatuses.find(x=>x.name==='runtime')
   assert.ok(metadata.uid&&c.containerID&&c.state.running)
   assert.equal(c.restartCount,0)

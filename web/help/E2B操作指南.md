@@ -4,17 +4,17 @@
 
 ### 步骤一：配置 SDK
 
-请按[准备工作区和访问凭证](#prepare)设置 `RELAY_URL` 和 `E2B_API_KEY`。本例使用 Node.js 22，密钥需要查看元数据、管理生命周期、读写文件和执行命令权限。在项目目录执行以下命令。
+请按[准备工作区和访问凭证](#prepare)设置 `OPENSANDBOX_URL` 和 `E2B_API_KEY`。本例使用 Node.js 22，密钥需要查看元数据、管理生命周期、读写文件和执行命令权限。在项目目录执行以下命令。
 
 ```bash
 npm install --save-exact e2b@2.55.0 @e2b/code-interpreter@2.8.3
 ```
 
-将以下内容保存为 `e2b.mjs`。后续章节通过该文件复用连接参数。该文件只保存连接参数。每段代码都从官方包导入 `Sandbox`。管理请求和沙箱内的命令、文件请求都要发往您的 Relay 网关。
+将以下内容保存为 `e2b.mjs`。后续章节通过该文件复用连接参数。该文件只保存连接参数。每段代码都从官方包导入 `Sandbox`。管理请求和沙箱内的命令、文件请求都要发往您的 OpenSandbox 网关。
 
 ```js
-const { RELAY_URL: url, E2B_API_KEY: apiKey } = process.env
-if (!url || !apiKey) throw new Error('请配置 RELAY_URL 和 E2B_API_KEY')
+const { OPENSANDBOX_URL: url, E2B_API_KEY: apiKey } = process.env
+if (!url || !apiKey) throw new Error('请配置 OPENSANDBOX_URL 和 E2B_API_KEY')
 export const opts = { apiKey, apiUrl: url, sandboxUrl: url, requestTimeoutMs: 240_000 }
 ```
 
@@ -74,7 +74,7 @@ console.log('已连接', box.sandboxId, (await box.commands.run('pwd')).stdout.t
 
 ### 按任务查找 SDK 方法
 
-如需查看参数类型和返回值，可参见 [E2B JavaScript SDK 参考](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox)。Relay 支持的参数范围请参见 [E2B 兼容说明](#compat)。
+如需查看参数类型和返回值，可参见 [E2B JavaScript SDK 参考](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox)。OpenSandbox 支持的参数范围请参见 [E2B 兼容说明](#compat)。
 
 | 任务 | 官方 SDK 方法 | 操作说明 |
 | --- | --- | --- |
@@ -87,4 +87,4 @@ console.log('已连接', box.sandboxId, (await box.commands.run('pwd')).stdout.t
 | 查看资源用量 | `box.getMetrics` | [监控](#monitor) |
 | 连接应用 | `box.getHost` 仅生成地址，需另行授权 | [预览](#preview) |
 
-工作区邀请、配额审批、资源变配策略等管理操作没有对应的 E2B 方法。各操作页说明配置后能通过 SDK 完成的步骤。需要自动化管理时，再查阅 [Relay 扩展接口](#setup)。
+工作区邀请、配额审批、资源变配策略等管理操作没有对应的 E2B 方法。各操作页说明配置后能通过 SDK 完成的步骤。需要自动化管理时，再查阅 [OpenSandbox 扩展接口](#setup)。

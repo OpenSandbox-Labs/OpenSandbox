@@ -3,9 +3,9 @@ import { chromium } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { assert, client, root, request } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client()
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath})
 const policy={min:{cpuCount:.5,memoryMB:256},max:{cpuCount:1,memoryMB:512}}
 let sid

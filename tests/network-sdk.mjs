@@ -2,13 +2,13 @@
 import { client, assert } from './runtime.mjs'
 import { Sandbox } from 'e2b'
 import { randomUUID } from 'node:crypto'
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_/)
 const {opts,api,ui}=await client()
 const marker=randomUUID()
 const host='httpbingo.org'
 const rule=headers=>[{transform:{headers}}]
 const bearer='Bearer '+randomUUID()
-const rules={[host]:rule({'X-Relay-Test':marker}),[host+':443']:rule({'X-Relay-Test':'tls-'+marker,Authorization:bearer})}
+const rules={[host]:rule({'X-OpenSandbox-Test':marker}),[host+':443']:rule({'X-OpenSandbox-Test':'tls-'+marker,Authorization:bearer})}
 const box=await Sandbox.create('base',{...opts,timeoutMs:420000,envs:{STAGE:'initial'},metadata:{task:'network','fc.sandbox.identity.name':'agent'},allowInternetAccess:false,network:{allowOut:[host],denyOut:['0.0.0.0/0'],rules}})
 try {
  const run=async(command,options={})=>(await box.commands.run(command,{timeoutMs:40000,...options})).stdout.trim()
@@ -25,7 +25,7 @@ try {
  console.log('PASS 创建、环境覆盖、元数据、凭证不回显')
  const repo='/home/user/project'
  await box.git.init(repo,{initialBranch:'main'})
- await box.git.configureUser('Relay Test','test@relay.test',{scope:'local',path:repo})
+ await box.git.configureUser('OpenSandbox Test','test@opensandbox.test',{scope:'local',path:repo})
  await box.files.write(repo+'/hello','session')
  await box.git.add(repo,{files:['hello']})
  await box.git.commit(repo,'first')
@@ -41,19 +41,19 @@ try {
   const body=await run(curl+extra+' '+protocol+'://'+host+'/headers')
   assert.ok(body.startsWith('{'),'回显服务未返回 JSON，长度 '+body.length)
   const headers=JSON.parse(body).headers
-  return Object.entries(headers).find(([k])=>k.toLowerCase()==='x-relay-test')?.[1]?.[0]
+  return Object.entries(headers).find(([k])=>k.toLowerCase()==='x-opensandbox-test')?.[1]?.[0]
  }
  assert.equal(await fetchHeader('http'),marker)
  assert.equal(await fetchHeader('https'),'tls-'+marker)
  console.log('PASS HTTP、HTTPS 整头注入及端口优先级')
  await box.updateNetwork({rules:{[host]:rule({'fc.sandbox.network.header-value-replacements':JSON.stringify([{placeholder:'TEST_MARKER',value:marker}])})}})
- assert.equal(await fetchHeader('https',"-H 'X-Relay-Test: prefix-TEST_MARKER'"),'prefix-'+marker)
+ assert.equal(await fetchHeader('https',"-H 'X-OpenSandbox-Test: prefix-TEST_MARKER'"),'prefix-'+marker)
  console.log('PASS updateNetwork 占位符替换')
  const managed=randomUUID()
  const key=await ui('keys',{description:'出网测试',allowSecrets:true})
  const secret=await ui('secrets',{name:'agent--provider',value:managed})
  try {
-  const managedRules={rules:{[host+':443']:rule({'X-Relay-Test':'${fc.sandbox.identity.apiKey:provider}'})}}
+  const managedRules={rules:{[host+':443']:rule({'X-OpenSandbox-Test':'${fc.sandbox.identity.apiKey:provider}'})}}
   await assert.rejects(box.updateNetwork(managedRules),e=>e.statusCode===403)
   const privileged=await Sandbox.connect(id,{...opts,apiKey:key.secret})
   await privileged.updateNetwork(managedRules)

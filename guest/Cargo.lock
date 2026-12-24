@@ -923,7 +923,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "relay-guest"
+name = "opensandbox-guest"
 version = "0.1.0"
 dependencies = [
  "base64",

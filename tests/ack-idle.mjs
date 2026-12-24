@@ -10,9 +10,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { assert, client, request, root, save, sleep, testReplica, timed, until } from './runtime.mjs'
 
-const env=process.env, cloud=env.RELAY_EXECUTOR==='kubernetes'
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
+const env=process.env, cloud=env.OPENSANDBOX_EXECUTOR==='kubernetes'
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 const replica=await testReplica()
 const user=await client(), other=await client('other')
 const mcp=new Client({name:'idle-check',version:'1.0'})
@@ -57,8 +57,8 @@ async function certificate(){
 function visit(token,port=8000){
   const servername=port+'-'+sid+'.'+base
   return new Promise((resolve,reject)=>{
-    const req=get({hostname:'127.0.0.1',port:env.RELAY_TLS_PORT,servername,ca,agent:false,
-      headers:{host:servername+':'+env.RELAY_TLS_PORT,'e2b-traffic-access-token':token},
+    const req=get({hostname:'127.0.0.1',port:env.OPENSANDBOX_TLS_PORT,servername,ca,agent:false,
+      headers:{host:servername+':'+env.OPENSANDBOX_TLS_PORT,'e2b-traffic-access-token':token},
       signal:AbortSignal.timeout(maxMs)},res=>{
       let text=''
       res.on('data',chunk=>text+=chunk)
@@ -169,7 +169,7 @@ try{
   assert.equal(light.last,initial.last)
   assert.equal(light.generation,gen)
   assert.equal((await tool('sandbox_status')).sleepMode,'light')
-  await denied(request('/shared-preview',{'x-relay-share':link.token}),404)
+  await denied(request('/shared-preview',{'x-opensandbox-share':link.token}),404)
   await denied(user.api(path()+'/commands'),409)
   await denied(request('/execute',{'x-access-token':restricted.envdAccessToken,'e2b-sandbox-id':sid},{language:'javascript',code:'1'}),409)
   await unchanged(light)
@@ -212,7 +212,7 @@ try{
   assert.equal(sdk.stdout,'sdk')
   assert.equal(run.stdout,'mcp')
   assert.equal(page.status,200)
-  assert.match(page.text,/Relay/)
+  assert.match(page.text,/OpenSandbox/)
   const live=await update({lightSleepAfterSeconds:0,idleSeconds:120})
   assert.equal(live.generation,gen+1)
   assert.equal(live.lightSleepAfterSeconds,0)

@@ -17,7 +17,7 @@ const CHROME: &str = "/opt/browser/chrome-headless-shell";
 const DOWNLOADS: &str = "/home/user/downloads";
 // 最大视口的无损帧可能超过 2 MiB Guest 回包限制，先完整读取再选择编码，避免截断 CDP 流。
 const FRAME_LIMIT: usize = 8 * 1024 * 1024;
-const SOCKET: &[u8] = b"relay-browser";
+const SOCKET: &[u8] = b"opensandbox-browser";
 pub const BROWSER_UID: libc::uid_t = 1001;
 
 // 抽象 socket 无文件权限，双向检查内核提供的对端身份，防止普通进程抢占地址或绕过控制租约。
@@ -367,7 +367,7 @@ impl Page {
         }
         let world = self.call(
             "Page.createIsolatedWorld",
-            json!({"frameId":frame,"worldName":"relay-layout"}),
+            json!({"frameId":frame,"worldName":"opensandbox-layout"}),
         )?;
         let context = world["executionContextId"].as_u64().ok_or(409)?;
         let mut result = self.call(

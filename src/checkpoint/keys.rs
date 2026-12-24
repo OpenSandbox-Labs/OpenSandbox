@@ -256,7 +256,7 @@ pub fn command(args: &[String]) -> Result<()> {
         [op @ ("verify" | "rotate" | "migrate")] | [op @ "retire", _] => *op,
         _ => {
             return Err(Fault::bad(
-                "用法 ./relay checkpoint-keys verify|rotate|migrate|retire <密钥标识>",
+                "用法 ./opensandbox checkpoint-keys verify|rotate|migrate|retire <密钥标识>",
             ));
         }
     };

@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, save, sleep, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
-assert.notEqual(process.env.RELAY_EXECUTOR,'kubernetes')
+assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
+assert.notEqual(process.env.OPENSANDBOX_EXECUTOR,'kubernetes')
 const user=await client()
 assert.equal((await user.ui('me')).autoscalingEngine,'local-cgroup')
 const before=await user.ui('quota')

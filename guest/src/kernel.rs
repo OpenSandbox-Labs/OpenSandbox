@@ -10,7 +10,7 @@ use crate::files;
 use crate::preview;
 use crate::process::{self, Registry};
 
-const SOCKET: &[u8] = b"relay-kernel";
+const SOCKET: &[u8] = b"opensandbox-kernel";
 const REQUEST_LIMIT: u64 = 2 * 1024 * 1024;
 
 struct Kernel {
@@ -71,14 +71,14 @@ pub fn serve() {
     let mut kernel = match Kernel::new() {
         Ok(kernel) => kernel,
         Err(error) => {
-            eprintln!("relay-guest: {error}");
+            eprintln!("opensandbox-guest: {error}");
             std::process::exit(1);
         }
     };
     // 浏览器分支已完成降权和环境注入，代理仅在普通用户的内核中启动。
-    if std::env::var("RELAY_OUTBOUND").as_deref() == Ok("1") {
+    if std::env::var("OPENSANDBOX_OUTBOUND").as_deref() == Ok("1") {
         if let Err(error) = crate::outbound::start() {
-            eprintln!("relay-guest: outbound: {error}");
+            eprintln!("opensandbox-guest: outbound: {error}");
             std::process::exit(1);
         }
         kernel.outbound = true;

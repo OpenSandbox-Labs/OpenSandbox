@@ -7,10 +7,10 @@ import { useApp, useData, Data, Btn, Facts, Modal, Select, Tabs, CopyText, Statu
 const gateway=location.origin
 // 远程明文页面仍能查看示例，运行时须显式提供可信网关，避免把 API Key 发往明文地址。
 const manual=location.protocol!=="https:"&&!["127.0.0.1","[::1]"].includes(location.hostname)
-const address=manual?`const apiUrl = process.env.RELAY_URL
-if (!apiUrl || new URL(apiUrl).protocol !== 'https:') throw new Error('请设置 HTTPS 网关 RELAY_URL')`:
+const address=manual?`const apiUrl = process.env.OPENSANDBOX_URL
+if (!apiUrl || new URL(apiUrl).protocol !== 'https:') throw new Error('请设置 HTTPS 网关 OPENSANDBOX_URL')`:
   "const apiUrl = "+JSON.stringify(gateway)
-const cliAddress=manual?"export RELAY_URL":"export RELAY_URL='"+gateway.replaceAll("'","'\\''")+"'"
+const cliAddress=manual?"export OPENSANDBOX_URL":"export OPENSANDBOX_URL='"+gateway.replaceAll("'","'\\''")+"'"
 const samples={
   js:{
     install:"env -u E2B_API_KEY npm install --prefix . --ignore-scripts --save-exact @e2b/code-interpreter@2.8.3 e2b@2.55.0",
@@ -33,15 +33,15 @@ try {
 }`
   },
   cli:{
-    run:"Bash · relayctl + jq",
+    run:"Bash · opensandboxctl + jq",
     code:`(
   set -euo pipefail
   ${cliAddress}
-  sid=$(relayctl create --template base --lease-secs 120 | jq -er '.data.sandboxID')
-  trap 'relayctl kill "$sid"' EXIT
-  relayctl connect "$sid"
-  relayctl exec "$sid" --timeout-ms 15000 -- /bin/sh -c 'echo 42 > result.txt && cat result.txt'
-  relayctl renew "$sid" 180
+  sid=$(opensandboxctl create --template base --lease-secs 120 | jq -er '.data.sandboxID')
+  trap 'opensandboxctl kill "$sid"' EXIT
+  opensandboxctl connect "$sid"
+  opensandboxctl exec "$sid" --timeout-ms 15000 -- /bin/sh -c 'echo 42 > result.txt && cat result.txt'
+  opensandboxctl renew "$sid" 180
 )`
   },
   mcp:{
@@ -128,10 +128,10 @@ export function ConnectionGuide({close,create,selected}){
         [mode==="mcp"?"MCP 地址":"管理与数据地址"]:<CopyText code text={endpoint}/>
       }}/>
       <Tabs value={mode} onChange={select} options={policy?{scoped:"指定权限"}:scoped?{mcp:"MCP"}:{js:"E2B JS",cli:"Rust CLI",mcp:"MCP"}}/>
-      {manual&&<p role="alert">当前地址使用明文 HTTP，请将受信任的 HTTPS 网关设为 <code>RELAY_URL</code>。</p>}
+      {manual&&<p role="alert">当前地址使用明文 HTTP，请将受信任的 HTTPS 网关设为 <code>OPENSANDBOX_URL</code>。</p>}
       {sample?<div className="space-y-2 text-sm">
         <p>运行前将 API Key 注入环境变量 <code>E2B_API_KEY</code>。{mode!=="cli"&&"使用 Node.js 22 或更新版本。"}</p>
-        {(manual||location.protocol==="https:")&&<p className={desc}>使用私有证书时，将根证书路径设为 <code>{mode==="cli"?"RELAY_CA_CERT":"NODE_EXTRA_CA_CERTS"}</code>。</p>}
+        {(manual||location.protocol==="https:")&&<p className={desc}>使用私有证书时，将根证书路径设为 <code>{mode==="cli"?"OPENSANDBOX_CA_CERT":"NODE_EXTRA_CA_CERTS"}</code>。</p>}
         {sample.install&&<Snippet key={mode+"-deps"} label="安装依赖" action="复制安装命令" value={sample.install}/>}
         <Snippet key={mode} label={sample.run} action="复制示例" value={sample.code}/>
       </div>:<p>该密钥未获实例查询权限。请使用已授权的实例和操作。</p>}

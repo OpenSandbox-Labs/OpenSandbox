@@ -29,8 +29,8 @@ pub fn transport(method: &str, h: &HeaderMap, tls_host: Option<&str>) -> Option<
         let allowed = match tls_host {
             Some(host) => {
                 let port = store::port(
-                    "RELAY_TLS_PUBLIC_PORT",
-                    store::port("RELAY_TLS_PORT", 18443),
+                    "OPENSANDBOX_TLS_PUBLIC_PORT",
+                    store::port("OPENSANDBOX_TLS_PORT", 18443),
                 );
                 let suffix = if port == 443 {
                     String::new()
@@ -54,7 +54,7 @@ pub fn transport(method: &str, h: &HeaderMap, tls_host: Option<&str>) -> Option<
     if h.get_all("mcp-protocol-version")
         .iter()
         .any(|v| v != VERSION)
-        || ["x-api-key", "x-relay-session", "authorization"]
+        || ["x-api-key", "x-opensandbox-session", "authorization"]
             .iter()
             .map(|k| h.get_all(*k).iter().count())
             .sum::<usize>()
@@ -140,7 +140,7 @@ pub async fn dispatch(mut c: Call) -> Response {
                 return invalid_params();
             }
             json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},
-                "serverInfo":{"name":"relay","version":env!("CARGO_PKG_VERSION")},
+                "serverInfo":{"name":"opensandbox","version":env!("CARGO_PKG_VERSION")},
                 "instructions":"工具使用当前工作区。后台任务使用 sandboxID 和 pid 续读，不自动重试执行。"})
         }
         "ping" => json!({}),

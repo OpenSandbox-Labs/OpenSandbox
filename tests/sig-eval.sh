@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${KUBECONFIG:?请显式指定测试集群配置}"
-export NS="relay-sig-eval-$(openssl rand -hex 5)"
+export NS="opensandbox-sig-eval-$(openssl rand -hex 5)"
 export IMAGE="${IMAGE:-docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028}"
 export STORAGE_CLASS="${STORAGE_CLASS:-alicloud-disk-topology-alltype}"
 [[ $(kubectl get storageclass "$STORAGE_CLASS" -o jsonpath='{.reclaimPolicy}') == Delete ]]

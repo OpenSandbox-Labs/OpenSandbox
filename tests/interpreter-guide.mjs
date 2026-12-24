@@ -2,7 +2,7 @@
 import { Sandbox } from '@e2b/code-interpreter'
 import { client, assert } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE ?? '', /^relay_test_[a-f0-9]+$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE ?? '', /^opensandbox_test_[a-f0-9]+$/)
 const owner = await client()
 let box
 async function run(code, options) {

@@ -4,9 +4,9 @@ import {Sandbox} from 'e2b'
 import {existsSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {assert,client,root,request} from './runtime.mjs'
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_/)
 const user=await client()
-const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))
+const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath})
 let sid
 try {
@@ -29,7 +29,7 @@ try {
  await field('拒绝出网').fill('0.0.0.0/0')
  await button(form,'添加请求头').click()
  await field('注入目标').fill('httpbingo.org:443')
- await field('请求头名称').fill('X-Relay-Probe')
+ await field('请求头名称').fill('X-OpenSandbox-Probe')
  await field('完整请求头值').fill(marker)
  assert.equal(await field('完整请求头值').getAttribute('type'),'password')
  const created=page.waitForResponse(r=>r.url().endsWith('/sandboxes')&&r.request().method()==='POST',{timeout:180000})

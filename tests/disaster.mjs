@@ -4,10 +4,10 @@ import {createHash, randomBytes} from 'node:crypto'
 import {assert, client, request, root, until} from './runtime.mjs'
 
 const [, , phase, dir] = process.argv
-assert.match(dir, /^\/tmp\/relay-dr\.[a-zA-Z0-9]{8}$/)
+assert.match(dir, /^\/tmp\/opensandbox-dr\.[a-zA-Z0-9]{8}$/)
 assert.equal(root, 'http://127.0.0.1:21287')
-assert.equal(process.env.RELAY_STATE, dir+(phase==='verify'?'/restore':'/source'))
-assert.match(process.env.RELAY_NAMESPACE, /^relay_test_[a-f0-9]{12}$/)
+assert.equal(process.env.OPENSANDBOX_STATE, dir+(phase==='verify'?'/restore':'/source'))
+assert.match(process.env.OPENSANDBOX_NAMESPACE, /^opensandbox_test_[a-f0-9]{12}$/)
 const save=(key,value)=>writeFileSync(dir+'/'+key,JSON.stringify(value),{mode:0o600})
 const read=key=>JSON.parse(readFileSync(dir+'/'+key))
 const sha=value=>createHash('sha256').update(value).digest('hex')
@@ -79,7 +79,7 @@ switch(phase){
   }
   case 'redis-down':
   case 'pg-down': {
-    const key=readFileSync(process.env.RELAY_STATE+'/demo.key','utf8').trim()
+    const key=readFileSync(process.env.OPENSANDBOX_STATE+'/demo.key','utf8').trim()
     const start=Date.now()
     await Promise.all([
       status('/healthz',200),status('/readyz',503),
@@ -99,7 +99,7 @@ switch(phase){
     const {login,ticket,envd}=read('tokens')
     unlinkSync(dir+'/tokens')
     await status('/console/me',401,login)
-    await status('/ops/login',401,{'x-relay-ticket':ticket},{})
+    await status('/ops/login',401,{'x-opensandbox-ticket':ticket},{})
     await status('/health',404,envd)
     const user=await client()
     assert.equal((await replay(user.login)).sandboxID,proof.sid)
@@ -119,7 +119,7 @@ switch(phase){
   case 'pg-no-worker': {
     await status('/healthz',200)
     await status('/readyz',503)
-    const key=readFileSync(process.env.RELAY_STATE+'/demo.key','utf8').trim()
+    const key=readFileSync(process.env.OPENSANDBOX_STATE+'/demo.key','utf8').trim()
     const result=await status('/sandboxes',503,{'x-api-key':key},{})
     assert.equal(result.reason,'capacity')
     console.log('PASS PG 恢复后旧心跳失效，Worker 接管前拒绝调度')

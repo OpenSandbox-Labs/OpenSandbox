@@ -8,7 +8,7 @@ mkdir -p "$dir/machine"
 if [[ ! -f "$dir/id" ]];then openssl rand -hex 6 >"$dir/id";fi
 id=$(cat "$dir/id")
 [[ "$id" =~ ^[a-f0-9]{12}$ ]]
-name="relay-ubuntu-$id"
+name="opensandbox-ubuntu-$id"
 ssh_args=(-oProxyCommand="$PWD/tests/ubuntu-ssh.sh" -p 19922 -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=45 -o BatchMode=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=15)
 remote(){ ssh "${ssh_args[@]}" ubuntu@127.0.0.1 "$@"; }
 case "${1:-status}" in
@@ -29,7 +29,7 @@ case "${1:-status}" in
     printf 'instance-id: %s\nlocal-hostname: %s\n' "$id" "$name" > machine/meta-data
     printf '#cloud-config\nssh_pwauth: false\nssh_authorized_keys:\n  - %s\n' "$(cat key.pub)" > machine/user-data
     # 用未提权的 Docker 容器隔离模拟器，TCG 允许测试机器没有 KVM 设备。
-    docker run -d --name "$name" --cpus 3 --memory 7168m --pids-limit 512 --label relay.ubuntu="$id" \
+    docker run -d --name "$name" --cpus 3 --memory 7168m --pids-limit 512 --label opensandbox.ubuntu="$id" \
       -v "$dir/machine:/vm" -v "$dir/noble.img:/base.img:ro" \
       ubuntu@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 \
       bash -ec '
@@ -46,15 +46,15 @@ case "${1:-status}" in
           -device virtio-rng-pci -monitor none -serial file:/vm/console.log'
     ;;
   install)
-    remote 'cloud-init status --wait && uname -m && lsb_release -ds && mkdir -p ~/relay && (command -v rsync || (sudo apt-get update && sudo apt-get install -y rsync))'
+    remote 'cloud-init status --wait && uname -m && lsb_release -ds && mkdir -p ~/opensandbox && (command -v rsync || (sudo apt-get update && sudo apt-get install -y rsync))'
     rsync -rltz --exclude='.state' --exclude='.cache' --exclude='target' --exclude='node_modules' --exclude='__pycache__' --exclude='.pytest_cache' --exclude='.env' \
-      -e "ssh ${ssh_args[*]}" ./ ubuntu@127.0.0.1:relay/
-    remote 'cd ~/relay && sudo env CARGO_BUILD_JOBS=1 bash install.sh && sudo ./relay status && sudo ./relay demo'
+      -e "ssh ${ssh_args[*]}" ./ ubuntu@127.0.0.1:opensandbox/
+    remote 'cd ~/opensandbox && sudo env CARGO_BUILD_JOBS=1 bash install.sh && sudo ./opensandbox status && sudo ./opensandbox demo'
     ;;
-  demo) remote 'cd ~/relay && sudo ./relay demo' ;;
+  demo) remote 'cd ~/opensandbox && sudo ./opensandbox demo' ;;
   status) docker inspect --format '{{.State.Status}}' "$name"; remote 'cloud-init status; df -h /' ;;
   stop)
-    [[ "$(docker inspect --format '{{index .Config.Labels "relay.ubuntu"}}' "$name")" == "$id" ]]
+    [[ "$(docker inspect --format '{{index .Config.Labels "opensandbox.ubuntu"}}' "$name")" == "$id" ]]
     remote 'sudo poweroff' || true
     docker stop --time 40 "$name" >/dev/null
     docker rm "$name" >/dev/null

@@ -28,7 +28,7 @@ pub fn template() -> Option<V> {
     Some(
         json!({"id":"browser","name":"browser","title":"Chromium 浏览器","group":"Web",
         "description":"8000 端口托管 public 目录，下载保存到 downloads",
-        "builtIn":true,"status":"ready","image":"relay:python-node","startCommand":START,
+        "builtIn":true,"status":"ready","image":"opensandbox:python-node","startCommand":START,
         "readyCommand":"test -x /opt/browser/chrome-headless-shell && test -d downloads",
         "cpuCount":1,"memoryMB":768,"diskSizeMB":128,"volumeMounts":[],
         "network":{"allowPublicTraffic":false,"allowedPorts":[]}}),

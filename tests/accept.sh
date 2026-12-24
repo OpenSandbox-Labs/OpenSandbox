@@ -11,45 +11,45 @@ case "${1:-all}" in
   list) printf '%s\n' "${core[@]}"; exit ;;
   all) for suite in "${core[@]}"; do bash tests/accept.sh "$suite"; done; exit ;;
 esac
-export RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)"
-export RELAY_PORT=19787 RELAY_WORKER_PORT=19790 RELAY_TLS_PORT=19443 RELAY_SECOND_PORT=19789 RELAY_TEST_SMTP=19793
+export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)"
+export OPENSANDBOX_PORT=19787 OPENSANDBOX_WORKER_PORT=19790 OPENSANDBOX_TLS_PORT=19443 OPENSANDBOX_SECOND_PORT=19789 OPENSANDBOX_TEST_SMTP=19793
 # 分支回归使用不同端口段。共享同一执行节点时仍按状态目录互斥。
-if [[ -n "${RELAY_TEST_BASE:-}" ]];then
-  [[ "$RELAY_TEST_BASE" =~ ^[1-5][0-9]{4}$ ]] || exit 2
-  export RELAY_PORT=$RELAY_TEST_BASE RELAY_WORKER_PORT=$((RELAY_TEST_BASE+1)) RELAY_TLS_PORT=$((RELAY_TEST_BASE+2))
-  export RELAY_SECOND_PORT=$((RELAY_TEST_BASE+3)) RELAY_TEST_SMTP=$((RELAY_TEST_BASE+4))
+if [[ -n "${OPENSANDBOX_TEST_BASE:-}" ]];then
+  [[ "$OPENSANDBOX_TEST_BASE" =~ ^[1-5][0-9]{4}$ ]] || exit 2
+  export OPENSANDBOX_PORT=$OPENSANDBOX_TEST_BASE OPENSANDBOX_WORKER_PORT=$((OPENSANDBOX_TEST_BASE+1)) OPENSANDBOX_TLS_PORT=$((OPENSANDBOX_TEST_BASE+2))
+  export OPENSANDBOX_SECOND_PORT=$((OPENSANDBOX_TEST_BASE+3)) OPENSANDBOX_TEST_SMTP=$((OPENSANDBOX_TEST_BASE+4))
 fi
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
 if [[ "${1:-all}" = ops ]]; then
-  export RELAY_ONCALL_PORT=19796 RELAY_OTLP_PORT=19796 RELAY_ESCALATE_SECONDS=6 RELAY_EXPORTER_PORT=19797
+  export OPENSANDBOX_ONCALL_PORT=19796 OPENSANDBOX_OTLP_PORT=19796 OPENSANDBOX_ESCALATE_SECONDS=6 OPENSANDBOX_EXPORTER_PORT=19797
 fi
-exec 8>"$RELAY_STATE/accept.lock"
+exec 8>"$OPENSANDBOX_STATE/accept.lock"
 flock 8
-bin=$PWD/target/debug/relay
-second() { RELAY_PORT="$RELAY_SECOND_PORT" RELAY_TLS_PORT=0 "$bin" "$@"; }
+bin=$PWD/target/debug/opensandbox
+second() { OPENSANDBOX_PORT="$OPENSANDBOX_SECOND_PORT" OPENSANDBOX_TLS_PORT=0 "$bin" "$@"; }
 cleanup() {
   local ret=$?
   trap - EXIT
-  if [[ "${RELAY_EXPORTER_PORT:-}" = 19797 ]]; then "$bin" exporter-down || true; fi
+  if [[ "${OPENSANDBOX_EXPORTER_PORT:-}" = 19797 ]]; then "$bin" exporter-down || true; fi
   second api-down || true
   "$bin" api-down || true
   "$bin" worker-down || true
-  if ! "$bin" clean-test; then echo "清理失败，保留 $RELAY_NAMESPACE" >&2;exit 1; fi
+  if ! "$bin" clean-test; then echo "清理失败，保留 $OPENSANDBOX_NAMESPACE" >&2;exit 1; fi
   exit "$ret"
 }
-if [[ $1 = ack-scheduling || ( ( $1 = ack-fairness || $1 = billing ) && ${RELAY_EXECUTOR:-} = kubernetes ) ]];then
-  export RELAY_TEST_ADMISSION=$1
-  export RELAY_TEST_KUBECTL
-  RELAY_TEST_KUBECTL=$(command -v "${RELAY_KUBECTL:-kubectl}")
-  export RELAY_KUBECTL=$PWD/tests/ack-admission.sh
+if [[ $1 = ack-scheduling || ( ( $1 = ack-fairness || $1 = billing ) && ${OPENSANDBOX_EXECUTOR:-} = kubernetes ) ]];then
+  export OPENSANDBOX_TEST_ADMISSION=$1
+  export OPENSANDBOX_TEST_KUBECTL
+  OPENSANDBOX_TEST_KUBECTL=$(command -v "${OPENSANDBOX_KUBECTL:-kubectl}")
+  export OPENSANDBOX_KUBECTL=$PWD/tests/ack-admission.sh
 fi
 trap cleanup EXIT
-echo "验收空间 $RELAY_NAMESPACE"
-export RELAY_URL="http://127.0.0.1:$RELAY_PORT"
+echo "验收空间 $OPENSANDBOX_NAMESPACE"
+export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
 if [[ "$1" = worker-routes ]]; then
   # 本套件自行启动跨地址 Worker 和三个 API，必须在默认服务占用端口或创建运行目录前进入。
-  export RELAY_EXECUTOR=local RELAY_STATELESS_API=0 RELAY_NODE="${RELAY_NODE:-node-local}"
-  export RELAY_PG_PORT="${RELAY_PG_PORT:-15432}" RELAY_REDIS_PORT="${RELAY_REDIS_PORT:-16379}"
+  export OPENSANDBOX_EXECUTOR=local OPENSANDBOX_STATELESS_API=0 OPENSANDBOX_NODE="${OPENSANDBOX_NODE:-node-local}"
+  export OPENSANDBOX_PG_PORT="${OPENSANDBOX_PG_PORT:-15432}" OPENSANDBOX_REDIS_PORT="${OPENSANDBOX_REDIS_PORT:-16379}"
   node tests/worker-routes.mjs 8>&-
   exit
 fi
@@ -58,11 +58,11 @@ fi
 second api-up 8>&-
 case "$1" in
   warm-scale) node tests/warm-scale.mjs ;;
-  ssh-policy) unset RELAY_SSH_FILE RELAY_SSH_DUPLICATE; node tests/ssh-policy.mjs; node tests/ssh-web.mjs ;;
+  ssh-policy) unset OPENSANDBOX_SSH_FILE OPENSANDBOX_SSH_DUPLICATE; node tests/ssh-policy.mjs; node tests/ssh-web.mjs ;;
   image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|ack-vpa|vpa-web) node "tests/$1.mjs" ;;
   ack-oci) node tests/ack-oci.mjs ;;
   ack-first-use)
-    cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin relayctl
+    cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin opensandboxctl
     node tests/ack-first-use.mjs ;;
   ack-interruption|ack-live|ack-volume|ack-scheduling|ack-idle|ack-governance|ack-fairness|ack-cycles|ack-sources|ack-revoke) node "tests/$1.mjs" ;;
   ack-session) node tests/session.mjs ;;
@@ -78,18 +78,18 @@ case "$1" in
   sts-guide|m2m-guide|late-network|template-api|metrics-guide|logs-guide|logs-web|volume-guide|team-guide|snapshot-guide|file-guide|interpreter-guide|network-sdk|network-web) node "tests/$1.mjs" ;;
   manual-api) node tests/manual-api.mjs ;;
   manual-web) node tests/manual-web.mjs ;;
-  manual) E2B_API_KEY="$(cat "$RELAY_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
-  sdk) E2B_API_KEY="$(cat "$RELAY_STATE/demo.key")" node tests/e2b.mjs ;;
+  manual) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
+  sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/e2b.mjs ;;
   cli) bash tests/cli.sh ;;
   onboarding)
-    cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin relayctl
+    cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin opensandboxctl
     node tests/onboarding.mjs ;;
   sessions) node tests/session.mjs; node tests/benchmark.mjs ;;
   creation) node tests/creation.mjs; node tests/lifetime.mjs ;;
   bench) node tests/benchmark.mjs ;;
   ops) "$bin" exporter-up 8>&-; node tests/operations.mjs ;;
   web) node tests/browser.mjs; node tests/builds-web.mjs; node tests/filetools-web.mjs; node tests/ack-web.mjs ;;
-  oci-web) RELAY_OCI_WEB=1 node tests/oci.mjs ;;
+  oci-web) OPENSANDBOX_OCI_WEB=1 node tests/oci.mjs ;;
   desktop) node tests/desktop.mjs; node tests/desktop-web.mjs ;;
   append-read|cells|governance|performance|ports|keys|placement|service|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount) node "tests/$1.mjs" ;;
   *) echo "未知验收套件 $1" >&2; exit 2 ;;

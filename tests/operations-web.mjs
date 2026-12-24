@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { request, root, assert, until } from './runtime.mjs'
 
 export async function exerciseConsole({rid,alarm,node,ops,privateValue}){
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
   const faults=[]
   const button=(p,name)=>p.getByRole('button',{name,exact:true})
@@ -19,7 +19,7 @@ export async function exerciseConsole({rid,alarm,node,ops,privateValue}){
     })
     p.on('pageerror',e=>faults.push(e.name))
     p.on('response',r=>{if(r.status()>=400)faults.push(r.status()+' '+new URL(r.url()).pathname)})
-    const key=readFileSync(process.env.RELAY_STATE+'/admin.key','utf8').trim()
+    const key=readFileSync(process.env.OPENSANDBOX_STATE+'/admin.key','utf8').trim()
     const {ticket}=await request('/admin/tickets',{'x-admin-key':key},{role,operator:'web'})
     await p.goto(root+history+'#login='+ticket)
     await button(p,'POST /console/sandboxes/:id/tool').click()

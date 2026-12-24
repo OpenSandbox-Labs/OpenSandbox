@@ -5,16 +5,16 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
 
-const env=process.env, state=env.RELAY_STATE
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+const env=process.env, state=env.OPENSANDBOX_STATE
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(state,/\/\.cache\/monitor-test\.[A-Za-z0-9]+\/state$/)
 const origin=name=>{
-  const port=env['RELAY_'+name+'PORT']
+  const port=env['OPENSANDBOX_'+name+'PORT']
   assert.match(port,/^\d{1,5}$/)
   return 'http://127.0.0.1:'+port
 }
 assert.equal(root,origin(''))
-const addresses={relay:origin('EXPORTER_'),node:origin('NODE_EXPORTER_'),prometheus:origin('PROMETHEUS_'),alertmanager:origin('ALERTMANAGER_')}
+const addresses={opensandbox:origin('EXPORTER_'),node:origin('NODE_EXPORTER_'),prometheus:origin('PROMETHEUS_'),alertmanager:origin('ALERTMANAGER_')}
 const grafana=origin('GRAFANA_')
 const local=file=>readFileSync(state+'/'+file,'utf8').trim()
 function monitorPid(app){
@@ -59,8 +59,8 @@ async function verifyTargets(){
   for(const t of activeTargets) assert.equal(t.scrapeUrl,addresses[t.labels.job]+'/metrics')
   const {activeAlertmanagers}=await prom('alertmanagers')
   assert.deepEqual(activeAlertmanagers.map(t=>t.url),[addresses.alertmanager+'/api/v2/alerts'])
-  assert.equal(await value('relay_collection_success'),1)
-  const dependencies=await query('relay_dependency_up == 1')
+  assert.equal(await value('opensandbox_collection_success'),1)
+  const dependencies=await query('opensandbox_dependency_up == 1')
   assert.deepEqual(dependencies.map(s=>s.metric.dependency).sort(),['api','postgres','redis'])
   assert.ok(await value('node_memory_MemAvailable_bytes')>0)
   await reject(viewer.ui('stack/test',{}),403)
@@ -69,20 +69,20 @@ async function verifyTargets(){
 }
 
 async function verifyDashboards(sid){
-  await wait(async()=>await value('relay_sandboxes{state="running"}')===1,'沙箱采集')
-  const data=JSON.stringify(await query('{__name__=~"relay_.+"}'))
+  await wait(async()=>await value('opensandbox_sandboxes{state="running"}')===1,'沙箱采集')
+  const data=JSON.stringify(await query('{__name__=~"opensandbox_.+"}'))
   assert.ok(!data.includes(sid)&&!data.includes('private-monitor-fixture'),'业务标识不能作为指标标签')
   assert.ok(await value('node_filesystem_avail_bytes{mountpoint="/"}')>0)
   assert.equal(await value('count(node_filesystem_avail_bytes{mountpoint!="/"}) or vector(0)'),0)
-  const noLogin=await fetch(grafana+'/api/dashboards/uid/relay-runtime',{redirect:'manual'})
+  const noLogin=await fetch(grafana+'/api/dashboards/uid/opensandbox-runtime',{redirect:'manual'})
   assert.equal(noLogin.status,401)
   // 只使用当前临时 Grafana 初始用户。查询持久化面板中的表达式，确保实际经过数据源代理。
-  const auth={authorization:'Basic '+Buffer.from('relay-admin:'+local('grafana.key')).toString('base64')}
+  const auth={authorization:'Basic '+Buffer.from('opensandbox-admin:'+local('grafana.key')).toString('base64')}
   const api=(route,body)=>get(grafana+'/api/'+route,auth,body)
-  for(const [uid,url] of [['relay-prom',addresses.prometheus],['relay-alert',addresses.alertmanager]])
+  for(const [uid,url] of [['opensandbox-prom',addresses.prometheus],['opensandbox-alert',addresses.alertmanager]])
     assert.equal((await api('datasources/uid/'+uid)).url,url)
-  const expected={'relay-runtime':1,'relay-tenants':await value('relay_accounts'),'relay-capacity':1}
-  assert.ok(expected['relay-tenants']>=2)
+  const expected={'opensandbox-runtime':1,'opensandbox-tenants':await value('opensandbox_accounts'),'opensandbox-capacity':1}
+  assert.ok(expected['opensandbox-tenants']>=2)
   const requestData=async queries=>{
     const now=Date.now()
     const {results}=await api('ds/query',{queries,from:String(now-60000),to:String(now)})
@@ -95,12 +95,12 @@ async function verifyDashboards(sid){
     assert.equal(dashboard.uid,uid)
     assert.equal(dashboard.panels.length,10)
     const queries=dashboard.panels.map((panel,i)=>({
-      refId:String.fromCharCode(65+i),datasource:{type:'prometheus',uid:'relay-prom'},
+      refId:String.fromCharCode(65+i),datasource:{type:'prometheus',uid:'opensandbox-prom'},
       expr:panel.targets[0].expr,instant:true,range:false,intervalMs:5000,maxDataPoints:300
     }))
     const results=await requestData(queries)
     assert.equal(results.A.frames[0].data.values[1][0],n,uid+' 首个面板读数')
-    const index=uid==='relay-tenants'?3:0
+    const index=uid==='opensandbox-tenants'?3:0
     const gauge=dashboard.panels[index]
     assert.equal(gauge.fieldConfig.defaults.noValue,'未知')
     assert.deepEqual(gauge.options.reduceOptions.calcs,['last'])
@@ -117,12 +117,12 @@ async function verifyDashboards(sid){
     return running===1&&rejected===0&&nodes===1
   }
   await wait(healthy,'健康时沙箱、限流和节点读数')
-  run('./target/debug/relay','exporter-down')
+  run('./target/debug/opensandbox','exporter-down')
   try{
-    await wait(async()=>await value('up{job="relay"}')===0,'业务采集中断')
+    await wait(async()=>await value('up{job="opensandbox"}')===0,'业务采集中断')
     await wait(async()=>(await last()).every(v=>v===null),'缺样显示未知',15)
   }finally{
-    run('./target/debug/relay','exporter-up')
+    run('./target/debug/opensandbox','exporter-up')
   }
   await wait(healthy,'业务采集恢复')
   console.log('PASS 业务断采时三张看板均显示未知，恢复后真实零值和非零值可辨')
@@ -133,7 +133,7 @@ const reports=[]
 let unavailable=false
 const receiver=createServer(async(req,res)=>{
   assert.equal(req.method,'POST')
-  assert.equal(req.url,'/relay/oncall')
+  assert.equal(req.url,'/opensandbox/oncall')
   const chunks=[]
   for await(const chunk of req) chunks.push(chunk)
   const body=JSON.parse(Buffer.concat(chunks))
@@ -144,7 +144,7 @@ const receiver=createServer(async(req,res)=>{
   reports.push({...body,key,status})
   res.writeHead(status).end()
 })
-receiver.listen(Number(env.RELAY_ONCALL_PORT),'127.0.0.1')
+receiver.listen(Number(env.OPENSANDBOX_ONCALL_PORT),'127.0.0.1')
 await once(receiver,'listening')
 const details=id=>admin.ui('incidents/'+id)
 const records=reason=>admin.ui('incidents?q='+encodeURIComponent(reason))
@@ -182,11 +182,11 @@ async function firing(name,seconds=55){
   return item.id
 }
 async function drill(){
-  assert.equal((await admin.ui('stack/test',{})).name,'RelayDeliveryTest')
-  const id=await firing('RelayDeliveryTest')
+  assert.equal((await admin.ui('stack/test',{})).name,'OpenSandboxDeliveryTest')
+  const id=await firing('OpenSandboxDeliveryTest')
   await delivery(id,'firing')
   await verifyResolved(id,55)
-  assert.equal(await value('relay_alert_test'),0)
+  assert.equal(await value('opensandbox_alert_test'),0)
   console.log('PASS 控制台演练经真实规则、Alertmanager 指纹和鉴权回调自动恢复')
 }
 
@@ -222,8 +222,8 @@ async function overload(box){
   while(!(await active.reader.read()).done){}
   assert.equal((await attempt()).exitCode,0)
   await verifyResolved(queue[0].id)
-  await wait(async()=>await value('sum(relay_requests_window{status="429"})')===5,'近五分钟排队次数')
-  const id=await firing('RelayQueueRejected')
+  await wait(async()=>await value('sum(opensandbox_requests_window{status="429"})')===5,'近五分钟排队次数')
+  const id=await firing('OpenSandboxQueueRejected')
   await delivery(id,'firing')
   await delivery(id,'escalated')
   console.log('PASS 单实例真实队列五次 429 合并为一条事件，解除排队收到恢复，窗口规则首报与升级成功')
@@ -233,8 +233,8 @@ async function overload(box){
 async function handoff(id){
   const seat=async operator=>{
     const {ticket}=await request('/admin/tickets',{'x-admin-key':local('admin.key')},{role:'ops',operator})
-    const {session}=await request('/ops/login',{'x-relay-ticket':ticket},{})
-    return body=>request('/admin/api/incidents/'+id,{'x-relay-session':session},body)
+    const {session}=await request('/ops/login',{'x-opensandbox-ticket':ticket},{})
+    return body=>request('/admin/api/incidents/'+id,{'x-opensandbox-session':session},body)
   }
   const [first,second]=await Promise.all([seat('first'),seat('second')])
   const {incident}=await details(id)
@@ -270,24 +270,24 @@ async function outage(){
   const pid=monitorPid('node_exporter')
   unavailable=true
   process.kill(pid,'SIGTERM')
-  run('./target/debug/relay','worker-down')
-  const [worker,node]=await Promise.all([firing('RelayWorkerStale'),firing('RelayExporterDown')])
+  run('./target/debug/opensandbox','worker-down')
+  const [worker,node]=await Promise.all([firing('OpenSandboxWorkerStale'),firing('OpenSandboxExporterDown')])
   const stack=await viewer.ui('stack')
   assert.deepEqual(stack.targets.filter(t=>t.health==='down').map(t=>t.job),['node'])
-  assert.equal(await value('up{job="relay"}'),1)
-  assert.ok(await value('relay_node_heartbeat_age_seconds')>15)
-  const retry=await firing('RelayOncallDeliveryFailed',75)
-  assert.ok(await value('relay_oncall_retrying')>=1)
+  assert.equal(await value('up{job="opensandbox"}'),1)
+  assert.ok(await value('opensandbox_node_heartbeat_age_seconds')>15)
+  const retry=await firing('OpenSandboxOncallDeliveryFailed',75)
+  assert.ok(await value('opensandbox_oncall_retrying')>=1)
   assert.ok((await details(worker)).deliveries.some(v=>v.status===503&&v.attempts>1&&!v.delivered))
   console.log('PASS Worker 心跳中断、节点采集失联、回调持续 503 均经过真实 Prometheus 规则触发')
   unavailable=false
   await Promise.all([worker,node,retry].map(id=>delivery(id,'firing',85)))
-  run('./target/debug/relay','worker-up')
+  run('./target/debug/opensandbox','worker-up')
   run('bash','deploy/monitor.sh','up')
   await Promise.all([worker,node,retry].map(id=>verifyResolved(id,55)))
   assert.equal(await value('sum(up)'),4)
-  assert.ok(await value('relay_node_heartbeat_age_seconds')<15)
-  assert.equal(await value('relay_oncall_retrying'),0)
+  assert.ok(await value('opensandbox_node_heartbeat_age_seconds')<15)
+  assert.equal(await value('opensandbox_oncall_retrying'),0)
   console.log('PASS 重试使用相同事件键，恢复 Worker 和采集器后各收到一次恢复，待重试数归零')
 }
 
@@ -295,12 +295,12 @@ async function verifyDashboardMigration(){
   // 只切换临时监控的看板配置，沿用同一个 Grafana 数据库，执行器和采集器不访问集群。
   const check=async status=>{
     monitorPid('grafana')
-    const headers={authorization:'Basic '+Buffer.from('relay-admin:'+local('grafana.key')).toString('base64')}
-    const res=await fetch(grafana+'/api/dashboards/uid/relay-ack',{headers,redirect:'error',signal:AbortSignal.timeout(8000)})
+    const headers={authorization:'Basic '+Buffer.from('opensandbox-admin:'+local('grafana.key')).toString('base64')}
+    const res=await fetch(grafana+'/api/dashboards/uid/opensandbox-ack',{headers,redirect:'error',signal:AbortSignal.timeout(8000)})
     assert.equal(res.status,status)
   }
   await check(404)
-  run('env','RELAY_EXECUTOR=kubernetes','bash','deploy/monitor.sh','restart')
+  run('env','OPENSANDBOX_EXECUTOR=kubernetes','bash','deploy/monitor.sh','restart')
   await check(200)
   run('bash','deploy/monitor.sh','restart')
   await check(404)
@@ -318,9 +318,9 @@ try{
   await tenant.remove(sid)
   sid=null
   await Promise.all([handoff(queue),outage()])
-  if(env.RELAY_LONG==='1'){
+  if(env.OPENSANDBOX_LONG==='1'){
     await verifyResolved(queue,300)
-    assert.equal(await value('sum(relay_requests_window{status="429"}) or vector(0)'),0)
+    assert.equal(await value('sum(opensandbox_requests_window{status="429"}) or vector(0)'),0)
     console.log('PASS 五分钟窗口按实际时间消退，交班后接到唯一恢复通知')
   }
 }finally{

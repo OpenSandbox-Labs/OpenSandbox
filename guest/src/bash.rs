@@ -14,13 +14,13 @@ use std::{
 // 独立的双向控制管道只传入 NUL 结尾的代码、返回三位退出码。用户输出不参与分帧。
 // 执行时关闭控制输入，上一轮退出值通过子 Shell 恢复到 $?。后台作业排空后再进入下一轮。
 const DRIVER: &str = r#"
-__relay_last=0
-while IFS= builtin read -r -d '' __relay_line; do
-    (builtin exit "$__relay_last")
-    builtin eval -- "$__relay_line" 0<&-
-    __relay_last=$?
+__opensandbox_last=0
+while IFS= builtin read -r -d '' __opensandbox_line; do
+    (builtin exit "$__opensandbox_last")
+    builtin eval -- "$__opensandbox_line" 0<&-
+    __opensandbox_last=$?
     builtin wait
-    builtin printf '%03d' "$__relay_last" >&0
+    builtin printf '%03d' "$__opensandbox_last" >&0
 done
 "#;
 

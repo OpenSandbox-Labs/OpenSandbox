@@ -12,13 +12,13 @@ pub async fn detail(c: &Call, uid: &str) -> Result<V> {
         'deliveries',coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.next_try)
             FROM oncall_delivery d WHERE d.incident=i.id),'[]'::jsonb))
         FROM incidents i WHERE i.id=$1").bind(uid).fetch_one(&c.st.db).await?;
-    result["deliveryEnabled"] = json!(port("RELAY_ONCALL_PORT", 0) > 0);
+    result["deliveryEnabled"] = json!(port("OPENSANDBOX_ONCALL_PORT", 0) > 0);
     Ok(result)
 }
 
 pub async fn run(st: Store) {
-    let receiver = port("RELAY_ONCALL_PORT", 0);
-    let escalate = env_or("RELAY_ESCALATE_SECONDS", "900")
+    let receiver = port("OPENSANDBOX_ONCALL_PORT", 0);
+    let escalate = env_or("OPENSANDBOX_ESCALATE_SECONDS", "900")
         .parse::<u32>()
         .unwrap_or(900)
         .max(5);
@@ -84,7 +84,7 @@ async fn tick(st: &Store, receiver: u16, escalate: u32) -> Result<()> {
         };
         let status = st
             .http
-            .post(format!("{}/relay/oncall", url(receiver)))
+            .post(format!("{}/opensandbox/oncall", url(receiver)))
             .header("idempotency-key", format!("{incident}.{kind}"))
             .timeout(Duration::from_secs(1))
             .json(&json!({"id":incident,"kind":kind,"severity":severity}))

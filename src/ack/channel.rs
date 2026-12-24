@@ -11,7 +11,7 @@ use std::{
 };
 
 // 8 MiB 分段上传在提交时被编码为一个 base64 写入请求，预留 JSON 包装和换行所需空间。
-// 该上限与 relay-guest 受控标准输入一致，各业务入口仍按自己的明文上限校验。
+// 该上限与 opensandbox-guest 受控标准输入一致，各业务入口仍按自己的明文上限校验。
 pub(super) const REQUEST_LIMIT: u64 = 12 * MIB;
 
 type Slot = Arc<Mutex<Option<Channel>>>;
@@ -28,7 +28,7 @@ impl Channel {
         let (socket, remote) = UnixStream::pair()?;
         socket.set_read_timeout(Some(Duration::from_secs(115)))?;
         socket.set_write_timeout(Some(Duration::from_secs(20)))?;
-        let mut command = Command::new(crate::store::env_or("RELAY_KUBECTL", "kubectl"));
+        let mut command = Command::new(crate::store::env_or("OPENSANDBOX_KUBECTL", "kubectl"));
         let child = command
             .args([
                 "--namespace",
@@ -40,7 +40,7 @@ impl Channel {
                 "-c",
                 "runtime",
                 "--",
-                "/relay/relay",
+                "/opensandbox/opensandbox",
                 "pod-channel",
             ])
             .stdin(OwnedFd::from(remote.try_clone()?))

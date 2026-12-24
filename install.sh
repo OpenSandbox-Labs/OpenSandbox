@@ -16,20 +16,20 @@ export HOME=/root PATH=/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin
 case ${1:-} in
   single)
     [[ $(uname -m) == x86_64 && -d /run/systemd/system ]] || { echo "单机 Kubernetes 需要 x86_64 和 systemd"; exit 1; }
-    export RELAY_STATE="$PWD/.state"
-    if [[ ! -f $RELAY_STATE/single-node ]] && [[ -e $RELAY_STATE/ack || -e $RELAY_STATE/runs || -e /etc/kubernetes || -e /etc/rancher/k3s || -e /var/lib/rancher/k3s || -e /etc/systemd/system/k3s.service ]] ; then
+    export OPENSANDBOX_STATE="$PWD/.state"
+    if [[ ! -f $OPENSANDBOX_STATE/single-node ]] && [[ -e $OPENSANDBOX_STATE/ack || -e $OPENSANDBOX_STATE/runs || -e /etc/kubernetes || -e /etc/rancher/k3s || -e /var/lib/rancher/k3s || -e /etc/systemd/system/k3s.service ]] ; then
       echo "检测到已有部署，请使用全新的 Ubuntu 服务器"; exit 1
     fi ;;
   local|"")
-    [[ ! -e ${RELAY_STATE:-$PWD/.state}/ack/runtime ]] || { echo "已有集群执行池，请先完成停机迁移，或使用原安装方式"; exit 2; }
-    export RELAY_EXECUTOR=local ;;
+    [[ ! -e ${OPENSANDBOX_STATE:-$PWD/.state}/ack/runtime ]] || { echo "已有集群执行池，请先完成停机迁移，或使用原安装方式"; exit 2; }
+    export OPENSANDBOX_EXECUTOR=local ;;
   ack) ;;
   *) echo "用法 sudo bash install.sh [local|single|ack]"; exit 2 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
 packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 gzip tar unzip jq)
 if [[ ${1:-} == single ]]; then packages+=(apparmor); fi
-if [[ "${RELAY_BROWSER:-1}" = 1 && "$(uname -m)" = x86_64 ]];then
+if [[ "${OPENSANDBOX_BROWSER:-1}" = 1 && "$(uname -m)" = x86_64 ]];then
   packages+=(fonts-dejavu-core fonts-wqy-zenhei libasound2t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libx11-6 libxext6)
 fi
 if ! [[ -x /usr/bin/busybox ]] || ldd /usr/bin/busybox 2>/dev/null | grep -q '=>'; then packages+=(busybox-static); fi
@@ -60,6 +60,6 @@ if ! rustup run 1.99.1 rustc --version 2>/dev/null; then
 fi
 if [[ ${1:-} == single ]]; then exec bash deploy/single.sh; fi
 if [[ ${1:-} == ack ]]; then exec bash deploy/ack/install.sh; fi
-./relay up
-./relay doctor
-exec ./relay smoke
+./opensandbox up
+./opensandbox doctor
+exec ./opensandbox smoke

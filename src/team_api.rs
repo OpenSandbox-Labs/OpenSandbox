@@ -1,4 +1,4 @@
-//! POP 风格的工作区管理接口。鉴权、计量和审计均由 Relay 完成。
+//! POP 风格的工作区管理接口。鉴权、计量和审计均由 OpenSandbox 完成。
 use crate::{gateway::Call, identity, model::*, quota, resources, store::audit_tx};
 use serde_json::{Value as V, json};
 
@@ -8,7 +8,7 @@ fn fields(b: &V, allowed: &[&str]) -> Result<()> {
         .keys()
         .any(|k| !allowed.contains(&k.as_str()))
     {
-        return Err(Fault::bad("Relay 不支持该参数"));
+        return Err(Fault::bad("OpenSandbox 不支持该参数"));
     }
     Ok(())
 }
@@ -82,7 +82,7 @@ async fn teams(c: &Call, path: &[&str]) -> Result<V> {
             let name = label(&b, "teamName", 48)?;
             let plan = match b.get("plan") {
                 Some(v) if v == "balanced" || v == "performance" => v.as_str(),
-                Some(_) => return Err(Fault::bad("Relay 支持 balanced 或 performance")),
+                Some(_) => return Err(Fault::bad("OpenSandbox 支持 balanced 或 performance")),
                 None => None,
             };
             let t = if let [id] = path {
@@ -196,7 +196,7 @@ fn key_body(c: &Call, create: bool) -> Result<V> {
             json!(t.timestamp_millis() as f64 / 1000.)
         };
     }
-    // Relay 每个密钥只能有一种来源策略；不能静默丢掉另一组限制。
+    // OpenSandbox 每个密钥只能有一种来源策略；不能静默丢掉另一组限制。
     for (field, mode) in [("ipWhitelist", "allow"), ("ipBlacklist", "deny")] {
         if let Some(v) = b.get(field) {
             let list = v
@@ -349,7 +349,7 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<V> {
         .iter()
         .any(|k| c.query.contains_key(*k))
     {
-        return Err(Fault::bad("Relay 不支持云资源组或 RAM 用户筛选"));
+        return Err(Fault::bad("OpenSandbox 不支持云资源组或 RAM 用户筛选"));
     }
     let mut out = match path {
         ["teams", rest @ ..] => teams(c, rest).await?,

@@ -19,7 +19,7 @@ pub fn template() -> Option<V> {
         || !cache
             .join("images")
             .join(image)
-            .join("usr/bin/relay-desktop")
+            .join("usr/bin/opensandbox-desktop")
             .is_file()
     {
         return None;
@@ -29,8 +29,8 @@ pub fn template() -> Option<V> {
         json!({
             "id":"desktop","name":"desktop","title":"Linux Desktop","group":"Desktop",
             "description":"X11 桌面、NEdit 文本编辑器与项目终端",
-            "builtIn":true,"status":"ready","image":"relay:desktop","_image":image,
-            "startCommand":"exec /usr/bin/relay-desktop",
+            "builtIn":true,"status":"ready","image":"opensandbox:desktop","_image":image,
+            "startCommand":"exec /usr/bin/opensandbox-desktop",
             "readyCommand":"DISPLAY=:9 xdotool getdisplaygeometry",
             "volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":[]}
         }),

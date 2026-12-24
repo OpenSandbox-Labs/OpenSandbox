@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const assert = require('node:assert/strict')
 assert.equal(process.platform,'linux')
 assert.equal(process.getuid(),1000)
-assert.ok(fs.existsSync('/bin/relay-guest'))
+assert.ok(fs.existsSync('/bin/opensandbox-guest'))
 const {chromium} = require('/opt/browser/playwright-core')
 const url='http://127.0.0.1:8000/playwright.html'
 fs.writeFileSync('public/playwright.html',`<!doctype html><meta charset=utf-8>

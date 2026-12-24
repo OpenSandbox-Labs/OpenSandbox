@@ -2,8 +2,8 @@
 import { execFileSync } from 'node:child_process'
 import { assert, client } from './runtime.mjs'
 
-assert.equal(process.env.RELAY_EXECUTOR, 'kubernetes')
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.equal(process.env.OPENSANDBOX_EXECUTOR, 'kubernetes')
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const user = await client()
 let sid
 try {
@@ -11,7 +11,7 @@ try {
   assert.match(sid, /^rl-[a-f0-9]{20}$/)
   for (const args of [['tests/ack-ops.mjs'], ['tests/browser.mjs', 'pools']]) {
     execFileSync(process.execPath, args, {
-      env: { ...process.env, RELAY_ACK_EXPECT_SESSION: sid }, stdio: 'inherit', timeout: 120000,
+      env: { ...process.env, OPENSANDBOX_ACK_EXPECT_SESSION: sid }, stdio: 'inherit', timeout: 120000,
     })
   }
 } finally {

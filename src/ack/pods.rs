@@ -5,7 +5,7 @@ use std::collections::HashMap;
 fn owner() -> String {
     digest(format!(
         "{}{}/{}",
-        crate::store::env_or("RELAY_K8S_CONTROLLER", ""),
+        crate::store::env_or("OPENSANDBOX_K8S_CONTROLLER", ""),
         crate::store::scope(),
         crate::store::node_id()
     ))[..24]
@@ -14,7 +14,7 @@ fn owner() -> String {
 
 fn selector() -> String {
     format!(
-        "app.kubernetes.io/name=relay-sandbox,relay.io/controller={}",
+        "app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/controller={}",
         owner()
     )
 }
@@ -26,36 +26,36 @@ fn valid_image(image: &str) -> bool {
 }
 
 fn manifest(e: &Engine, s: &Session) -> Result<V> {
-    let image = std::env::var("RELAY_K8S_IMAGE").ok();
+    let image = std::env::var("OPENSANDBOX_K8S_IMAGE").ok();
     let bootstrap = image.is_none();
-    let image = image.unwrap_or_else(|| crate::store::env_or("RELAY_K8S_BOOTSTRAP_IMAGE", ""));
+    let image = image.unwrap_or_else(|| crate::store::env_or("OPENSANDBOX_K8S_BOOTSTRAP_IMAGE", ""));
     if !valid_image(&image) {
         return Err(Fault::worker("Kubernetes 执行池需要固定摘要的运行镜像"));
     }
     let shape = s.cfg.shape;
     let resources = json!({"cpu":format!("{}m",(shape.cpu*1000.).round() as u64),"memory":format!("{}Mi",shape.memory)});
     // 只有受信启动器创建嵌套挂载和用户命名空间。无宿主目录、特权容器、宿主网络或集群令牌。
-    let mut container = json!({"name":"runtime","image":image,"imagePullPolicy":"IfNotPresent","workingDir":"/relay",
-        "env":[{"name":"RELAY_SANDBOX_POD","value":"1"},{"name":"RELAY_POD_SESSION","value":s.id}],
+    let mut container = json!({"name":"runtime","image":image,"imagePullPolicy":"IfNotPresent","workingDir":"/opensandbox",
+        "env":[{"name":"OPENSANDBOX_SANDBOX_POD","value":"1"},{"name":"OPENSANDBOX_POD_SESSION","value":s.id}],
         "securityContext":{"capabilities":{"add":["SYS_ADMIN","SYS_PTRACE","NET_ADMIN","SYS_CHROOT","SETPCAP","SYS_RESOURCE","DAC_READ_SEARCH"]},
             "seccompProfile":{"type":"Unconfined"}},
         "resources":{"limits":resources,"requests":resources},
         "resizePolicy":[{"resourceName":"cpu","restartPolicy":"NotRequired"},{"resourceName":"memory","restartPolicy":"NotRequired"}],
         // 缩短启动标记写入后等待下一次就绪检查的时间，仍需同时确认运行文件可执行。
-        "readinessProbe":{"exec":{"command":["/bin/sh","-ec","test -x /relay/relay && test -f /tmp/relay-ready"]},"periodSeconds":1,"timeoutSeconds":3,"failureThreshold":3}
+        "readinessProbe":{"exec":{"command":["/bin/sh","-ec","test -x /opensandbox/opensandbox && test -f /tmp/opensandbox-ready"]},"periodSeconds":1,"timeoutSeconds":3,"failureThreshold":3}
     });
     // Ubuntu 默认容器策略禁止挂载。单机仅为受信启动器选择安装时加载的独立策略。
-    if crate::store::env_or("RELAY_SINGLE_NODE", "") == "1" {
+    if crate::store::env_or("OPENSANDBOX_SINGLE_NODE", "") == "1" {
         container["securityContext"]["appArmorProfile"] =
-            json!({"type":"Localhost","localhostProfile":"relay-runner"});
+            json!({"type":"Localhost","localhostProfile":"opensandbox-runner"});
     }
     // 临时层用于捕获状态及已核准的只读应用，不等于租户可写工作盘。仅 CPU/内存参与原地变配。
     container["resources"]["requests"]["ephemeral-storage"] = json!("128Mi");
     container["resources"]["limits"]["ephemeral-storage"] = json!("6Gi");
     let mut spec = json!({"restartPolicy":"Never","terminationGracePeriodSeconds":2,"automountServiceAccountToken":false,"enableServiceLinks":false,
-        "nodeSelector":{"kubernetes.io/arch":"amd64","relay.io/runtime":"gvisor"},
-        "tolerations":[{"key":"relay.io/runtime","operator":"Equal","value":"gvisor","effect":"NoSchedule"}]});
-    if bootstrap && let Ok(claim) = std::env::var("RELAY_K8S_IMAGE_PVC") {
+        "nodeSelector":{"kubernetes.io/arch":"amd64","opensandbox.io/runtime":"gvisor"},
+        "tolerations":[{"key":"opensandbox.io/runtime","operator":"Equal","value":"gvisor","effect":"NoSchedule"}]});
+    if bootstrap && let Ok(claim) = std::env::var("OPENSANDBOX_K8S_IMAGE_PVC") {
         // 未发布的新版本不能抢用旧目录。恢复旧会话时始终按原镜像摘要定位两个只读层。
         if !safe_id(&s.cfg.image) {
             return Err(Fault::bad("镜像标识无效"));
@@ -84,18 +84,18 @@ fn manifest(e: &Engine, s: &Session) -> Result<V> {
         container["command"] = json!(["/bin/sh", "-ec", include_str!("../../deploy/ack/cache.sh")]);
     } else if bootstrap {
         // 临时发布通道只适用于还没有私有镜像仓库的环境，签名链接仅驻留在 Secret 中。
-        let name = crate::store::env_or("RELAY_K8S_RELEASE", "relay-runtime-release");
+        let name = crate::store::env_or("OPENSANDBOX_K8S_RELEASE", "opensandbox-runtime-release");
         spec["volumes"] =
             json!([{"name":"release","secret":{"secretName":name,"defaultMode":256}}]);
         container["volumeMounts"] =
             json!([{"name":"release","mountPath":"/run/release","readOnly":true}]);
         container["command"] = json!(["/bin/sh", "-ec", include_str!("../../deploy/ack/boot.sh")]);
     }
-    if let Ok(secret) = std::env::var("RELAY_K8S_PULL_SECRET") {
+    if let Ok(secret) = std::env::var("OPENSANDBOX_K8S_PULL_SECRET") {
         spec["imagePullSecrets"] = json!([{"name":secret}]);
     }
     let previous = e.bundle(&s.id).join("last-node");
-    if previous.is_file() && std::env::var("RELAY_K8S_SPREAD_RESTORE").as_deref() == Ok("1") {
+    if previous.is_file() && std::env::var("OPENSANDBOX_K8S_SPREAD_RESTORE").as_deref() == Ok("1") {
         // 演练迁移时强制避开上一节点。常规恢复交由调度器依据可用容量放置。
         spec["affinity"] = json!({"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{
             "nodeSelectorTerms":[{"matchExpressions":[{"key":"kubernetes.io/hostname","operator":"NotIn","values":[fs::read_to_string(previous)?]}]}]}}});
@@ -108,8 +108,8 @@ fn manifest(e: &Engine, s: &Session) -> Result<V> {
             "podAffinityTerm":{
                 "topologyKey":"kubernetes.io/hostname",
                 "labelSelector":{"matchLabels":{
-                    "app.kubernetes.io/name":"relay-image-cache",
-                    "relay.io/cache-digest":&sum[..32]
+                    "app.kubernetes.io/name":"opensandbox-image-cache",
+                    "opensandbox.io/cache-digest":&sum[..32]
                 }}
             }
         }]
@@ -117,8 +117,8 @@ fn manifest(e: &Engine, s: &Session) -> Result<V> {
     spec["containers"] = json!([container]);
     Ok(
         json!({"apiVersion":"v1","kind":"Pod","metadata":{"name":pod_name(&s.id),"namespace":crate::pools::executor_namespace()?,
-        "labels":{"app.kubernetes.io/name":"relay-sandbox","app.kubernetes.io/managed-by":"relay",
-            "relay.io/controller":owner(),"relay.io/session":s.id,"relay.io/generation":(s.generation+1).to_string()}},
+        "labels":{"app.kubernetes.io/name":"opensandbox-sandbox","app.kubernetes.io/managed-by":"opensandbox",
+            "opensandbox.io/controller":owner(),"opensandbox.io/session":s.id,"opensandbox.io/generation":(s.generation+1).to_string()}},
         "spec":spec}),
     )
 }
@@ -128,9 +128,9 @@ fn checked(pod: &V, sid: &str) -> Result<()> {
     if !safe_id(sid)
         || !sid.starts_with("rl-")
         || meta["name"] != pod_name(sid)
-        || meta["labels"]["relay.io/controller"] != owner()
-        || meta["labels"]["relay.io/session"] != sid
-        || meta["labels"]["app.kubernetes.io/name"] != "relay-sandbox"
+        || meta["labels"]["opensandbox.io/controller"] != owner()
+        || meta["labels"]["opensandbox.io/session"] != sid
+        || meta["labels"]["app.kubernetes.io/name"] != "opensandbox-sandbox"
         || !meta["uid"].is_string()
     {
         return Err(Fault::conflict("Pod 归属不匹配，已阻止操作"));
@@ -235,7 +235,7 @@ pub(super) fn remove(e: &Engine, sid: &str) -> Result<()> {
             return Err(Fault::conflict("Pod 代次不符，未执行删除"));
         }
     }
-    let filter = format!("{},relay.io/session={sid}", selector());
+    let filter = format!("{},opensandbox.io/session={sid}", selector());
     // 接管时本地标记可能丢失，按服务端归属回收；Pod 丢失时同样清理遗留策略。
     if dir.join("vpa").try_exists()?
         || (vpa::enabled()
@@ -282,7 +282,7 @@ pub(super) fn inventory(e: &Engine) -> Result<Vec<String>> {
     let doc: V = serde_json::from_slice(&out.stdout)?;
     let mut rows = HashMap::new();
     for pod in doc["items"].as_array().ok_or_else(offline)? {
-        let sid = pod["metadata"]["labels"]["relay.io/session"]
+        let sid = pod["metadata"]["labels"]["opensandbox.io/session"]
             .as_str()
             .ok_or_else(offline)?;
         checked(pod, sid)?;

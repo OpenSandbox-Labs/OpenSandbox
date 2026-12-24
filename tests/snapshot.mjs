@@ -5,19 +5,19 @@ import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, request, root } from './runtime.mjs'
 
-const ns = process.env.RELAY_NAMESPACE
-assert.match(ns, /^relay_test_[a-f0-9]{12}$/)
-assert.equal(root, 'http://127.0.0.1:'+process.env.RELAY_PORT)
+const ns = process.env.OPENSANDBOX_NAMESPACE
+assert.match(ns, /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(root, 'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const u = await client(), outsider = await client('other')
 const initial = await u.quota()
 const suffix = randomBytes(5).toString('hex')
 const marker = 'sensitive-' + randomBytes(24).toString('hex')
-const dir = join(process.env.RELAY_STATE, 'runs', ns, 'worker', process.env.RELAY_NODE || 'node-local')
+const dir = join(process.env.OPENSANDBOX_STATE, 'runs', ns, 'worker', process.env.OPENSANDBOX_NODE || 'node-local')
 const js = async (box, code) => (await box.runCode(code, { language: 'javascript' })).text
 const fails = (promise, status) => assert.rejects(promise, e => e.status === status)
 const volume = await u.ui('volumes', { name: 'shared-' + suffix, sizeMB: 32 })
 const mount = { name: volume.id, path: '/mnt/data', subPath: 'reports/today', readOnly: true }
-const onCluster = process.env.RELAY_EXECUTOR === 'kubernetes'
+const onCluster = process.env.OPENSANDBOX_EXECUTOR === 'kubernetes'
 const seed = await Sandbox.create({ ...u.opts, volumeMounts: { '/mnt/shared': volume.id } })
 await seed.commands.run('mkdir -p /mnt/shared/reports/today; echo first >/mnt/shared/reports/today/note; echo parent >/mnt/shared/reports/other; ln -s reports /mnt/shared/alias')
 for (const subPath of ['/tmp', 'reports/..', '../x', 'reports//today']) {

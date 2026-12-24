@@ -1,8 +1,8 @@
-// 使用独立测试工作区，验证官方 ROA 路径与 Relay 的构建、实例创建和权限边界。
+// 使用独立测试工作区，验证官方 ROA 路径与 OpenSandbox 的构建、实例创建和权限边界。
 import { randomBytes } from 'node:crypto'
 import { assert, client } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const [owner, other] = await Promise.all([client(), client('other')])
 const root = '/pop/2026-08-20/templates'
 const name = 'pop-' + randomBytes(6).toString('hex')
@@ -15,7 +15,7 @@ const steps = [
 ]
 const runtimeConfig = {
   cpu: 0.5, memorySize: 256, diskSize: 64,
-  sandboxConfig: {image:'relay:python-node', steps, startCommand:'echo first > version', readyCommand:'test -f built && grep -q first version'}
+  sandboxConfig: {image:'opensandbox:python-node', steps, startCommand:'echo first > version', readyCommand:'test -f built && grep -q first version'}
 }
 const input = {teamID:'demo', name, runtimeConfig}
 const reject = (fn, status) => assert.rejects(fn, e => e.status === status)

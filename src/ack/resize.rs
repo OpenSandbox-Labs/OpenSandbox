@@ -55,7 +55,7 @@ fn runtime(pod: &V) -> &V {
 fn check_identity(pod: &V, sid: &str) -> Result<()> {
     let container = &pod["spec"]["containers"][0];
     let status = runtime(pod);
-    if pod["metadata"]["labels"]["relay.io/session"] != sid
+    if pod["metadata"]["labels"]["opensandbox.io/session"] != sid
         || !pod["metadata"]["uid"].is_string()
         || !pod["metadata"]["resourceVersion"].is_string()
         || !pod["metadata"]["generation"].is_u64()
@@ -84,8 +84,8 @@ fn check_identity(pod: &V, sid: &str) -> Result<()> {
 
 fn unchanged(original: &V, current: &V) -> bool {
     original["metadata"]["uid"] == current["metadata"]["uid"]
-        && original["metadata"]["labels"]["relay.io/session"]
-            == current["metadata"]["labels"]["relay.io/session"]
+        && original["metadata"]["labels"]["opensandbox.io/session"]
+            == current["metadata"]["labels"]["opensandbox.io/session"]
         && runtime(original)["containerID"] == runtime(current)["containerID"]
         && runtime(original)["restartCount"] == runtime(current)["restartCount"]
         && current["metadata"]["deletionTimestamp"].is_null()
@@ -251,18 +251,18 @@ mod tests {
     #[test]
     #[ignore = "需显式运行 tests/ack-resize.sh"]
     fn live() {
-        let sid = std::env::var("RELAY_RESIZE_TEST_SID").unwrap();
+        let sid = std::env::var("OPENSANDBOX_RESIZE_TEST_SID").unwrap();
         assert!(sid.starts_with("resize-"));
         let name = super::super::pod_name(&sid);
         let original = get(&name).unwrap();
         assert_eq!(
             original["metadata"]["uid"],
-            std::env::var("RELAY_RESIZE_TEST_UID").unwrap()
+            std::env::var("OPENSANDBOX_RESIZE_TEST_UID").unwrap()
         );
-        assert_eq!(original["metadata"]["labels"]["relay.io/resize-test"], sid);
+        assert_eq!(original["metadata"]["labels"]["opensandbox.io/resize-test"], sid);
         let [before, target]: [Shape; 2] =
-            serde_json::from_str(&std::env::var("RELAY_RESIZE_TEST_SHAPES").unwrap()).unwrap();
-        let mode = std::env::var("RELAY_RESIZE_TEST_CASE").unwrap();
+            serde_json::from_str(&std::env::var("OPENSANDBOX_RESIZE_TEST_SHAPES").unwrap()).unwrap();
+        let mode = std::env::var("OPENSANDBOX_RESIZE_TEST_CASE").unwrap();
         if before.memory > target.memory {
             // 与生产入口使用同一缩容判定，样本取自刚刚写入测试数据的真实 cgroup。
             let sample = super::super::exec(&sid)

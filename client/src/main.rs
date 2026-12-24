@@ -1,5 +1,5 @@
 use clap::Parser;
-use relay_client::{Client, Error, Result};
+use opensandbox_client::{Client, Error, Result};
 use serde_json::json;
 use std::{
     fs::File,
@@ -10,9 +10,9 @@ use std::{
 
 #[derive(Parser)]
 #[command(
-    name = "relayctl",
+    name = "opensandboxctl",
     version,
-    about = "Relay 沙箱客户端。读取 RELAY_URL 和 E2B_API_KEY，输出 JSON。"
+    about = "OpenSandbox 沙箱客户端。读取 OPENSANDBOX_URL 和 E2B_API_KEY，输出 JSON。"
 )]
 enum Command {
     /// 创建沙箱，可用相同幂等键和参数找回结果

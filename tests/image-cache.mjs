@@ -7,10 +7,10 @@ import {createServer} from 'node:net'
 import {join,resolve} from 'node:path'
 import {assert,client,save,until} from './runtime.mjs'
 
-const env=process.env,ns=env.RELAY_NAMESPACE,source=env.RELAY_NODE||'node-local'
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
-assert.equal(env.RELAY_EXECUTOR||'local','local')
-const state=resolve(env.RELAY_STATE),bin='./target/debug/relay'
+const env=process.env,ns=env.OPENSANDBOX_NAMESPACE,source=env.OPENSANDBOX_NODE||'node-local'
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(env.OPENSANDBOX_EXECUTOR||'local','local')
+const state=resolve(env.OPENSANDBOX_STATE),bin='./target/debug/opensandbox'
 const [tenant,other,admin]=await Promise.all([client(),client('other'),client('admin')])
 const team=(await tenant.ui('me')).team
 const name='cache-'+randomBytes(5).toString('hex'),target=name+'-b'
@@ -77,8 +77,8 @@ try{
   await new Promise(done=>probe.close(done))
   for(const key of ['pg-user','redis-token','worker.key','session.key'])
     writeFileSync(join(tmp,key),readFileSync(join(state,key)),{mode:0o600})
-  worker=spawn(bin,['worker'],{env:{...env,RELAY_STATE:tmp,RELAY_CONFIG_DIR:tmp,
-    RELAY_NODE:target,RELAY_WORKER_PORT:String(port),RELAY_POOL_ID:original.pool},stdio:'inherit'})
+  worker=spawn(bin,['worker'],{env:{...env,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
+    OPENSANDBOX_NODE:target,OPENSANDBOX_WORKER_PORT:String(port),OPENSANDBOX_POOL_ID:original.pool},stdio:'inherit'})
   await until(async()=>{
     assert.equal(worker.exitCode,null,'第二个 Worker 提前退出')
     return (await nodes()).some(n=>n.id===target&&n.online&&n.schedulable)

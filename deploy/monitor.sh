@@ -3,13 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-state="${RELAY_STATE:-$PWD/.state}"
-port="${RELAY_PORT:-18789}"
-prom="${RELAY_PROMETHEUS_PORT:-19090}"
-am="${RELAY_ALERTMANAGER_PORT:-19093}"
-grafana="${RELAY_GRAFANA_PORT:-13000}"
-node="${RELAY_NODE_EXPORTER_PORT:-19100}"
-exporter="${RELAY_EXPORTER_PORT:-19101}"
+state="${OPENSANDBOX_STATE:-$PWD/.state}"
+port="${OPENSANDBOX_PORT:-18789}"
+prom="${OPENSANDBOX_PROMETHEUS_PORT:-19090}"
+am="${OPENSANDBOX_ALERTMANAGER_PORT:-19093}"
+grafana="${OPENSANDBOX_GRAFANA_PORT:-13000}"
+node="${OPENSANDBOX_NODE_EXPORTER_PORT:-19100}"
+exporter="${OPENSANDBOX_EXPORTER_PORT:-19101}"
 # 端口会写入配置模板，不能把任意字符串解释成目标地址或新的通知规则。
 for number in "$port" "$prom" "$am" "$grafana" "$node" "$exporter";do
   [[ "$number" =~ ^[1-9][0-9]{0,4}$ && "$number" -le 65535 ]] || { echo "监控端口无效" >&2;exit 2; }
@@ -20,9 +20,9 @@ exec 8>"$state/monitor.lock"
 flock 8
 [[ "$(stat -c '%u %a' "$state")" = "0 700" ]] || exit 1
 project=$(cat "$state/project")
-[[ "$project" =~ ^relay-[a-f0-9]{10}$ ]] || exit 1
+[[ "$project" =~ ^opensandbox-[a-f0-9]{10}$ ]] || exit 1
 if [[ ! -f "$state/monitor-home" ]];then
-  base="${RELAY_MON_BASE:-/var/lib}"
+  base="${OPENSANDBOX_MON_BASE:-/var/lib}"
   dir="$base/$project-monitor"
   mkdir -m 0711 -- "$dir"
   echo "$dir" > "$state/monitor-home"
@@ -103,7 +103,7 @@ install_one() {
   fi
   chmod 755 "$bin/$app"
   touch "$dir/$app.$digest"
-  if [[ "${RELAY_MON_KEEP_CACHE:-0}" != 1 ]];then rm -f "$tgz";fi
+  if [[ "${OPENSANDBOX_MON_KEEP_CACHE:-0}" != 1 ]];then rm -f "$tgz";fi
 }
 install_one node_exporter 1.13.1 5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477 96d82b3b261803f89815b325601cbbc58f49cd8265617bfde1527211934bdd48
 install_one prometheus 3.17.0 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427 149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04
@@ -123,10 +123,10 @@ if ! setpriv --reuid "$uid" --regid "$uid" --clear-groups -- test -x "$dir";then
 fi
 cp deploy/monitor/rules.yml "$config/"
 cp deploy/monitor/{runtime,capacity,tenants}.json "$config/dashboards/"
-if [[ ${RELAY_EXECUTOR:-local} == kubernetes ]]; then
+if [[ ${OPENSANDBOX_EXECUTOR:-local} == kubernetes ]]; then
   cp deploy/monitor/ack.json "$config/dashboards/"
 else
-  # 升级会复用监控目录。只撤下 Relay 提供的集群看板，交给 Grafana 同步数据库。
+  # 升级会复用监控目录。只撤下 OpenSandbox 提供的集群看板，交给 Grafana 同步数据库。
   rm -f "$config/dashboards/ack.json"
 fi
 render() {
@@ -136,8 +136,8 @@ render() {
 render prometheus.yml prometheus.yml
 render alertmanager.yml alertmanager.yml
 render grafana.ini grafana.ini
-render dashboards.yml grafana/dashboards/relay.yml
-render datasources.yml grafana/datasources/relay.yml
+render dashboards.yml grafana/dashboards/opensandbox.yml
+render datasources.yml grafana/datasources/opensandbox.yml
 chown -R "0:$uid" "$config"
 chmod -R u=rwX,g=rX,o= "$config"
 "$bin/promtool" check config "$config/prometheus.yml"

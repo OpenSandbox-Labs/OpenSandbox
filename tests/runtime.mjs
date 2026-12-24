@@ -4,17 +4,17 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 export { assert, sleep }
-export const root = process.env.RELAY_URL || 'http://127.0.0.1:18789'
-const cluster = process.env.RELAY_EXECUTOR === 'kubernetes'
-const state = process.env.RELAY_STATE || '.state'
-const namespace = process.env.RELAY_NAMESPACE || 'relay'
-assert.match(namespace,/^relay(_test_[a-f0-9]+)?$/)
+export const root = process.env.OPENSANDBOX_URL || 'http://127.0.0.1:18789'
+const cluster = process.env.OPENSANDBOX_EXECUTOR === 'kubernetes'
+const state = process.env.OPENSANDBOX_STATE || '.state'
+const namespace = process.env.OPENSANDBOX_NAMESPACE || 'opensandbox'
+assert.match(namespace,/^opensandbox(_test_[a-f0-9]+)?$/)
 assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/)
 const port = new URL(root).port
 const instance = readFileSync(state+'/runs/'+namespace+'/api-'+port+'.instance','utf8').trim()
 export async function testReplica(){
-  assert.match(namespace,/^relay_test_[a-f0-9]{12}$/)
-  const other=process.env.RELAY_SECOND_PORT
+  assert.match(namespace,/^opensandbox_test_[a-f0-9]{12}$/)
+  const other=process.env.OPENSANDBOX_SECOND_PORT
   assert.match(other,/^[1-5][0-9]{4}$/)
   const origin='http://127.0.0.1:'+other
   const mark=readFileSync(state+'/runs/'+namespace+'/api-'+other+'.instance','utf8').trim()
@@ -37,7 +37,7 @@ export async function until(fn, label, seconds=20) {
   throw new Error(label+' 超时')
 }
 export function save(name, result) {
-  const path=process.env.RELAY_REPORT_DIR||'.cache'
+  const path=process.env.OPENSANDBOX_REPORT_DIR||'.cache'
   mkdirSync(path,{recursive:true})
   writeFileSync(path+'/'+name+'.json',JSON.stringify(result,null,2)+'\n',{mode:0o600})
 }
@@ -63,8 +63,8 @@ export async function client(role='demo'){
   const apiKey=readFileSync(state+'/'+(admin?'admin':role)+'.key','utf8').trim()
   const headers=admin?{'x-admin-key':apiKey}:{'x-api-key':apiKey}
   const {ticket}=await request(admin?'/admin/tickets':'/ops/tickets',headers,admin?{role}:{})
-  const {session}=await request('/ops/login',{'x-relay-ticket':ticket},{})
-  const login={'x-relay-session':session}
+  const {session}=await request('/ops/login',{'x-opensandbox-ticket':ticket},{})
+  const login={'x-opensandbox-session':session}
   const api=(path,body,method,extra={},allowed=[])=>request(path,{...headers,...extra},body,method,allowed)
   const ui=(path,body,method)=>request((admin?'/admin/api/':'/console/')+path,login,body,method)
   return {

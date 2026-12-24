@@ -5,11 +5,11 @@ import { arch, availableParallelism, cpus, release, totalmem } from 'node:os'
 import { resolve } from 'node:path'
 import { assert, client, save, sleep, timed, until } from './runtime.mjs'
 
-const namespace = process.env.RELAY_NAMESPACE || ''
-assert.match(namespace, /^relay_test_[a-f0-9]{12}$/)
-const rounds = Number(process.env.RELAY_SOAK_ROUNDS || 4)
+const namespace = process.env.OPENSANDBOX_NAMESPACE || ''
+assert.match(namespace, /^opensandbox_test_[a-f0-9]{12}$/)
+const rounds = Number(process.env.OPENSANDBOX_SOAK_ROUNDS || 4)
 assert.ok(Number.isSafeInteger(rounds) && rounds >= 2)
-const root = resolve(process.env.RELAY_STATE || '.state', 'runs', namespace, 'worker', process.env.RELAY_NODE || 'node-local')
+const root = resolve(process.env.OPENSANDBOX_STATE || '.state', 'runs', namespace, 'worker', process.env.OPENSANDBOX_NODE || 'node-local')
 const read = file => readFileSync(file, 'utf8').trim()
 const users = await Promise.all(['demo', 'other'].map(client))
 const started = performance.now()

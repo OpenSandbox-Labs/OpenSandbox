@@ -6,7 +6,7 @@ use serde_json::{Value as V, json};
 use std::{net::IpAddr, time::Duration};
 
 pub fn executor_namespace() -> Result<String> {
-    let ns = env_or("RELAY_K8S_NAMESPACE", "relay-sandboxes");
+    let ns = env_or("OPENSANDBOX_K8S_NAMESPACE", "opensandbox-sandboxes");
     if !(1..=63).contains(&ns.len())
         || !ns
             .bytes()
@@ -24,9 +24,9 @@ pub async fn registration(tx: &mut Tx<'_>, node: &str) -> Result<String> {
             .bind(node)
             .fetch_optional(&mut **tx)
             .await?;
-    let requested = std::env::var("RELAY_POOL_ID").ok();
+    let requested = std::env::var("OPENSANDBOX_POOL_ID").ok();
     // SSH 安装参数只决定首次归属，重启时跟随管理员在数据库中完成的迁移。
-    if std::env::var("RELAY_REMOTE_WORKER").as_deref() == Ok("1")
+    if std::env::var("OPENSANDBOX_REMOTE_WORKER").as_deref() == Ok("1")
         && let Some(current) = &existing
     {
         return Ok(current.clone());
@@ -344,12 +344,12 @@ async fn probe(st: &Store, key: &str, kind: &str, cfg: &V, token: Option<Vec<u8>
     }
     let base = cfg["endpoint"].as_str().ok_or_else(Fault::absent)?;
     // 仅信任部署管理员显式批准的控制面地址。防止用户输入被转发到本机、元数据或其他内网服务。
-    if !env_or("RELAY_CLUSTER_ENDPOINTS", "")
+    if !env_or("OPENSANDBOX_CLUSTER_ENDPOINTS", "")
         .split(',')
         .any(|s| s.trim().trim_end_matches('/') == base)
     {
         return Err(Fault::bad(
-            "该地址未加入 RELAY_CLUSTER_ENDPOINTS，尚未发送任何凭据",
+            "该地址未加入 OPENSANDBOX_CLUSTER_ENDPOINTS，尚未发送任何凭据",
         ));
     }
     let host = url::Url::parse(base)

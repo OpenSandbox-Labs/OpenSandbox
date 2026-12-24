@@ -8,12 +8,12 @@ import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const env=process.env
-const base=env.RELAY_URL
+const base=env.OPENSANDBOX_URL
 const poolsOnly=process.argv[2]==="pools"
-assert.match(env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(base,/^http:\/\/127\.0\.0\.1:[1-5][0-9]{4}$/)
-if(!poolsOnly)assert.match(env.RELAY_TEST_SMTP,/^[1-5][0-9]{4}$/)
-const marker=readFileSync(env.RELAY_STATE+'/runs/'+env.RELAY_NAMESPACE+'/api-'+new URL(base).port+'.instance','utf8').trim()
+if(!poolsOnly)assert.match(env.OPENSANDBOX_TEST_SMTP,/^[1-5][0-9]{4}$/)
+const marker=readFileSync(env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE+'/api-'+new URL(base).port+'.instance','utf8').trim()
 assert.ok(marker&&(await (await fetch(base+'/readyz',{redirect:'error'})).json()).instance===marker)
 const path='.cache/screens'
 mkdirSync(path,{recursive:true})
@@ -43,10 +43,10 @@ const smtp=createServer(socket=>{
   })
 })
 if(!poolsOnly){
-  smtp.listen(Number(env.RELAY_TEST_SMTP),'127.0.0.1')
+  smtp.listen(Number(env.OPENSANDBOX_TEST_SMTP),'127.0.0.1')
   await once(smtp,'listening')
 }
-const exe=[env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+const exe=[env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
 const faults=[]
 let browser,phase=''
 const button=(p,name)=>p.getByRole('button',{name,exact:true})
@@ -75,7 +75,7 @@ async function page(){
   return p
 }
 async function adminPage(){
-  const key=readFileSync(env.RELAY_STATE+'/admin.key','utf8').trim()
+  const key=readFileSync(env.OPENSANDBOX_STATE+'/admin.key','utf8').trim()
   const res=await fetch(base+'/admin/tickets',{method:'POST',headers:{'x-admin-key':key,'content-type':'application/json'},body:'{"role":"admin"}'})
   assert.equal(res.status,200)
   const p=await page()
@@ -87,14 +87,14 @@ async function adminPage(){
 }
 async function checkRegion(p){
   const header=p.locator('header').first()
-  await text(header,env.RELAY_REGION||'local')
+  await text(header,env.OPENSANDBOX_REGION||'local')
   assert.equal(await header.getByText('本地节点',{exact:true}).count(),0)
 }
 async function checkPools(admin){
   await nav(admin,'告警与值班')
   await checkRegion(admin)
   const [ack]=await Promise.all([admin.waitForResponse(base+'/admin/api/ack'),nav(admin,'资源池与节点')])
-  if(env.RELAY_EXECUTOR==='kubernetes'){
+  if(env.OPENSANDBOX_EXECUTOR==='kubernetes'){
     const cluster=button(admin,'Kubernetes 执行集群')
     await cluster.waitFor()
     assert.equal(await cluster.getAttribute('aria-pressed'),'true')
@@ -118,7 +118,7 @@ async function checkPools(admin){
     const search=field(admin,'搜索节点、Pod 或沙箱 ID')
     assert.ok(await search.inputValue())
     assert.equal(await rows.count(),1)
-    const session=env.RELAY_ACK_EXPECT_SESSION
+    const session=env.OPENSANDBOX_ACK_EXPECT_SESSION
     await search.fill(session||'')
     // 空集群也可验收。已有沙箱时，确认 Pod 详情在当前页展开，不改变调度状态。
     const pod=admin.locator('[data-list="ack.pods"] tbody tr').first().getByRole('button').first()
@@ -206,7 +206,7 @@ try {
   if(poolsOnly){
     await step('租户实例页显示配置地域',async()=>{
       // 与验收实例的管理端使用不同的浏览器上下文，避免复用运维会话。
-      const key=readFileSync(env.RELAY_STATE+'/demo.key','utf8').trim()
+      const key=readFileSync(env.OPENSANDBOX_STATE+'/demo.key','utf8').trim()
       const res=await fetch(base+'/ops/tickets',{method:'POST',headers:{'x-api-key':key,'content-type':'application/json'},body:'{}',redirect:'error'})
       assert.ok(res.ok)
       const tenant=await page()
@@ -220,7 +220,7 @@ try {
   await step('管理员通过表单验证并保存测试发件服务，响应不回显凭据',async()=>{
     admin=await adminPage()
     await click(admin,'配置发件邮箱')
-    await field(dialog(admin),'发件邮箱').fill('relay@portal.test')
+    await field(dialog(admin),'发件邮箱').fill('opensandbox@portal.test')
     await field(dialog(admin),'Google 应用专用密码').fill(randomBytes(8).toString('hex'))
     await click(dialog(admin),'验证并保存')
     await text(admin,'已配置')

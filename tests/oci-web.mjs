@@ -5,7 +5,7 @@ import { assert,request,root,until } from './runtime.mjs'
 // 使用与导入专项相同的真实产物；页面必须只让用户选择已发布的摘要。
 export async function verifyCatalog(a,title,artifact){
   const name=title+'-ui'
-  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
+  const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(p=>p&&existsSync(p))
   const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-sync','--disable-default-apps','--disable-extensions','--disable-gpu']})
   const issues=[]
   try {

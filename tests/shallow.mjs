@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert,client,request,root,sleep,testReplica,until } from './runtime.mjs'
 
-const {RELAY_NAMESPACE:ns,RELAY_STATE:state,RELAY_NODE:node='node-local'}=process.env
-assert.match(ns,/^relay_test_[a-f0-9]{12}$/)
+const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_NODE:node='node-local'}=process.env
+assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
 assert.match(node,/^[a-zA-Z0-9_-]+$/)
-assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const dir=join(state,'runs',ns,'worker',node)
 const replica=await testReplica()
 const u=await client(),other=await client('other'),admin=await client('admin')
@@ -172,7 +172,7 @@ try{
   await denied(u.ui('sandboxes/'+shared+'/debug-key',{seconds:60}),403)
   await denied(request(links,u.login,{}),409)
   assert.deepEqual(await request(links,u.login),[])
-  const visit=()=>request('/shared-preview',{'x-relay-share':grant.token})
+  const visit=()=>request('/shared-preview',{'x-opensandbox-share':grant.token})
   await denied(visit(),404)
   assert.equal(runtime(shared),'paused')
   await resume(shared)

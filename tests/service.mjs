@@ -12,8 +12,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { assert, client, request, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE,/^relay_test_[a-f0-9]+$/)
-const tlsPort = Number(process.env.RELAY_TLS_PORT)
+assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]+$/)
+const tlsPort = Number(process.env.OPENSANDBOX_TLS_PORT)
 const base = 'ports-'+randomUUID()+'.test'
 const demo = await client(), other = await client('other')
 const files = mkdtempSync(join(tmpdir(),'port-test-'))
@@ -83,7 +83,7 @@ function echoRpc(method) {
   // 示例消息为 protobuf StringValue。
   const encode=s=>Buffer.concat([Buffer.from([10,Buffer.byteLength(s)]),Buffer.from(s)])
   const decode=b=>b.subarray(2).toString()
-  const stream=rpc.makeServerStreamRequest('/relay.Echo/'+method,encode,decode,'grpc-ok',meta,{deadline:Date.now()+8000})
+  const stream=rpc.makeServerStreamRequest('/opensandbox.Echo/'+method,encode,decode,'grpc-ok',meta,{deadline:Date.now()+8000})
   return new Promise(resolve=>{
     const data=[]
     stream.on('data',v=>{
@@ -100,7 +100,7 @@ async function legacyImage(image){
   assert.match(image,/^[0-9a-f]{64}$/)
   const cwd=process.cwd()
   const old=join(files,'old')
-  const run=(dir,action)=>execFileSync(join(cwd,'target/debug/relay'),[action],{cwd:dir,stdio:'ignore'})
+  const run=(dir,action)=>execFileSync(join(cwd,'target/debug/opensandbox'),[action],{cwd:dir,stdio:'ignore'})
   mkdirSync(join(old,'.cache/images'),{recursive:true})
   for(const name of ['runsc','images/'+image])execFileSync('cp',['-al',join(cwd,'.cache',name),join(old,'.cache',name)])
   writeFileSync(join(old,'.cache/image'),image)
@@ -118,7 +118,7 @@ async function legacyImage(image){
   await until(async()=>{
     try {
       const r=await get('/','GET',undefined,{},8000)
-      return r.status===200 && r.text.includes('Relay')
+      return r.status===200 && r.text.includes('OpenSandbox')
     } catch {return false}
   },'旧镜像检查点恢复后的 GET 预览',12)
   assert.equal((await get('/','POST','',{},8000)).status,501)
@@ -130,7 +130,7 @@ async function legacyImage(image){
 try {
   domain=await demo.ui('domains',cert())
   key=await demo.ui('keys',{description:'test app port'})
-  if(process.env.RELAY_TEST_OLD_IMAGE)await legacyImage(process.env.RELAY_TEST_OLD_IMAGE)
+  if(process.env.OPENSANDBOX_TEST_OLD_IMAGE)await legacyImage(process.env.OPENSANDBOX_TEST_OLD_IMAGE)
   box=await request('/sandboxes',{'x-api-key':key.secret},{templateID:'node',memoryMB:384,timeout:180,idleSeconds:90,network:{allowedPorts}})
   const sid=box.sandboxID
   const tool=(type,args)=>demo.ui('sandboxes/'+sid+'/tool',{type,...args})
@@ -147,14 +147,14 @@ try {
     console.error('应用握手状态',last?.status, last?.text && JSON.parse(last.text).reason, '客体任务状态',state.running,state.exitCode)
     throw e
   }
-  const privateHeaders={cookie:secret,authorization:secret,'x-relay-worker':secret,'x-api-key':secret,'x-access-token':secret,'x-forwarded-host':secret}
+  const privateHeaders={cookie:secret,authorization:secret,'x-opensandbox-worker':secret,'x-api-key':secret,'x-access-token':secret,'x-forwarded-host':secret}
   for(const method of ['GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD']){
     const path='/echo?q=%E4%B8%AD%E6%96%87&v=2'
     const data=['POST','PUT','PATCH'].includes(method)?'请求正文':''
     const r=await get(path,method,data,privateHeaders)
     assert.equal(r.status,method==='POST'?201:200)
     assert.equal(r.headers['set-cookie'],undefined)
-    assert.equal(r.headers['x-relay-worker'],undefined)
+    assert.equal(r.headers['x-opensandbox-worker'],undefined)
     assert.equal(r.headers.etag,'"fixture"')
     if(method==='HEAD')assert.equal(r.text,'')
     else assert.deepEqual(JSON.parse(r.text),{method,path,host:'127.0.0.1:8070',body:data})

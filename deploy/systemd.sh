@@ -4,23 +4,23 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
-state=${RELAY_STATE:?请使用 ./relay systemd}
-scope=${RELAY_NAMESPACE:-relay}
+state=${OPENSANDBOX_STATE:?请使用 ./opensandbox systemd}
+scope=${OPENSANDBOX_NAMESPACE:-opensandbox}
 fail() { echo "$*" >&2; exit 1; }
 [[ $EUID == 0 && -d /run/systemd/system ]] || fail '需要以 root 在 systemd 主机上运行'
-[[ $scope =~ ^relay[a-z0-9_]{0,37}$ && $(stat -c '%u %a' "$state") == '0 700' ]] || fail '请检查状态目录和命名空间'
+[[ $scope =~ ^opensandbox[a-z0-9_]{0,31}$ && $(stat -c '%u %a' "$state") == '0 700' ]] || fail '请检查状态目录和命名空间'
 [[ $root =~ ^/[A-Za-z0-9_./+-]+$ && $state =~ ^/[A-Za-z0-9_./+-]+$ ]] || fail '托管安装目录和状态目录须使用不含空格的普通绝对路径'
 run="$state/runs/$scope"
 private="$run/systemd"
-bin="$root/target/debug/relay"
-if [[ $scope == relay_test_* ]]; then
+bin="$root/target/debug/opensandbox"
+if [[ $scope == opensandbox_test_* ]]; then
   # 验收只能写临时单元，禁止创建开机自启链接。
-  [[ $scope =~ ^relay_test_[a-f0-9]{12}$ ]] || fail '请使用随机验收命名空间'
+  [[ $scope =~ ^opensandbox_test_[a-f0-9]{12}$ ]] || fail '请使用随机验收命名空间'
   dir=/run/systemd/system
-  prefix="relay-test-${scope#relay_test_}"
+  prefix="opensandbox-test-${scope#opensandbox_test_}"
 else
   dir=/etc/systemd/system
-  prefix="relay-$(printf %s "$run" | sha256sum | cut -c1-12)"
+  prefix="opensandbox-$(printf %s "$run" | sha256sum | cut -c1-12)"
 fi
 units=("$prefix-worker.service" "$prefix-exporter.service" "$prefix-api.service")
 mkdir -p "$run"
@@ -39,30 +39,30 @@ verify() {
 
 environment() {
   local key value
-  export RELAY_STATE="$state" RELAY_NAMESPACE="$scope" RELAY_NODE="${RELAY_NODE:-node-local}"
-  export RELAY_PORT="${RELAY_PORT:-18789}" RELAY_WORKER_PORT="${RELAY_WORKER_PORT:-18790}"
-  export RELAY_TLS_PORT="${RELAY_TLS_PORT:-18443}" RELAY_EXPORTER_PORT="${RELAY_EXPORTER_PORT:-19101}"
-  [[ $RELAY_NODE =~ ^[a-zA-Z0-9_-]{1,80}$ ]] || fail '节点名无效'
-  for key in RELAY_PORT RELAY_WORKER_PORT RELAY_TLS_PORT RELAY_EXPORTER_PORT RELAY_PG_PORT RELAY_REDIS_PORT; do
+  export OPENSANDBOX_STATE="$state" OPENSANDBOX_NAMESPACE="$scope" OPENSANDBOX_NODE="${OPENSANDBOX_NODE:-node-local}"
+  export OPENSANDBOX_PORT="${OPENSANDBOX_PORT:-18789}" OPENSANDBOX_WORKER_PORT="${OPENSANDBOX_WORKER_PORT:-18790}"
+  export OPENSANDBOX_TLS_PORT="${OPENSANDBOX_TLS_PORT:-18443}" OPENSANDBOX_EXPORTER_PORT="${OPENSANDBOX_EXPORTER_PORT:-19101}"
+  [[ $OPENSANDBOX_NODE =~ ^[a-zA-Z0-9_-]{1,80}$ ]] || fail '节点名无效'
+  for key in OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_TLS_PORT OPENSANDBOX_EXPORTER_PORT OPENSANDBOX_PG_PORT OPENSANDBOX_REDIS_PORT; do
     [[ ${!key+x} ]] || continue
     value=${!key}
-    if [[ $key == RELAY_TLS_PORT && $value == 0 ]]; then continue; fi
+    if [[ $key == OPENSANDBOX_TLS_PORT && $value == 0 ]]; then continue; fi
     [[ $value =~ ^[1-9][0-9]{0,4}$ && $value -le 65535 ]] || fail "$key 无效"
   done
 }
 save_environment() {
   local key value
   # 仅持久化明确支持的运行参数。数据库 URL 只能进入 root 私有文件，不进入单元或命令行。
-  for key in RELAY_STATE RELAY_NAMESPACE RELAY_NODE RELAY_PORT RELAY_WORKER_PORT RELAY_TLS_PORT RELAY_TLS_PUBLIC_PORT \
-      RELAY_EXPORTER_PORT RELAY_PG_PORT RELAY_REDIS_PORT RELAY_WITH_MONITOR RELAY_ONCALL_PORT RELAY_OTLP_PORT \
-      RELAY_EXECUTOR RELAY_REGION RELAY_K8S_NAMESPACE RELAY_K8S_CONTROLLER RELAY_K8S_IMAGE RELAY_K8S_IMAGE_PVC \
-      RELAY_K8S_BOOTSTRAP_IMAGE RELAY_K8S_PULL_SECRET RELAY_KUBECTL KUBECONFIG \
-      RELAY_ESCALATE_SECONDS RELAY_CLUSTER_ENDPOINTS RELAY_VPC_CIDRS RELAY_DATABASE_URL RELAY_REDIS_URL; do
+  for key in OPENSANDBOX_STATE OPENSANDBOX_NAMESPACE OPENSANDBOX_NODE OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_TLS_PORT OPENSANDBOX_TLS_PUBLIC_PORT \
+      OPENSANDBOX_EXPORTER_PORT OPENSANDBOX_PG_PORT OPENSANDBOX_REDIS_PORT OPENSANDBOX_WITH_MONITOR OPENSANDBOX_ONCALL_PORT OPENSANDBOX_OTLP_PORT \
+      OPENSANDBOX_EXECUTOR OPENSANDBOX_REGION OPENSANDBOX_K8S_NAMESPACE OPENSANDBOX_K8S_CONTROLLER OPENSANDBOX_K8S_IMAGE OPENSANDBOX_K8S_IMAGE_PVC \
+      OPENSANDBOX_K8S_BOOTSTRAP_IMAGE OPENSANDBOX_K8S_PULL_SECRET OPENSANDBOX_KUBECTL KUBECONFIG \
+      OPENSANDBOX_ESCALATE_SECONDS OPENSANDBOX_CLUSTER_ENDPOINTS OPENSANDBOX_VPC_CIDRS OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL; do
     [[ ${!key+x} ]] || continue
     value=${!key}
     [[ $value != *$'\n'* && $value != *$'\r'* && $value != *"'"* ]] || fail "$key 含有无法保存的字符"
     case $key in
-      RELAY_PORT|RELAY_WORKER_PORT|RELAY_EXPORTER_PORT|RELAY_NODE|RELAY_WITH_MONITOR) printf '%s=%s\n' "$key" "$value" ;;
+      OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR) printf '%s=%s\n' "$key" "$value" ;;
       *) printf "%s='%s'\n" "$key" "$value" ;;
     esac
   done
@@ -70,9 +70,9 @@ save_environment() {
 unit_file() {
   local role=$1 port=$2 after=$3
   cat <<EOF
-# Relay $root $scope
+# OpenSandbox $root $scope
 [Unit]
-Description=Relay $role ($scope)
+Description=OpenSandbox $role ($scope)
 After=network.target docker.service $after
 RequiresMountsFor=$root $state
 StartLimitIntervalSec=0
@@ -131,7 +131,7 @@ rollback() {
 }
 install_units() {
   local unit file
-  [[ -x $bin && -s .cache/image ]] || fail '请先完成 ./relay build 和数据库初始化'
+  [[ -x $bin && -s .cache/image ]] || fail '请先完成 ./opensandbox build 和数据库初始化'
   for file in "$root" "$root/target" "$root/target/debug" "$bin" "$root/.cache"; do
     [[ $(stat -c %u "$file") == 0 && ! -L $file ]] && (( (8#$(stat -c %a "$file") & 022) == 0 )) ||
       fail "托管目录和程序须归 root 且其他用户不可写，请检查 $file"
@@ -147,9 +147,9 @@ install_units() {
   trap rollback EXIT
   printf '%s\n' "$root" > "$private/owner"
   save_environment > "$private/env"
-  unit_file worker "$RELAY_WORKER_PORT" '' > "$private/${units[0]}"
-  unit_file exporter "$RELAY_EXPORTER_PORT" "${units[0]}" > "$private/${units[1]}"
-  unit_file serve "$RELAY_PORT" "${units[0]} ${units[1]}" > "$private/${units[2]}"
+  unit_file worker "$OPENSANDBOX_WORKER_PORT" '' > "$private/${units[0]}"
+  unit_file exporter "$OPENSANDBOX_EXPORTER_PORT" "${units[0]}" > "$private/${units[1]}"
+  unit_file serve "$OPENSANDBOX_PORT" "${units[0]} ${units[1]}" > "$private/${units[2]}"
   for unit in "${units[@]}"; do
     (set -C; cat "$private/$unit" > "$dir/$unit")
     chmod 0644 "$dir/$unit"
@@ -173,5 +173,5 @@ case "${1:-status}" in
     forget_units
     remove_files
     echo '已解除托管，保留数据和凭据' ;;
-  *) fail '用法  ./relay systemd install|status|start|stop|restart|uninstall' ;;
+  *) fail '用法  ./opensandbox systemd install|status|start|stop|restart|uninstall' ;;
 esac

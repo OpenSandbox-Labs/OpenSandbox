@@ -4,9 +4,9 @@ import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { assert, client, until } from './runtime.mjs'
 
-const { RELAY_NAMESPACE: ns, RELAY_STATE: state, RELAY_NODE: node='node-local' } = process.env
-assert.match(ns, /^relay_test_[a-f0-9]{12}$/)
-assert.equal(process.env.RELAY_EXECUTOR || 'local', 'local')
+const { OPENSANDBOX_NAMESPACE: ns, OPENSANDBOX_STATE: state, OPENSANDBOX_NODE: node='node-local' } = process.env
+assert.match(ns, /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(process.env.OPENSANDBOX_EXECUTOR || 'local', 'local')
 const owner = await client()
 const baseline = await owner.quota()
 const template = await owner.ui('templates', { name:'seed-'+randomBytes(5).toString('hex'), cpuCount:0.5,

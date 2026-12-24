@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { assert, client, save, timed, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const users = await Promise.all(['demo', 'other'].map(client))
 const hash = text => createHash('sha256').update(text).digest('hex')
 const input = [

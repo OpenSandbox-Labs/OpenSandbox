@@ -8,14 +8,14 @@ import {tmpdir} from 'node:os'
 
 assert.equal(process.platform,'linux')
 assert.equal(process.getuid(),0,'需要独立 Linux 测试节点的 tmpfs 挂载权限')
-const state=mkdtempSync(join(tmpdir(),'relay-volume-stream-'))
-const scope='relay_test_'+randomBytes(6).toString('hex')
+const state=mkdtempSync(join(tmpdir(),'opensandbox-volume-stream-'))
+const scope='opensandbox_test_'+randomBytes(6).toString('hex')
 const sid='rl-probe',id='vol-probe'
 const disk=node=>join(state,'runs',scope,'worker',node,'volumes',id,'disk')
 function run(node,dir,input,session=sid){
-  const env={PATH:process.env.PATH,RELAY_STATE:state,RELAY_NODE:node,RELAY_NAMESPACE:scope,
-    RELAY_SANDBOX_POD:'1',RELAY_POD_SESSION:session}
-  const child=spawnSync('./target/debug/relay',['pod-volume',dir,session,id,'16'],{env,input,timeout:15000})
+  const env={PATH:process.env.PATH,OPENSANDBOX_STATE:state,OPENSANDBOX_NODE:node,OPENSANDBOX_NAMESPACE:scope,
+    OPENSANDBOX_SANDBOX_POD:'1',OPENSANDBOX_POD_SESSION:session}
+  const child=spawnSync('./target/debug/opensandbox',['pod-volume',dir,session,id,'16'],{env,input,timeout:15000})
   assert.ifError(child.error)
   assert.equal(child.signal,null)
   return child
@@ -40,7 +40,7 @@ function entry(name,type='0',body='',link='',uid=1000,size=Buffer.byteLength(bod
   return Buffer.concat([h,Buffer.from(body),Buffer.alloc((512-Buffer.byteLength(body)%512)%512)])
 }
 const root=entry('data','5')
-const end=entry('relay-volume-end')
+const end=entry('opensandbox-volume-end')
 const finish=Buffer.alloc(1024)
 const file=entry('data/file','0','one\0two')
 const ok=Buffer.concat([root,file,entry('data/link','1','','data/file'),entry('data/alias','2','','file'),end,finish])

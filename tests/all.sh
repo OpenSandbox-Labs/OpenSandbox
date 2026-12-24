@@ -3,23 +3,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
 export PATH="$HOME/.cargo/bin:$PATH"
 export TMPDIR="$PWD/.cache" npm_config_cache="$PWD/.cache/npm"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}" CARGO_INCREMENTAL=0
 export PYO3_PYTHON="${PYO3_PYTHON:-/usr/bin/python3.12}"
-export RELAY_LONG=1
+export OPENSANDBOX_LONG=1
 mkdir -p .cache/runs
-exec 9>"$RELAY_STATE/regression.lock"
+exec 9>"$OPENSANDBOX_STATE/regression.lock"
 flock 9
 run="$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 3)"
 report="$PWD/.cache/runs/$run"
 mkdir -m 0700 "$report"
-export RELAY_REPORT_DIR="$report"
-revision="${RELAY_TEST_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo archive)}"
+export OPENSANDBOX_REPORT_DIR="$report"
+revision="${OPENSANDBOX_TEST_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo archive)}"
 # 平台回归直接运行本机 gVisor 的故障注入套件。已安装 ACK 时另跑真实集群全量，二者分别留证。
 ack=0
-if [[ ${RELAY_EXECUTOR:-} == kubernetes ]];then ack=1; unset RELAY_EXECUTOR;fi
+if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]];then ack=1; unset OPENSANDBOX_EXECUTOR;fi
 start=$SECONDS
 failures=()
 built=0
@@ -42,11 +42,11 @@ stage() {
 stage guest-test cargo test --locked --manifest-path guest/Cargo.toml
 stage guest-build cargo build --locked --manifest-path guest/Cargo.toml
 stage rootfs bash deploy/rootfs.sh
-if [[ $(uname -m) = x86_64 && ${RELAY_DESKTOP:-1} = 1 ]];then stage desktop-image bash deploy/desktop.sh; fi
+if [[ $(uname -m) = x86_64 && ${OPENSANDBOX_DESKTOP:-1} = 1 ]];then stage desktop-image bash deploy/desktop.sh; fi
 stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-audit --no-fund
 stage web-build npm run --prefix web build
 stage server cargo build --locked
-stage rust-test env RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)" cargo test --bin relay --locked -- --nocapture
+stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
 # 本机有服务端工具时，额外在私有网络与挂载命名空间验证最小数据库权限和只读根目录。
@@ -87,7 +87,7 @@ stage recovery bash tests/recovery.sh
 stage kubernetes bash tests/kubernetes.sh
 if [[ -d /run/systemd/system && $(cat /proc/1/comm) == systemd ]];then stage systemd bash tests/systemd.sh;fi
 stage disaster bash tests/disaster.sh
-if (( ack ));then stage ack env RELAY_EXECUTOR=kubernetes bash tests/ack.sh; fi
+if (( ack ));then stage ack env OPENSANDBOX_EXECUTOR=kubernetes bash tests/ack.sh; fi
 if (( ${#failures[@]} ));then
   printf '未通过 · %s · %s s · %s\n' "$revision" "$((SECONDS-start))" "${failures[*]}" | tee -a "$report/summary"
   exit 1

@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { assert, client, save, until } from './runtime.mjs'
 
-assert.match(process.env.RELAY_NAMESPACE || '', /^relay_test_[a-f0-9]{12}$/)
-assert.equal(process.env.RELAY_EXECUTOR || 'local', 'local')
+assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
+assert.equal(process.env.OPENSANDBOX_EXECUTOR || 'local', 'local')
 const user = await client()
 const baseline = await user.quota()
 const min = {cpuCount:.5,memoryMB:512}, max = {cpuCount:1,memoryMB:1024}

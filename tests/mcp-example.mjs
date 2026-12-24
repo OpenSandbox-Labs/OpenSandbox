@@ -3,12 +3,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { randomUUID } from 'node:crypto'
 
-const { E2B_API_KEY, RELAY_MCP_URL='http://127.0.0.1:18789/mcp', RELAY_BIN } = process.env
+const { E2B_API_KEY, OPENSANDBOX_MCP_URL='http://127.0.0.1:18789/mcp', OPENSANDBOX_BIN } = process.env
 if (!E2B_API_KEY) throw new Error('缺少 E2B_API_KEY')
-const client = new Client({name:'relay-agent',version:'1.0.0'})
-const transport = RELAY_BIN
-  ? new StdioClientTransport({command:RELAY_BIN,args:['mcp'],env:{E2B_API_KEY,RELAY_MCP_URL}})
-  : new StreamableHTTPClientTransport(new URL(RELAY_MCP_URL), {
+const client = new Client({name:'opensandbox-agent',version:'1.0.0'})
+const transport = OPENSANDBOX_BIN
+  ? new StdioClientTransport({command:OPENSANDBOX_BIN,args:['mcp'],env:{E2B_API_KEY,OPENSANDBOX_MCP_URL}})
+  : new StreamableHTTPClientTransport(new URL(OPENSANDBOX_MCP_URL), {
       requestInit:{headers:{authorization:'Bearer '+E2B_API_KEY}}
     })
 async function call(name, args) {

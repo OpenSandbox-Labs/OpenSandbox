@@ -3,17 +3,17 @@
 set -euo pipefail
 umask 077
 : "${KUBECONFIG:?请指定测试集群配置文件}"
-: "${RELAY_K8S_NAMESPACE:?请指定专用测试命名空间}"
-: "${RELAY_ACK_CSI_IMAGE:?请指定可拉取的 BusyBox 镜像摘要}"
-: "${RELAY_CSI_RECEIPT_DIR:?请提供本次新建的私有回执目录}"
-ns=$RELAY_K8S_NAMESPACE
-dir=$RELAY_CSI_RECEIPT_DIR
-[[ $ns == relay-r2 && $RELAY_ACK_CSI_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
+: "${OPENSANDBOX_K8S_NAMESPACE:?请指定专用测试命名空间}"
+: "${OPENSANDBOX_ACK_CSI_IMAGE:?请指定可拉取的 BusyBox 镜像摘要}"
+: "${OPENSANDBOX_CSI_RECEIPT_DIR:?请提供本次新建的私有回执目录}"
+ns=$OPENSANDBOX_K8S_NAMESPACE
+dir=$OPENSANDBOX_CSI_RECEIPT_DIR
+[[ $ns == opensandbox-r2 && $OPENSANDBOX_ACK_CSI_IMAGE =~ @sha256:[0-9a-f]{64}$ ]]
 mkdir -m 700 "$dir"
 sc=alicloud-disk-topology-alltype
 driver=diskplugin.csi.alibabacloud.com
 nonce=$(openssl rand -hex 8)
-pod=relay-csi-$nonce
+pod=opensandbox-csi-$nonce
 src=$pod-src
 dst=$pod-dst
 printf '%s\n' "$nonce" > "$dir/run"
@@ -23,7 +23,7 @@ phase=preflight
 trap 'echo "CSI 专项未完成，阶段 $phase，行 $LINENO" >&2' ERR
 k() {
     # 错误可能含资源 ID，只在本机私有目录保留最后一次响应。
-    "${RELAY_KUBECTL:-kubectl}" --namespace "$ns" --request-timeout=20s "$@" 2>"$dir/last-error"
+    "${OPENSANDBOX_KUBECTL:-kubectl}" --namespace "$ns" --request-timeout=20s "$@" 2>"$dir/last-error"
 }
 run() { k exec "$pod" -c runtime -- sh -ec "$1"; }
 owned() {
@@ -31,7 +31,7 @@ owned() {
     obj=$(k get "$1" "$2" --ignore-not-found -o json) || return 1
     [[ -n $obj ]] || return 0
     jq -ce --arg tag "$nonce" --arg uid "${uids[$2]:-}" '
-      select(.metadata.labels["relay.io/csi-check"]==$tag and
+      select(.metadata.labels["opensandbox.io/csi-check"]==$tag and
              ($uid=="" or .metadata.uid==$uid))' <<<"$obj"
 }
 wait_absent() {
@@ -88,7 +88,7 @@ cleanup() {
 k get storageclass "$sc" -o json | jq -e --arg driver "$driver" '
  .provisioner==$driver and .reclaimPolicy=="Delete" and .allowVolumeExpansion and
  .volumeBindingMode=="WaitForFirstConsumer"' >/dev/null
-node=$(k get nodes -l relay.io/runtime=gvisor -o json | jq -ce '
+node=$(k get nodes -l opensandbox.io/runtime=gvisor -o json | jq -ce '
   first(.items[] | select(.metadata.labels["topology.kubernetes.io/region"]=="ap-northeast-1" and
        .spec.unschedulable!=true and any(.status.conditions[]; .type=="Ready" and .status=="True")) |
        {name:.metadata.name,hostname:.metadata.labels["kubernetes.io/hostname"]}) | select(.hostname!=null)')
@@ -98,7 +98,7 @@ trap 'exit 130' INT TERM
 phase=provision
 for claim in "$src" "$dst"; do
     uids[$claim]=$(jq -n --arg name "$claim" --arg tag "$nonce" --arg sc "$sc" '
-      {apiVersion:"v1",kind:"PersistentVolumeClaim",metadata:{name:$name,labels:{"relay.io/csi-check":$tag}},
+      {apiVersion:"v1",kind:"PersistentVolumeClaim",metadata:{name:$name,labels:{"opensandbox.io/csi-check":$tag}},
        spec:{storageClassName:$sc,accessModes:["ReadWriteOnce"],volumeMode:"Filesystem",
              resources:{requests:{storage:"20Gi"}}}}' | k create -f - -o jsonpath='{.metadata.uid}')
 done
@@ -117,12 +117,12 @@ while :;do
     sleep 0.25
 done'
 uids[$pod]=$(jq -n --arg pod "$pod" --arg tag "$nonce" --argjson node "$node" --arg src "$src" \
-    --arg dst "$dst" --arg image "$RELAY_ACK_CSI_IMAGE" --arg writer "$writer" '
-    {apiVersion:"v1",kind:"Pod",metadata:{name:$pod,labels:{"relay.io/csi-check":$tag}},
+    --arg dst "$dst" --arg image "$OPENSANDBOX_ACK_CSI_IMAGE" --arg writer "$writer" '
+    {apiVersion:"v1",kind:"Pod",metadata:{name:$pod,labels:{"opensandbox.io/csi-check":$tag}},
      spec:{automountServiceAccountToken:false,enableServiceLinks:false,restartPolicy:"Never",
        activeDeadlineSeconds:900,terminationGracePeriodSeconds:1,
-       nodeSelector:{"relay.io/runtime":"gvisor","kubernetes.io/hostname":$node.hostname},
-       tolerations:[{key:"relay.io/runtime",operator:"Equal",value:"gvisor",effect:"NoSchedule"}],
+       nodeSelector:{"opensandbox.io/runtime":"gvisor","kubernetes.io/hostname":$node.hostname},
+       tolerations:[{key:"opensandbox.io/runtime",operator:"Equal",value:"gvisor",effect:"NoSchedule"}],
        securityContext:{fsGroup:1000,fsGroupChangePolicy:"OnRootMismatch"},
        containers:[{name:"runtime",image:$image,command:["sh","-ec",$writer],
          securityContext:{runAsNonRoot:true,runAsUser:1000,runAsGroup:1000,allowPrivilegeEscalation:false,

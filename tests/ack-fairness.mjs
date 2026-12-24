@@ -6,12 +6,12 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { assert, client, root, save, testReplica, until } from './runtime.mjs'
 
 const env=process.env
-assert.equal(root,'http://127.0.0.1:'+env.RELAY_PORT)
+assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 const api=[root,await testReplica()]
 assert.notEqual(...api)
 const [a,other,admin]=await Promise.all(['demo','other','admin'].map(client))
-const mcp=new Client({name:'relay-fairness',version:'1.0.0'})
-const cluster=env.RELAY_EXECUTOR==='kubernetes'
+const mcp=new Client({name:'opensandbox-fairness',version:'1.0.0'})
+const cluster=env.OPENSANDBOX_EXECUTOR==='kubernetes'
 const shape={cpuCount:.5,memoryMB:256,diskSizeMB:64,timeout:900,idleSeconds:600}
 const clock=()=>performance.now()
 const began=clock(), ms=t=>Math.round((clock()-t)*10)/10
@@ -215,7 +215,7 @@ async function lifecycle(){
     denied(r,reason,metric,reason==='capacity'?503:429)
   }
   await attempt('team_quota','reservedActive')
-  const auth={...a.login,'x-relay-team':b}
+  const auth={...a.login,'x-opensandbox-team':b}
   const response=await call(1,'/sandboxes',auth,shape)
   assert.equal(response.status,201)
   neighbor=keep(response.data,auth)

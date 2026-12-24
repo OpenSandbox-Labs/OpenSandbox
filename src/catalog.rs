@@ -13,7 +13,7 @@ pub fn builtins() -> Vec<V> {
         ("code-interpreter-v1","Code Interpreter","Code","Python 与 JavaScript 持久上下文","",""),
         ("node","Node.js 22","Code","运行 Node.js 程序和工具","","node --version"),
         ("web","Web Server","Web","静态站点与 8000 端口预览",
-         "printf '<h1>Relay</h1>' >index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000",
+         "printf '<h1>OpenSandbox</h1>' >index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000",
          "wget -qO- http://127.0.0.1:8000/"),
         ("workspace","开发工作区","SWE","Bash、Node.js 和文件工具","mkdir -p project","test -d project"),
         ("all-in-one","All-in-One","All-in-One","代码执行、文件操作和本地预览",
@@ -21,7 +21,7 @@ pub fn builtins() -> Vec<V> {
             "wget -qO- http://127.0.0.1:8000/"),
     ].into_iter().map(|(key,title,group,description,start,ready)|merge(Shape::default().value(),
         json!({"id":key,"name":key,"title":title,"group":group,"description":description,
-            "builtIn":true,"status":"ready","image":"relay:python-node","startCommand":start,
+            "builtIn":true,"status":"ready","image":"opensandbox:python-node","startCommand":start,
             "readyCommand":ready,"volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":if matches!(key,"web"|"all-in-one"){vec![8000]}else{vec![]}}}))).chain(crate::browser::template()).chain(crate::desktop::template()).collect()
 }
 pub fn envs(v: &V) -> Result<BTreeMap<String, String>> {
@@ -39,7 +39,7 @@ pub fn envs(v: &V) -> Result<BTreeMap<String, String>> {
             || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
             || v.len() > 2048
             || v.contains('\0')
-            || ["RELAY_", "LD_", "PYTHON", "FC_", "GCONV_"]
+            || ["OPENSANDBOX_", "LD_", "PYTHON", "FC_", "GCONV_"]
                 .iter()
                 .any(|prefix| k.starts_with(prefix))
             || matches!(
@@ -191,7 +191,7 @@ pub fn validate_template(t: &V) -> Result<()> {
             return Err(Fault::bad("模板命令长度上限为 4096 字节"));
         }
     }
-    if t["image"] != "relay:python-node" {
+    if t["image"] != "opensandbox:python-node" {
         return Err(Fault::bad("只能使用当前节点已导入且通过校验的镜像"));
     }
     if t["network"].get("rules").is_some() {

@@ -261,7 +261,7 @@ fn transfer(sid: &str, direction: &str, l: &Lease) -> Result<std::process::Child
     }
     let mut cmd = super::transfer(sid, direction == "receive");
     cmd.args([
-        "/relay/relay",
+        "/opensandbox/opensandbox",
         "pod-volume",
         direction,
         sid,
