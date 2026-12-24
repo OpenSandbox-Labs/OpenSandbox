@@ -6,6 +6,18 @@ OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 
 
 一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM 或 Kubernetes 集群。
 
+## Docker Compose
+
+在安装了 Docker Engine 和 Compose v2 的 x86-64 Linux 主机上，从仓库根目录执行以下命令，启动 API、用户和管理控制台、PostgreSQL、Redis、两个 Exporter、Prometheus、Alertmanager 和 Grafana。Worker 独立运行，控制面容器无需特权。
+
+```bash
+docker compose up -d --wait
+docker compose exec api opensandbox link
+docker compose exec api opensandbox admin
+```
+
+默认镜像为 `opensandboxlabs/opensandbox:latest`。首次发布前请先[从源码构建](docs/compose.md#build-from-source)。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
+
 ## 快速入门
 
 准备一台启用 cgroup v2、可访问公网的全新 Ubuntu 24.04 服务器。建议使用 x86-64、4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。安装脚本以 root 身份安装依赖、编译运行时、启动服务并执行冒烟测试。
