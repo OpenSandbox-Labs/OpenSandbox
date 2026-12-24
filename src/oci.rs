@@ -70,6 +70,10 @@ pub async fn list(c: &Call) -> Result<V> {
     Ok(json!(rows))
 }
 
+fn archive_key(team: &str, hash: &str) -> String {
+    format!("oci/{}/{hash}", digest(team))
+}
+
 pub async fn import(args: &[String]) -> anyhow::Result<()> {
     let [team, digest, layout] = args else {
         anyhow::bail!("用法：opensandbox oci-import 工作区ID sha256:清单摘要 绝对目录")
@@ -83,7 +87,7 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
         .bind(team).bind(digest).bind(&st.node).fetch_optional(&mut *tx).await?
         .ok_or_else(||anyhow::anyhow!("此工作区和摘要未获批准，或已绑定其他节点"))?;
     let (artifact, reused) = layout::import(layout.as_ref(), digest)?;
-    // 发布授权与归档在同一事务提交。归档使用 ACK 已有的长度前缀和双层大小上限。
+    // 先上传内容寻址的不可变归档，再随授权事务发布指针，回滚不会覆盖旧版。
     let mut archive = Vec::new();
     artifact.send_from(&crate::store::run_root().join("oci"), &mut archive)?;
     let artifact = json!(artifact);
@@ -91,15 +95,27 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
         existing.is_none_or(|v| v == artifact),
         "已发布的同摘要应用层不可替换"
     );
+    let archive_sha = if crate::artifact::enabled() {
+        let hash = crate::model::digest(&archive);
+        let tmp = tempfile::NamedTempFile::new_in(crate::store::run_root())?;
+        std::fs::write(tmp.path(), &archive)?;
+        archive.clear();
+        let uploaded = crate::artifact::put_async(&archive_key(team, &hash), tmp.path()).await?;
+        anyhow::ensure!(uploaded == hash, "应用层上传摘要不一致");
+        Some(hash)
+    } else {
+        None
+    };
     sqlx::query(
-        "INSERT INTO image_blobs(team,digest,artifact,archive) VALUES($1,$2,$3,$4)
-        ON CONFLICT(team,digest) DO UPDATE SET archive=excluded.archive
+        "INSERT INTO image_blobs(team,digest,artifact,archive,archive_sha) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT(team,digest) DO UPDATE SET archive=excluded.archive,archive_sha=excluded.archive_sha
         WHERE image_blobs.artifact=excluded.artifact RETURNING digest",
     )
     .bind(team)
     .bind(digest)
     .bind(&artifact)
     .bind(archive)
+    .bind(&archive_sha)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("UPDATE oci_artifacts SET node=$3,artifact=$4 WHERE team=$1 AND digest=$2")
@@ -114,7 +130,7 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
     tx.commit().await?;
     println!(
         "{}",
-        json!({"team":team,"artifact":artifact,"reusedLayers":reused})
+        json!({"team":team,"artifact":artifact,"reusedLayers":reused,"archiveSha":archive_sha})
     );
     Ok(())
 }

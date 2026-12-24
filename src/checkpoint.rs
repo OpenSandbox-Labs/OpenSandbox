@@ -1,5 +1,6 @@
 //! 已发布的工作盘和内存分开密封，只盘快照无须读取或复制进程镜像。
 mod keys;
+pub mod remote;
 mod stream;
 use crate::{disk, model::*};
 use hmac::{Hmac, Mac};

@@ -458,6 +458,10 @@ pub struct Session {
     pub metered: f64,
     pub elapsed: f64,
     pub size: u64,
+    #[serde(default, skip_serializing_if = "V::is_null")]
+    pub checkpoint_hashes: V,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_gc: Option<u64>,
     // 只盘暂停只能由调用方明确请求，旧会话保持完整恢复语义。
     #[serde(default)]
     pub disk_paused: bool,
@@ -496,6 +500,8 @@ impl Session {
             metered: 0.,
             elapsed: 0.,
             size: 0,
+            checkpoint_hashes: V::Null,
+            checkpoint_gc: None,
             disk_paused: false,
             light_sleep: false,
             calls: 0,

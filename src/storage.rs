@@ -1,6 +1,6 @@
 use crate::{
     catalog,
-    checkpoint::Checkpoint,
+    checkpoint::{Checkpoint, remote},
     disk,
     lifecycle::elapsed,
     model::*,
@@ -246,6 +246,7 @@ impl Worker {
                     let _space = self.reserve_space(s.size + 8 * MIB)?;
                     let copy = s.clone();
                     self.io(move |e| {
+                        remote::fetch(&remote::prefix(&copy), &e.snapshot(&copy.id), &copy.checkpoint_hashes)?;
                         Checkpoint::of(&copy).duplicate(
                             &e.snapshot(&copy.id),
                             &dir,
@@ -270,6 +271,9 @@ impl Worker {
                 }
                 copied?
             };
+            let prefix = format!("snapshots/{uid}");
+            let dest = self.e.named(&uid);
+            let hashes = self.io(move |_| remote::upload(&prefix, &dest, memory)).await?;
             let state = s.state.clone();
             self.st
                 .save(s, &state, "snapshot", rid, elapsed(started))
@@ -280,7 +284,7 @@ impl Worker {
                     &s.team,
                     "snapshot",
                     &uid,
-                    json!({"status":"ready","size":size,"expiresAt":now()+retention as f64}),
+                    json!({"_hashes":hashes,"status":"ready","size":size,"expiresAt":now()+retention as f64}),
                 )
                 .await?;
             Ok(public(item))
@@ -297,7 +301,12 @@ impl Worker {
             .await?;
             if changed.rows_affected() == 1 {
                 let dest = self.e.named(&uid);
-                self.io(move |_| disk::remove(&dest)).await?;
+                let prefix = format!("snapshots/{uid}");
+                self.io(move |_| {
+                    remote::remove(&prefix)?;
+                    disk::remove(&dest)
+                })
+                .await?;
                 self.st.remove(&s.team, "snapshot", &uid).await?;
             }
         }
@@ -735,10 +744,13 @@ impl Worker {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        let prefix = format!("snapshots/{}", j.sid);
         self.io(move |_| {
             if kind == "volume" {
                 disk::detach(&path.join("disk"))?;
                 disk::detach(&path.join("trial"))?;
+            } else {
+                remote::remove(&prefix)?;
             }
             disk::remove(&path)
         })

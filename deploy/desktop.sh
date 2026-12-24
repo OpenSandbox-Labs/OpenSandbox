@@ -12,7 +12,7 @@ mkdir -p "$cache/desktop/debs"
 exec 9>"$cache/setup.lock"
 flock 9
 base=$(cat "$cache/image")
-[[ $base =~ ^[a-f0-9]{64}$ && -d "$cache/images/$base" ]] || exit 1
+[[ $base =~ ^[a-f0-9]{64}$ && -d "$cache/images/$base" && -f "$cache/oci/$base/index.json" ]] || exit 1
 stage=$(mktemp -d "$cache/desktop/build.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 packages=(
@@ -29,6 +29,12 @@ packages=(
 # 从空目录获取本次候选版本和强摘要，即使复用缓存也逐一校验，不执行安装脚本。
 (cd "$stage"; apt-get -q --print-uris download "${packages[@]}") > "$stage/packages"
 [[ $(wc -l < "$stage/packages") == ${#packages[@]} ]]
+stamp=$(cat "$stage/packages" "$0" | sha256sum | cut -d' ' -f1)
+old=$(cat "$cache/desktop/$base" 2>/dev/null || true)
+if [[ $old =~ ^[a-f0-9]{64}$ && -x "$cache/images/$old/usr/bin/opensandbox-desktop" && -s "$cache/oci/$old/index.json" && -f "$cache/oci/$old/.build-$stamp" ]]; then
+  echo "Linux desktop · ${old:0:12}"
+  exit
+fi
 (cd "$cache/desktop/debs"; apt-get -qq -o Acquire::Retries=2 download "${packages[@]}")
 pkg="$stage/pkg"
 mkdir -p "$pkg"
@@ -73,15 +79,23 @@ for family in misc 75dpi; do
   LD_LIBRARY_PATH="$pkg/$lib" "$pkg/usr/bin/mkfontscale" -b -s -l "$dir"
   cat "$pkg"/etc/X11/fonts/"$family"/*.alias > "$dir/fonts.alias"
 done
-# 单独内容寻址，只对未改动的文件复用基础镜像 inode，原模板和旧快照保持原样。
+# 只追加桌面文件层。基础镜像保持只读，两个布局共享同一组内容寻址的基础数据。
 chmod -R u=rwX,go=rX "$root"
-rsync -a --ignore-existing --exclude='.build-*' --link-dest="$cache/images/$base" "$cache/images/$base/" "$root/"
-image=$(cd "$root" && {
-  echo "$base"
-  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
-  find . -type l -printf '%p %l\n' | LC_ALL=C sort
-} | sha256sum | cut -d' ' -f1)
-if [[ ! -d $cache/images/$image ]]; then mv "$root" "$cache/images/$image"; fi
+layout="$stage/layout"
+mkdir "$layout"
+cp "$cache/oci/$base"/{oci-layout,index.json} "$layout/"
+cp -al "$cache/oci/$base/blobs" "$layout/"
+# 固定到 2000 年，兼顾可重复构建与 ZIP 的时间范围。
+tar --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner -C "$root" -cf - . |
+  umoci raw add-layer --history.created 1970-01-01T00:00:00Z --image "$layout:runtime" /dev/stdin
+umoci gc --layout "$layout"
+image=$(jq -er '.manifests[0].digest | capture("^sha256:(?<id>[a-f0-9]{64})$").id' "$layout/index.json")
+if [[ ! -d "$cache/images/$image" ]]; then
+  umoci unpack --image "$layout:runtime" "$stage/bundle"
+  mv "$stage/bundle/rootfs" "$cache/images/$image"
+fi
+if [[ ! -d "$cache/oci/$image" ]]; then mv "$layout" "$cache/oci/$image"; fi
+touch "$cache/oci/$image/.build-$stamp"
 echo "$image" > "$stage/image"
 mv "$stage/image" "$cache/desktop/$base"
 echo "Linux desktop · ${image:0:12}"

@@ -117,8 +117,11 @@ impl Worker {
             step = "workspace";
         }
         if step == "workspace" {
+            self.collect_checkpoint(s).await?;
             let sid = s.id.clone();
+            let prefix = crate::checkpoint::remote::prefix(s);
             self.io(move |e| {
+                crate::checkpoint::remote::remove(&prefix)?;
                 e.detach(&sid)?;
                 disk::remove(&e.bundle(&sid))?;
                 if e.bundle(&sid).try_exists()? {

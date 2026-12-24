@@ -65,16 +65,24 @@ image=$(<.cache/image)
 desktop=$(cat ".cache/desktop/$image" 2>/dev/null || :)
 [[ $image =~ ^[0-9a-f]{64}$ && ( -z $desktop || $desktop =~ ^[0-9a-f]{64}$ ) ]]
 marker=$base/.images-$image-$desktop
-if admin "test -f $marker && test -x $base/.cache/images/$image/bin/opensandbox-guest && test -x $base/.cache/images/${desktop:-$image}/bin/opensandbox-guest";then
+if admin "test -f $marker && test -f $base/.cache/oci/$image/index.json && test -x $base/.cache/images/$image/bin/opensandbox-guest && test -s $base/.cache/oci/${desktop:-$image}/index.json && test -x $base/.cache/images/${desktop:-$image}/bin/opensandbox-guest";then
   export OPENSANDBOX_PACK_CACHED=$image-$desktop
 fi
 if ! bash deploy/worker-pack.sh | run "cat >$archive";then run "rm -f $archive";exit 1;fi
 admin "cd $base; mv $archive payload; trap \"rm -f payload\" EXIT; tar -xzpf payload; touch $marker" >&2
 unset archive
 echo tunnel
-if [[ ! -f $dir/key ]];then ssh-keygen -q -t ed25519 -N '' -C "opensandbox-$node" -f "$dir/key";fi
+key=$dir/key
+permit= forward=
+# 使用独立密钥，避免旧密钥的转发限制阻止新端口。只绑定远端回环。
+if [[ ${OPENSANDBOX_ARTIFACT_ENDPOINT:-} =~ ^http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})$ ]]; then
+  forward="-R 127.0.0.1:39000:127.0.0.1:${BASH_REMATCH[1]}"
+  permit=',permitlisten="127.0.0.1:39000"'
+  key=$dir/key-artifacts
+fi
+if [[ ! -f $key ]];then ssh-keygen -q -t ed25519 -N '' -C "opensandbox-$node" -f "$key";fi
 # 专用密钥不提供 Shell，仅允许指定的本机转发端口。
-line="restrict,port-forwarding,command=\"/bin/false\",permitopen=\"127.0.0.1:$local_port\",permitlisten=\"127.0.0.1:35432\",permitlisten=\"127.0.0.1:36379\" $(cat "$dir/key.pub")"
+line="restrict,port-forwarding,command=\"/bin/false\",permitopen=\"127.0.0.1:$local_port\",permitlisten=\"127.0.0.1:35432\",permitlisten=\"127.0.0.1:36379\"${permit} $(cat "$key.pub")"
 printf '%s\n' "$line" | run 'set -e; umask 077; mkdir -p ~/.ssh; read -r key; touch ~/.ssh/authorized_keys; grep -Fqx "$key" ~/.ssh/authorized_keys || printf "%s\n" "$key" >> ~/.ssh/authorized_keys'
 unit=opensandbox-tunnel-$node.service
 cat >"/etc/systemd/system/$unit" <<UNIT
@@ -83,7 +91,7 @@ Description=OpenSandbox SSH Worker $node
 After=network-online.target
 StartLimitIntervalSec=0
 [Service]
-ExecStart=/usr/bin/ssh -F none -NT -i $dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$dir/hosts -o GlobalKnownHostsFile=none -o ExitOnForwardFailure=yes -o ConnectTimeout=12 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -L 127.0.0.1:$local_port:127.0.0.1:$local_port -R 127.0.0.1:35432:127.0.0.1:$pg -R 127.0.0.1:36379:127.0.0.1:$redis -p $port $host
+ExecStart=/usr/bin/ssh -F none -NT -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$dir/hosts -o GlobalKnownHostsFile=none -o ExitOnForwardFailure=yes -o ConnectTimeout=12 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -L 127.0.0.1:$local_port:127.0.0.1:$local_port -R 127.0.0.1:35432:127.0.0.1:$pg -R 127.0.0.1:36379:127.0.0.1:$redis $forward -p $port $host
 Restart=always
 RestartSec=4
 [Install]

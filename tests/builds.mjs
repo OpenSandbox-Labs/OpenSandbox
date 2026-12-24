@@ -53,13 +53,14 @@ const run=(version,overrides)=>create({templateID:uid,templateVersion:version,..
 const rollback=build=>a.ui(path+'/rollback',{build})
 const test=async(instance,expected)=>{
   assert.equal(await shell(instance,'cat version'),expected)
-  assert.equal(instance.imageDigest,first.imageDigest)
+  assert.equal(instance.imageDigest,expected==='one'?first.imageDigest:second.imageDigest)
 }
 await alias(first.build)
 const original=await create({templateID:title+':stable'})
 const second=await a.ui(path,{imageDigest:first.imageDigest,...cmd('two')},'PATCH')
 assert.equal(second.status,'ready')
 assert.notEqual(second.build,first.build)
+assert.notEqual(second.imageDigest,first.imageDigest)
 assert.deepEqual((await versions()).versions.map(row=>row.build),[second.build,first.build])
 await test(original,'one')
 await remove(original)

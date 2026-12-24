@@ -1,0 +1,166 @@
+//! 系统制品只使用部署方指定的桶，禁止沿用租户上传授权。
+use crate::{
+    model::digest,
+    s3::client::{Signer, encode, valid_key},
+    store,
+};
+use anyhow::{Result, ensure};
+use reqwest::{Method, RequestBuilder, Url};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, env, future::Future, path::Path, time::Duration};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+
+const ENDPOINT: &str = "OPENSANDBOX_ARTIFACT_ENDPOINT";
+pub fn enabled() -> bool {
+    env::var_os(ENDPOINT).is_some()
+}
+
+fn request(method: Method, key: &str, payload: &str) -> Result<RequestBuilder> {
+    ensure!(valid_key(key), "制品对象名无效");
+    let endpoint = Url::parse(&env::var(ENDPOINT)?)?;
+    ensure!(
+        matches!(endpoint.scheme(), "http" | "https")
+            && endpoint.path() == "/"
+            && endpoint.username().is_empty()
+            && endpoint.password().is_none()
+            && endpoint.query().is_none()
+            && endpoint.fragment().is_none(),
+        "制品存储端点无效"
+    );
+    let bucket = store::env_or("OPENSANDBOX_ARTIFACT_BUCKET", "opensandbox");
+    ensure!(valid_key(&bucket) && !bucket.contains('/'), "制品桶名无效");
+    let path = format!("/{}/{}", encode(&bucket, false), encode(key, true));
+    let host = &endpoint[url::Position::BeforeHost..url::Position::AfterPort];
+    let timestamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let headers = BTreeMap::from([
+        ("host", host),
+        ("x-amz-content-sha256", payload),
+        ("x-amz-date", timestamp.as_str()),
+    ]);
+    let signer = Signer {
+        region: "us-east-1",
+        access: &store::secret("artifact-access")?,
+        secret: &store::secret("artifact-secret")?,
+    };
+    let auth = signer.authorization(&method, &path, "", &headers);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(900))
+        .build()?;
+    let mut req = client
+        .request(method, endpoint.join(&path)?)
+        .header("authorization", auth);
+    for (name, value) in headers {
+        req = req.header(name, value);
+    }
+    Ok(req)
+}
+
+pub async fn put_async(key: &str, path: &Path) -> Result<String> {
+    // 同一文件描述符计算摘要并回卷上传，由 S3 校验传输期间文件是否变化。
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0; 1024 * 1024];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    let hash = hex::encode(sha.finalize());
+    file.rewind().await?;
+    let res = request(Method::PUT, key, &hash)?
+        .header("content-length", file.metadata().await?.len())
+        .body(file)
+        .send()
+        .await?;
+    ensure!(res.status().is_success(), "上传制品失败 {}", res.status());
+    Ok(hash)
+}
+pub async fn get_async(key: &str, path: &Path, sha: &str) -> Result<()> {
+    get_limited_async(key, path, sha, u64::MAX).await
+}
+pub async fn get_limited_async(
+    key: &str,
+    path: &Path,
+    sha: &str,
+    mut remaining: u64,
+) -> Result<()> {
+    let mut res = request(Method::GET, key, &digest([]))?.send().await?;
+    ensure!(res.status() == 200, "下载制品失败 {}", res.status());
+    // 下载中断或错版时不能替换上一次已验证的缓存。
+    let tmp =
+        tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?.into_temp_path();
+    let mut file = tokio::fs::File::create(&tmp).await?;
+    let mut hash = Sha256::new();
+    while let Some(chunk) = res.chunk().await? {
+        // 解包前也限制落盘字节，避免异常对象耗尽 Worker 空间。
+        ensure!(chunk.len() as u64 <= remaining, "制品超出下载上限");
+        remaining -= chunk.len() as u64;
+        hash.update(&chunk);
+        file.write_all(&chunk).await?;
+    }
+    ensure!(hex::encode(hash.finalize()) == sha, "制品 SHA-256 校验失败");
+    file.flush().await?;
+    file.sync_all().await?;
+    tmp.persist(path)?;
+    Ok(())
+}
+pub async fn exists_async(key: &str) -> Result<bool> {
+    let status = request(Method::HEAD, key, &digest([]))?
+        .send()
+        .await?
+        .status();
+    ensure!(status == 200 || status == 404, "查询制品失败 {status}");
+    Ok(status == 200)
+}
+pub async fn remove_async(key: &str) -> Result<()> {
+    let status = request(Method::DELETE, key, &digest([]))?
+        .send()
+        .await?
+        .status();
+    ensure!(
+        status.is_success() || status == 404,
+        "删除制品失败 {status}"
+    );
+    Ok(())
+}
+
+// 构建与检查点也会在已有 Tokio 上下文内同步调用，独立线程避免嵌套运行时。
+fn wait<T: Send>(future: impl Future<Output = Result<T>> + Send) -> Result<T> {
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(future)
+        })
+        .join()
+        .map_err(|_| anyhow::anyhow!("制品传输线程异常"))?
+    })
+}
+pub fn put(key: &str, path: &Path) -> Result<String> {
+    wait(put_async(key, path))
+}
+pub fn get(key: &str, path: &Path, sha: &str) -> Result<()> {
+    wait(get_async(key, path, sha))
+}
+pub fn remove(key: &str) -> Result<()> {
+    wait(remove_async(key))
+}
+pub fn exists(key: &str) -> Result<bool> {
+    wait(exists_async(key))
+}
+
+pub async fn command(args: &[String]) -> Result<()> {
+    match args {
+        [op, key, path] if op == "put" => println!("{}", put_async(key, Path::new(path)).await?),
+        [op, key, path, sha] if op == "get" => get_async(key, Path::new(path), sha).await?,
+        [op, key] if op == "remove" => remove_async(key).await?,
+        _ => anyhow::bail!("artifact put KEY PATH | get KEY PATH SHA256 | remove KEY"),
+    }
+    Ok(())
+}

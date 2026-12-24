@@ -82,8 +82,8 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
     if artifact.digest != digest {
         return Err(Fault::worker("制品清单摘要不一致"));
     }
-    // 导入源层损坏须由管理员处理，自动修复只针对可再生成的分发副本。
-    let source_local = source == st.node;
+    // 有远端归档时导入节点也走可回收副本，不能依赖导入时的临时目录。
+    let source_local = source == st.node && !crate::artifact::enabled();
     if source_local && layout::mounts_at(&artifact, &run_root().join("oci")).is_err() {
         return Err(Fault::worker("导入节点的受信应用层校验失败"));
     }
@@ -97,8 +97,8 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
         if crate::disk::space(&run_root())?.1 < MIN_FREE + 2 * layout::LIMIT {
             return Err(Fault::capacity());
         }
-        let archive: Vec<u8> = sqlx::query_scalar(
-            "SELECT archive FROM image_blobs WHERE team=$1 AND digest=$2 AND artifact=$3",
+        let (mut archive, hash): (Vec<u8>, Option<String>) = sqlx::query_as(
+            "SELECT archive,archive_sha FROM image_blobs WHERE team=$1 AND digest=$2 AND artifact=$3",
         )
         .bind(team)
         .bind(digest)
@@ -106,6 +106,19 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| Fault::worker("缺少共享制品，请在导入节点重新导入"))?;
+        // 旧记录仍从数据库读取。已有对象指针时必须验证该版本，不能退回空归档。
+        if let Some(hash) = hash {
+            let tmp = tempfile::NamedTempFile::new_in(run_root())?;
+            crate::artifact::get_limited_async(
+                &super::archive_key(team, &hash),
+                tmp.path(),
+                &hash,
+                2 * layout::LIMIT + 8,
+            )
+            .await
+            .map_err(|_| Fault::worker("应用层归档下载或摘要校验失败"))?;
+            archive = fs::read(tmp.path())?;
+        }
         artifact
             .publish(&archive, &dst)
             .map_err(|_| Fault::worker("制品副本校验或发布失败"))?;

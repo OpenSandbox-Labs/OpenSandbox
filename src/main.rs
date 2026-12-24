@@ -3,6 +3,7 @@ mod acceptance;
 mod ack;
 mod ack_ops;
 mod admin;
+mod artifact;
 mod auth;
 mod billing;
 mod browser;
@@ -84,6 +85,9 @@ async fn main() -> anyhow::Result<()> {
     // Pod 的管理通道不连接数据库，标准输出只承载这一条请求或字节流。
     if ack::inside() {
         return ack::pod_main().await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("artifact") {
+        return artifact::command(&std::env::args().skip(2).collect::<Vec<_>>()).await;
     }
     // stdio 的标准输出只允许 JSON-RPC，不能混入控制面的日志。
     if std::env::args().nth(1).as_deref() == Some("mcp") {

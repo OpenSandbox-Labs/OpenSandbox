@@ -12,6 +12,18 @@ key() {
 for name in pg-user redis-token session.key worker.key admin.key demo.key other.key alerts.key; do
   key "/state/$name"
 done
+# 旧版本首次升级时允许新增对象存储，后续丢失凭据必须从备份恢复。
+if [ ! -e /state/artifacts-initialized ]; then
+  od -An -N10 -tx1 /dev/urandom | tr -d ' \n' > /state/artifact-access
+  for file in /state/artifact-secret /keys/root; do
+    od -An -N20 -tx1 /dev/urandom | tr -d ' \n' > "$file"
+  done
+  touch /state/artifacts-initialized
+fi
+test -s /keys/root
+test -s /state/artifact-access
+test -s /state/artifact-secret
+cp /state/artifact-access /state/artifact-secret /keys/
 key /pg/pg-root
 key /grafana/grafana.key
 key /grafana/grafana.secret

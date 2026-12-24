@@ -29,6 +29,9 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         }
         ("GET", ["market"]) => {
             let mut entries = catalog::builtins();
+            if crate::builds::image::remote() && crate::desktop::discover(st, u).await?.is_none() {
+                entries.retain(|t| t["id"] != "desktop");
+            }
             for t in &mut entries {
                 crate::builds::runtime(t);
             }

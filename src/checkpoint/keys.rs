@@ -294,6 +294,10 @@ pub fn command(args: &[String]) -> Result<()> {
             }
         }
         ["retire", id] => {
+            // 离线换密只遍历本地缓存，无法证明远端已无使用旧密钥的副本。
+            if crate::artifact::enabled() {
+                return Err(Fault::conflict("远端检查点仍可能依赖旧密钥，暂不支持撤销"));
+            }
             if *id == ring.active {
                 return Err(Fault::conflict("不能撤销当前写入密钥"));
             }

@@ -10,15 +10,15 @@ OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 
 
 ## Docker Compose
 
-在安装了 Docker Engine 和 Compose v2 的 x86-64 Linux 主机上，从仓库根目录执行以下命令，启动 API、用户和管理控制台、PostgreSQL、Redis、两个 Exporter、Prometheus、Alertmanager 和 Grafana。Worker 独立运行，控制面容器无需特权。
+在安装了 Docker Engine 和 Compose v2 的 x86-64 Linux 主机上，从仓库根目录执行以下命令，启动 API、用户和管理控制台、PostgreSQL、Redis、MinIO、两个 Exporter、Prometheus、Alertmanager 和 Grafana。Worker 独立运行，控制面容器无需特权。
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --build --wait
 docker compose exec api opensandbox link
 docker compose exec api opensandbox admin
 ```
 
-默认镜像为 `opensandboxlabs/opensandbox:v0.1`。如需试用未发布的变更，请先[从源码构建](docs/compose.md#build-from-source)。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
+Compose 从当前代码构建镜像。Worker 将 OCI 模板和加密的会话检查点写入 MinIO 私有桶。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
 
 ## 快速入门
 

@@ -1,4 +1,5 @@
 //! 版本只保存通过隔离试跑的配置。别名和当前指针属于模板，不能在历史版本里再递归保存。
+pub mod image;
 use crate::{
     gateway::Call,
     model::*,

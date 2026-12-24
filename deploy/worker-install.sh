@@ -20,7 +20,7 @@ done
 chmod 700 . .state
 chmod 600 .state/{pg-user,redis-token,session.key,worker.key}
 missing=()
-for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar; do
+for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar umoci; do
   if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true) != installed ]]; then missing+=("$pkg"); fi
 done
 if (( ${#missing[@]} )); then
@@ -42,6 +42,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
+EnvironmentFile=-/opt/opensandbox-worker/.state/artifacts.env
 WorkingDirectory=/opt/opensandbox-worker
 Environment=OPENSANDBOX_STATE=/opt/opensandbox-worker/.state TMPDIR=/opt/opensandbox-worker/.cache
 Environment=OPENSANDBOX_EXECUTOR=local OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_WORKER_BIND=127.0.0.1

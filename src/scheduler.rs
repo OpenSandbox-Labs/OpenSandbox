@@ -126,7 +126,7 @@ pub(crate) async fn reserve(
     .bind(account)
     .bind(pool)
     .bind(now() - 120.)
-    .bind(request.map(|c|c.image.as_str()).filter(|s|!s.is_empty()))
+    .bind(request.map(|c|c.image.as_str()).filter(|s|!s.is_empty() && !crate::builds::image::remote()))
     .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.)
     .fetch_all(&mut **tx)
     .await?;
@@ -301,7 +301,7 @@ pub async fn allocate(
     cfg.pool = Some(alloc.pool);
     if cfg.image.is_empty() {
         cfg.image = alloc.image;
-    } else if cfg.image != alloc.image {
+    } else if cfg.image != alloc.image && !crate::builds::image::remote() {
         crate::placement::cached(&mut tx, &alloc.node, &cfg.image).await?;
     }
     let shape = cfg.reserved_shape();
@@ -375,7 +375,7 @@ pub async fn change(
             None,
         )
         .await?;
-        if mode == Change::Wake {
+        if mode == Change::Wake && !crate::builds::image::remote() {
             crate::placement::cached(&mut tx, &s.node, &s.cfg.image).await?;
         }
     }
