@@ -1,4 +1,5 @@
 use crate::{
+    checkpoint::remote,
     disk,
     model::*,
     scheduler::{self, Change},
@@ -309,6 +310,16 @@ impl Worker {
         }
         let start = Instant::now();
         let attempt = async {
+            if !crate::ack::enabled() {
+                let cfg = s.cfg.clone();
+                s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg)).await?;
+                if s.cfg.trial && !crate::builds::image::remote() {
+                    // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
+                    sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement,images}', $1) WHERE id=$2 AND instance=$3")
+                        .bind(&crate::placement::health(&self.e.image)["images"])
+                        .bind(&self.st.node).bind(&self.st.instance).execute(&self.st.db).await?;
+                }
+            }
             // 就绪记录只供调度排序；启动前再校验本地内容，缺失副本从已授权归档拉取。
             if !crate::ack::enabled()
                 && let Some(a) = &s.cfg.artifact
@@ -329,7 +340,9 @@ impl Worker {
                 let _hold = self.storage.lock().await;
                 let obj = self.st.item(&s.team, "snapshot", uid).await?;
                 let source = self.e.named(uid);
+                let prefix = format!("snapshots/{uid}");
                 self.io(move |e| {
+                    remote::fetch(&prefix, &source, &obj["_hashes"])?;
                     e.restore_named(
                         &copy,
                         &source,
@@ -405,6 +418,8 @@ impl Worker {
             self.kill(s, "create_cancelled", rid).await?;
             return Err(Fault::conflict("已取消创建"));
         }
+        s.checkpoint_gc = (!s.checkpoint_hashes.is_null()).then_some(s.generation);
+        s.checkpoint_hashes = V::Null;
         s.generation += 1;
         crate::trace::running(s.generation, action, elapsed(start));
         s.disk_paused = false;
@@ -418,6 +433,9 @@ impl Worker {
         self.bridges.ensure(&self.e, &self.st, s);
         // 先提交新一代 running 再清理旧快照，避免重启重放已经过期的数据。
         let snap = self.e.snapshot(&s.id);
+        if self.collect_checkpoint(s).await.is_err() {
+            tracing::warn!(sid = s.id, "旧代检查点清理失败");
+        }
         if snap.is_dir() {
             let _ = self.io(move |_| disk::remove(&snap)).await;
         }
@@ -433,6 +451,26 @@ impl Worker {
         self.st.save(s, "failed", action, rid, 0).await
     }
 
+    // 旧代号随 running 事务提交。清理中断时，下次暂停或删除仍能幂等重试。
+    pub(crate) async fn collect_checkpoint(&self, s: &mut Session) -> Result<()> {
+        if let Some(generation) = s.checkpoint_gc {
+            let prefix = format!("checkpoints/{}/{generation}", s.id);
+            self.io(move |_| remote::remove(&prefix)).await?;
+            s.checkpoint_gc = None;
+        }
+        Ok(())
+    }
+
+    async fn persist_checkpoint(&self, s: &mut Session) -> Result<()> {
+        let prefix = remote::prefix(s);
+        let dir = self.e.snapshot(&s.id);
+        let memory = !s.disk_paused;
+        s.checkpoint_hashes = self
+            .io(move |_| remote::upload(&prefix, &dir, memory))
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn pause(
         &self,
         s: &mut Session,
@@ -443,6 +481,7 @@ impl Worker {
         if s.state != "running" || s.inflight {
             return Err(Fault::conflict("只有运行中的空闲实例可以暂停"));
         }
+        self.collect_checkpoint(s).await?;
         let start = Instant::now();
         self.bridges.stop(&s.id);
         let stats = self.usage(&s.id).await?;
@@ -467,6 +506,7 @@ impl Worker {
                 return Err(e);
             }
         }
+        self.persist_checkpoint(s).await?;
         s.light_sleep = false;
         s.expires = now() + s.cfg.retention as f64;
         self.st
@@ -531,8 +571,15 @@ impl Worker {
         let attempt = async {
             copy.cfg.env = crate::catalog::open_env(&self.st, &s.cfg)?;
             self.mount_volumes(s).await?;
-            self.io(move |e| e.restore(&copy, &e.snapshot(&copy.id), &copy.id, copy.generation))
-                .await
+            self.io(move |e| {
+                if crate::builds::image::remote() {
+                    crate::builds::image::resolve(&copy.cfg)?;
+                }
+                let dir = e.snapshot(&copy.id);
+                remote::fetch(&remote::prefix(&copy), &dir, &copy.checkpoint_hashes)?;
+                e.restore(&copy, &dir, &copy.id, copy.generation)
+            })
+            .await
         }
         .await;
         if let Err(err) = attempt {
@@ -855,6 +902,20 @@ impl Worker {
         if s.inflight {
             return self.uncertain(s, rid).await;
         }
+        if matches!(s.state.as_str(), "paused" | "resuming" | "copying")
+            && !s.checkpoint_hashes.is_null()
+            && !snap.join("manifest").is_file()
+        {
+            let copy = s.clone();
+            self.io(move |e| {
+                remote::fetch(
+                    &remote::prefix(&copy),
+                    &e.snapshot(&copy.id),
+                    &copy.checkpoint_hashes,
+                )
+            })
+            .await?;
+        }
         // 已提交的暂停不需要重新发布。真正唤醒时仍会完整验证清单和密封数据。
         if s.state == "paused" && !live && snap.join("manifest").is_file() {
             return Ok(());
@@ -893,6 +954,7 @@ impl Worker {
             match self.io(move |e| e.publish(&copy)).await {
                 Ok(bytes) => {
                     s.size = bytes;
+                    self.persist_checkpoint(s).await?;
                     s.light_sleep = false;
                     s.expires = now() + s.cfg.retention as f64;
                     return self.st.save(s, "paused", "recover_paused", rid, 0).await;
@@ -992,6 +1054,9 @@ impl Worker {
                 return self.st.save(s, "running", "recover_live", rid, 0).await;
             }
             s.size = checked?;
+            if s.checkpoint_hashes.is_null() {
+                self.persist_checkpoint(s).await?;
+            }
             s.light_sleep = false;
             disk::remove(&captured)?;
             self.io(move |e| e.delete(&id)).await?;

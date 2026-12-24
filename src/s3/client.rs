@@ -102,7 +102,7 @@ pub fn source(team: &str) -> Result<Option<Source>> {
     }))
 }
 
-fn encode(raw: &str, path: bool) -> String {
+pub(crate) fn encode(raw: &str, path: bool) -> String {
     use std::fmt::Write;
     let mut s = String::new();
     for b in raw.bytes() {
@@ -137,6 +137,47 @@ struct Object {
     etag: String,
 }
 
+// 系统制品和租户文件共用签名算法，凭据与可访问的桶各自独立。
+pub(crate) struct Signer<'a> {
+    pub region: &'a str,
+    pub access: &'a str,
+    pub secret: &'a str,
+}
+impl Signer<'_> {
+    pub fn authorization(
+        &self,
+        method: &Method,
+        path: &str,
+        query: &str,
+        headers: &std::collections::BTreeMap<&str, &str>,
+    ) -> String {
+        let Self {
+            region,
+            access,
+            secret,
+        } = *self;
+        let timestamp = headers["x-amz-date"];
+        let payload = headers["x-amz-content-sha256"];
+        let day = &timestamp[..8];
+        let scope = format!("{day}/{region}/s3/aws4_request");
+        let names = headers.keys().copied().collect::<Vec<_>>().join(";");
+        let canonical: String = headers.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
+        let request = format!("{method}\n{path}\n{query}\n{canonical}\n{names}\n{payload}");
+        let message = format!(
+            "AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{}",
+            digest(request)
+        );
+        let date_key = mac(format!("AWS4{}", secret).as_bytes(), day);
+        let region_key = mac(&date_key, region);
+        let signing_key = mac(&mac(&region_key, "s3"), "aws4_request");
+        let signature = hex::encode(mac(&signing_key, &message));
+        format!(
+            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={names}, Signature={signature}",
+            access
+        )
+    }
+}
+
 impl Source {
     pub fn view(&self) -> V {
         json!({"bucket":self.auth.bucket,"prefix":self.auth.prefix,"access":self.auth.access})
@@ -145,7 +186,7 @@ impl Source {
         // 改端点、根目录、授权模式或上游身份都不能让历史授权意外指向新数据。
         digest(json!([self.port, self.region, self.view(), self.auth.access_key]).to_string())
     }
-    pub fn allows(&self, bucket: &str, prefix: &str, access: Access) -> bool {
+    pub(super) fn allows(&self, bucket: &str, prefix: &str, access: Access) -> bool {
         bucket == self.auth.bucket
             && prefix.starts_with(&self.auth.prefix)
             && valid_prefix(prefix)
@@ -169,8 +210,11 @@ impl Source {
         let path = format!("/{}/{}", self.auth.bucket, encode(key, true));
         let payload = digest(body.as_deref().unwrap_or_default());
         let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-        let day = &timestamp[..8];
-        let scope = format!("{day}/{}/s3/aws4_request", self.region);
+        let signer = Signer {
+            region: &self.region,
+            access: &self.auth.access_key,
+            secret: &self.auth.secret_key,
+        };
         let mut headers = std::collections::BTreeMap::from([
             ("host", host.as_str()),
             ("x-amz-content-sha256", payload.as_str()),
@@ -183,21 +227,7 @@ impl Source {
         if let Some(tag) = etag {
             headers.insert("if-match", tag);
         }
-        let names = headers.keys().copied().collect::<Vec<_>>().join(";");
-        let canonical: String = headers.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-        let request = format!("{method}\n{path}\n{query}\n{canonical}\n{names}\n{payload}");
-        let message = format!(
-            "AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{}",
-            digest(request)
-        );
-        let date_key = mac(format!("AWS4{}", self.auth.secret_key).as_bytes(), day);
-        let region_key = mac(&date_key, &self.region);
-        let signing_key = mac(&mac(&region_key, "s3"), "aws4_request");
-        let signature = hex::encode(mac(&signing_key, &message));
-        let auth = format!(
-            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={names}, Signature={signature}",
-            self.auth.access_key
-        );
+        let auth = signer.authorization(&method, &path, query, &headers);
         let mut url = format!("http://{host}{path}");
         if !query.is_empty() {
             url.push('?');

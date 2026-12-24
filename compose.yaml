@@ -7,11 +7,13 @@ x-host: &host
     driver: local
 x-app: &app
   <<: *host
-  image: ${OPENSANDBOX_IMAGE:-opensandboxlabs/opensandbox:v0.1}
+  image: ${OPENSANDBOX_IMAGE:-opensandbox:local}
   environment:
     OPENSANDBOX_COMPOSE: "1"
     OPENSANDBOX_STATE: /state
     OPENSANDBOX_PORT: ${OPENSANDBOX_PORT:-18789}
+    OPENSANDBOX_ARTIFACT_ENDPOINT: http://127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}
+    OPENSANDBOX_ARTIFACT_BUCKET: &bucket opensandbox
     OPENSANDBOX_TLS_PORT: 0
     OPENSANDBOX_PG_PORT: ${OPENSANDBOX_PG_PORT:-15432}
     OPENSANDBOX_REDIS_PORT: ${OPENSANDBOX_REDIS_PORT:-16379}
@@ -38,11 +40,40 @@ services:
       - ./deploy/compose/init.sh:/init.sh:ro
       - ./deploy/monitor:/templates:ro
       - state:/state
+      - artifact-config:/keys
       - postgres-config:/pg
       - redis-config:/redis
       - grafana-config:/grafana
       - alert-config:/am
       - prom-config:/prom
+  minio:
+    image: minio/minio@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+    depends_on: *init
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: opensandbox-root
+      MINIO_ROOT_PASSWORD_FILE: /keys/root
+      MINIO_BROWSER: "off"
+      MINIO_UPDATE: "off"
+    command: ["server", "/data"]
+    ports: ["127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}:9000"]
+    volumes: [artifact-config:/keys:ro, artifact-data:/data]
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /minio/health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r proto status rest <&3; [[ $$status == 200 ]]"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  init-artifacts:
+    network_mode: host
+    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    depends_on:
+      minio: {condition: service_healthy}
+    environment:
+      BUCKET: *bucket
+      ENDPOINT: http://127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}
+    entrypoint: [sh, /artifacts.sh]
+    tmpfs: [/tmp]
+    volumes: [artifact-config:/keys:ro, "./deploy/compose/artifacts.sh:/artifacts.sh:ro"]
   pg:
     image: *postgres
     restart: unless-stopped
@@ -80,9 +111,12 @@ services:
       interval: 3s
       retries: 20
   api:
+    build: .
+    pull_policy: never
     <<: *app
     volumes: [state:/state]
     depends_on:
+      init-artifacts: {condition: service_completed_successfully}
       pg: {condition: service_healthy}
       redis: {condition: service_healthy}
     healthcheck:
@@ -91,6 +125,7 @@ services:
       timeout: 3s
       retries: 20
   exporter:
+    pull_policy: never
     <<: *app
     command: [exporter]
     volumes: [state:/state:ro]
@@ -131,6 +166,8 @@ services:
     volumes: [grafana-config:/config:ro, dashboards:/var/lib/grafana]
 volumes:
   state:
+  artifact-config:
+  artifact-data:
   postgres-config:
   redis-config:
   grafana-config:

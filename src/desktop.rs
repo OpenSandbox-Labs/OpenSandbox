@@ -3,27 +3,39 @@ use crate::{
     auth::header,
     gateway::{Call, ok},
     model::*,
-    store::home,
+    store::{Store, home},
 };
 use axum::{http::uri::Authority, response::Response};
 use serde_json::{Value as V, json};
 use std::fs;
 
-pub fn template() -> Option<V> {
+pub fn image_for(base: &str) -> Option<String> {
     // 镜像随基镜像换代，不能让旧桌面里的 guest 处理新运行时请求。已创建实例沿用原摘要。
     let cache = home().join(".cache");
-    let base = fs::read_to_string(cache.join("image")).ok()?;
     let image = fs::read_to_string(cache.join("desktop").join(base.trim())).ok()?;
     let image = image.trim();
-    if !safe_id(image)
-        || !cache
-            .join("images")
-            .join(image)
-            .join("usr/bin/opensandbox-desktop")
-            .is_file()
+    if image.len() != 64
+        || !image.bytes().all(|b| b.is_ascii_hexdigit())
+        || (!crate::builds::image::remote()
+            && !cache
+                .join("images")
+                .join(image)
+                .join("usr/bin/opensandbox-desktop")
+                .is_file())
     {
         return None;
     }
+    Some(image.to_owned())
+}
+
+pub fn template() -> Option<V> {
+    // 对象存储模式下先保留内置名称，实际展示和创建时再从授权资源池解析摘要。
+    let image = if crate::builds::image::remote() {
+        String::new()
+    } else {
+        let base = fs::read_to_string(home().join(".cache/image")).ok()?;
+        image_for(base.trim())?
+    };
     Some(merge(
         Shape::default().value(),
         json!({
@@ -35,6 +47,21 @@ pub fn template() -> Option<V> {
             "volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":[]}
         }),
     ))
+}
+
+// 无状态 API 无需挂载 Worker 目录。只接受当前在线且本账号可用的节点上报的桌面版本。
+pub async fn discover(st: &Store, u: &User) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT n.health->>'desktopImage' FROM nodes n JOIN pools p ON n.pool=p.id
+        WHERE n.heartbeat>$1 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
+        AND n.mode='ready' AND p.mode='ready' AND (p.accounts='[]'::jsonb OR p.accounts ? $2)
+        AND n.health->>'desktopImage' ~ '^[a-f0-9]{64}$'
+        ORDER BY n.id LIMIT 1",
+    )
+    .bind(now() - 15.)
+    .bind(&u.account)
+    .fetch_optional(&st.db)
+    .await?)
 }
 
 fn action(b: &V) -> Result<V> {

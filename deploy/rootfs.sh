@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 cache="$PWD/.cache"
-mkdir -p "$cache/images"
+mkdir -p "$cache/images" "$cache/oci"
 exec 9>"$cache/setup.lock"
 flock 9
 version=20260810.0
@@ -39,7 +39,7 @@ if [[ "$arch" = x86_64 && "${OPENSANDBOX_BROWSER:-1}" = 1 ]]; then browser=1; fi
 # CA 更新也要触发重建，避免新沙箱继续使用过期的信任链。
 ca_bundle=/etc/ssl/certs/ca-certificates.crt
 stamp="$( { echo "$browser"; sha256sum "$guest" "$0" deploy/browser.sh /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
-if [[ -s "$cache/image" && -f "$cache/images/$(cat "$cache/image")/.build-$stamp" ]]; then
+if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -x "$cache/images/$(cat "$cache/image")/bin/opensandbox-guest" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
   echo "gVisor $version · $(cut -c1-12 "$cache/image")"
   exit
 fi
@@ -80,17 +80,22 @@ while read -r path; do
 done
 chmod -R u=rwX,go=rX "$root"
 chmod 0755 "$root/bin/"{bash,busybox,opensandbox-guest} "$root/usr/bin/"{python3.12,node,curl,git}
-image=$(cd "$root" && { echo "$version"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; find . -type l -printf '%p %l\n' | LC_ALL=C sort; } | sha256sum | cut -d' ' -f1)
-if [[ ! -e "$cache/images/$image" ]]; then
-  # 镜像写入完成后只读发布。只对字节和元数据均相同的普通文件复用上版 inode，保留旧快照引用。
-  previous=$(cat "$cache/image" 2>/dev/null || true)
-  if [[ "$previous" =~ ^[0-9a-f]{64}$ && -d "$cache/images/$previous" ]]; then
-    rsync -ac --link-dest="$cache/images/$previous" "$root/" "$stage/dedup/"
-    root="$stage/dedup"
-  fi
-  mv "$root" "$cache/images/$image"
+# 用标准 OCI 工具生成清单和压缩层，再从发布物解包，保证本地与远端使用同一文件系统。
+layout="$stage/layout"
+umoci init --layout "$layout"
+umoci new --image "$layout:runtime"
+# 固定到 2000 年，兼顾可重复构建与 ZIP 的时间范围。
+tar --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner -C "$root" -cf - . |
+  umoci raw add-layer --history.created 1970-01-01T00:00:00Z --image "$layout:runtime" /dev/stdin
+umoci config --no-history --created 1970-01-01T00:00:00Z --image "$layout:runtime" --config.user 1000:1000 --config.workingdir /home/user --config.entrypoint /bin/opensandbox-guest
+umoci gc --layout "$layout"
+image=$(jq -er '.manifests[0].digest | capture("^sha256:(?<id>[a-f0-9]{64})$").id' "$layout/index.json")
+if [[ ! -d "$cache/images/$image" ]]; then
+  umoci unpack --image "$layout:runtime" "$stage/bundle"
+  mv "$stage/bundle/rootfs" "$cache/images/$image"
 fi
-touch "$cache/images/$image/.build-$stamp"
+if [[ ! -d "$cache/oci/$image" ]]; then mv "$layout" "$cache/oci/$image"; fi
+touch "$cache/oci/$image/.build-$stamp"
 echo "$image" > "$stage/image"
 mv "$stage/image" "$cache/image"
 echo "gVisor $version · ${image:0:12}"

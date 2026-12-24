@@ -1,6 +1,6 @@
 // 只复用控制面数据库和测试密钥。第二个 Worker 使用空白状态目录，无法靠共享 OCI 目录命中。
 import {execFileSync,spawn} from 'node:child_process'
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {once} from 'node:events'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs'
 import {createServer} from 'node:net'
@@ -39,7 +39,12 @@ try{
   digest=command('oci-pack',src,layout)
   await admin.ui('artifacts',{name,team,digest})
   approved=true
-  const {artifact}=JSON.parse(command('oci-import',team,digest,layout).split('\n').at(-1))
+  const {artifact,archiveSha}=JSON.parse(command('oci-import',team,digest,layout).split('\n').at(-1))
+  if(env.OPENSANDBOX_ARTIFACT_ENDPOINT){
+    assert.match(archiveSha,/^[a-f0-9]{64}$/)
+    const owner=createHash('sha256').update(team).digest('hex')
+    command('artifact','get',`oci/${owner}/${archiveSha}`,join(tmp,'archive'),archiveSha)
+  }else assert.equal(archiveSha,null)
   rmSync(src,{recursive:true})
   rmSync(layout,{recursive:true})
   const caches=dirs.map(dir=>join(dir,'oci',digest.slice(7)))
@@ -75,7 +80,9 @@ try{
   await once(probe,'listening')
   const port=probe.address().port
   await new Promise(done=>probe.close(done))
-  for(const key of ['pg-user','redis-token','worker.key','session.key'])
+  const credentials=['pg-user','redis-token','worker.key','session.key']
+  if(env.OPENSANDBOX_ARTIFACT_ENDPOINT) credentials.push('artifact-access','artifact-secret')
+  for(const key of credentials)
     writeFileSync(join(tmp,key),readFileSync(join(state,key)),{mode:0o600})
   worker=spawn(bin,['worker'],{env:{...env,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
     OPENSANDBOX_NODE:target,OPENSANDBOX_WORKER_PORT:String(port),OPENSANDBOX_POOL_ID:original.pool},stdio:'inherit'})

@@ -10,15 +10,15 @@ Start with one Ubuntu machine. The default installer runs gVisor locally and use
 
 ## Docker Compose
 
-On x86-64 Linux with Docker Engine and Compose v2, run these commands from the repository root. This starts the API, consoles, PostgreSQL, Redis, two exporters, Prometheus, Alertmanager and Grafana. The host worker runs separately so the control plane does not require privileged containers.
+On x86-64 Linux with Docker Engine and Compose v2, run these commands from the repository root. This starts the API, consoles, PostgreSQL, Redis, MinIO, two exporters, Prometheus, Alertmanager and Grafana. The host worker runs separately so the control plane does not require privileged containers.
 
 ```bash
-docker compose up -d --wait
+docker compose up -d --build --wait
 docker compose exec api opensandbox link
 docker compose exec api opensandbox admin
 ```
 
-The default image is `opensandboxlabs/opensandbox:v0.1`. To try unreleased changes, [build from source](docs/compose.md#build-from-source). To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
+Compose builds the current checkout. The worker publishes OCI templates and encrypted session checkpoints to a private MinIO bucket. To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
 
 ## Quickstart
 

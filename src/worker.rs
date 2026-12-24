@@ -302,6 +302,7 @@ impl Worker {
             "load":load,"slots":self.slots.available_permits(),
             "runtime":if crate::ack::enabled(){"Kubernetes · gVisor"}else{"gVisor · systrap"},
             "placement":crate::placement::health(&self.e.image),
+            "desktopImage":crate::desktop::image_for(&self.e.image),
             "runtimeAvailable":self.e.runtime_available(),
             "cgroupV2":std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").exists()}),
         )
@@ -533,6 +534,9 @@ pub async fn shutdown() {
 }
 
 pub async fn serve() -> anyhow::Result<()> {
+    if crate::builds::image::remote() {
+        tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
+    }
     let e = Engine::new()?;
     let lease = File::options()
         .create(true)

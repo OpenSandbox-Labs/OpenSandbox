@@ -6,12 +6,12 @@ umask 077
 export OPENSANDBOX_STATE="$PWD/.state/compose-worker"
 mkdir -p "$OPENSANDBOX_STATE"
 api() { docker compose exec -T api "$@" </dev/null; }
-for name in pg-user redis-token session.key worker.key; do
+for name in pg-user redis-token session.key worker.key artifact-access artifact-secret; do
   api cat "/state/$name" > "$OPENSANDBOX_STATE/$name.tmp"
   test -s "$OPENSANDBOX_STATE/$name.tmp"
   mv "$OPENSANDBOX_STATE/$name.tmp" "$OPENSANDBOX_STATE/$name"
 done
-for port in PORT PG_PORT REDIS_PORT WORKER_PORT; do
+for port in PORT PG_PORT REDIS_PORT WORKER_PORT ARTIFACT_ENDPOINT ARTIFACT_BUCKET; do
   value=$(api printenv "OPENSANDBOX_$port")
   export "OPENSANDBOX_$port=$value"
 done

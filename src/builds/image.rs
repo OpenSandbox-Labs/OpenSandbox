@@ -1,0 +1,273 @@
+//! 只接收调度器已授权的清单摘要。镜像由 umoci 构建和解包，租户命令不进入宿主 shell。
+use crate::{
+    artifact,
+    model::{Config, Fault},
+    store::home,
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{fs, path::Path, process::Command};
+
+pub fn remote() -> bool {
+    !crate::ack::enabled() && artifact::enabled()
+}
+
+fn sha(id: &str) -> Result<&str> {
+    ensure!(
+        id.len() == 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "镜像摘要无效"
+    );
+    Ok(id)
+}
+
+fn descriptor(d: &Value) -> Result<&str> {
+    sha(d["digest"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("sha256:"))
+        .context("缺少 OCI 摘要")?)
+}
+
+fn read(path: &Path) -> Result<Value> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+fn key(id: &str) -> String {
+    format!("oci/blobs/sha256/{id}")
+}
+
+fn children(manifest: &Value) -> Result<Vec<&str>> {
+    let layers = manifest["layers"].as_array().context("缺少 OCI 层")?;
+    layers
+        .iter()
+        .chain([&manifest["config"]])
+        .map(descriptor)
+        .collect()
+}
+
+fn umoci(layout: &Path, op: &str, args: &[&str]) -> Result<()> {
+    ensure!(
+        Command::new("umoci")
+            .args([op, "--image", &format!("{}:runtime", layout.display())])
+            .args(args)
+            .status()?
+            .success(),
+        "umoci {op} 失败"
+    );
+    Ok(())
+}
+
+fn publish(layout: &Path, id: &str) -> Result<()> {
+    let blobs = layout.join("blobs/sha256");
+    let manifest = read(&blobs.join(id))?;
+    // 清单最后发布，避免其他执行节点拉取到只上传了一部分的镜像。
+    for hash in children(&manifest)?.into_iter().chain([id]) {
+        if !artifact::exists(&key(hash))? {
+            ensure!(
+                artifact::put(&key(hash), &blobs.join(hash))? == hash,
+                "镜像内容与清单不匹配"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn pull(layout: &Path, id: &str) -> Result<()> {
+    let blobs = layout.join("blobs/sha256");
+    fs::create_dir_all(&blobs)?;
+    let path = blobs.join(id);
+    artifact::get(&key(id), &path, id)?;
+    for hash in children(&read(&path)?)? {
+        artifact::get(&key(hash), &blobs.join(hash), hash)?;
+    }
+    // 索引只指向已验证的指定清单，不能让桶内可变标签决定实际执行的版本。
+    fs::write(
+        layout.join("oci-layout"),
+        br#"{"imageLayoutVersion":"1.0.0"}"#,
+    )?;
+    fs::write(
+        layout.join("index.json"),
+        serde_json::to_vec(&json!({"schemaVersion":2,"manifests":[{
+            "mediaType":"application/vnd.oci.image.manifest.v1+json","digest":format!("sha256:{id}"),
+            "size":path.metadata()?.len(),"annotations":{"org.opencontainers.image.ref.name":"runtime"}
+        }]}))?,
+    )?;
+    Ok(())
+}
+
+// Worker 启动时先发布内置镜像，其他节点和历史快照可直接按摘要取回。
+pub fn bootstrap() -> Result<()> {
+    let cache = home().join(".cache");
+    let raw = fs::read_to_string(cache.join("image"))?;
+    let id = sha(raw.trim())?;
+    bootstrap_image(&cache, id)?;
+    let desktop = cache.join("desktop").join(id);
+    if desktop.try_exists()? {
+        bootstrap_image(&cache, sha(fs::read_to_string(desktop)?.trim())?)?;
+    }
+    Ok(())
+}
+
+fn bootstrap_image(cache: &Path, id: &str) -> Result<()> {
+    let layout = cache.join("oci").join(id);
+    if layout.exists() {
+        publish(&layout, id)?;
+    }
+    prepare(cache, id, None)?;
+    Ok(())
+}
+
+pub async fn prefetch(id: String) -> bool {
+    remote()
+        && tokio::task::spawn_blocking(move || prepare(&home().join(".cache"), &id, None))
+            .await
+            .is_ok_and(|r| r.is_ok())
+}
+
+fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
+    sha(id)?;
+    let layouts = cache.join("oci");
+    let roots = cache.join("images");
+    if build.is_none() && roots.join(id).is_dir() {
+        return Ok(id.into());
+    }
+    fs::create_dir_all(&layouts)?;
+    // 新纳管的空盘节点只带镜像摘要，首次解包需要同时建立根文件系统缓存。
+    fs::create_dir_all(&roots)?;
+    // 同一主机的多个 Worker 可能并发回填；临时目录与目标同盘，发布时只做 rename。
+    let lock = fs::File::open(&layouts)?;
+    lock.lock()?;
+    let base = layouts.join(id);
+    let tmp = tempfile::tempdir_in(cache)?;
+    let layout = tmp.path().join("layout");
+    if !base.exists() {
+        ensure!(remote(), "缺少本地 OCI 镜像");
+        pull(&layout, id)?;
+        fs::rename(&layout, &base)?;
+    }
+    let target = if let Some(rev) = build {
+        // 只变更版本标签，共享只读层。环境密文和挂载卷在实例启动时单独注入。
+        fs::create_dir(&layout)?;
+        for name in ["index.json", "oci-layout"] {
+            fs::copy(base.join(name), layout.join(name))?;
+        }
+        ensure!(
+            Command::new("cp")
+                .arg("-al")
+                .arg(base.join("blobs"))
+                .arg(&layout)
+                .status()?
+                .success(),
+            "无法复用镜像层"
+        );
+        umoci(
+            &layout,
+            "config",
+            &[
+                "--no-history",
+                "--config.label",
+                &format!("org.opencontainers.image.revision={rev}"),
+            ],
+        )?;
+        ensure!(
+            Command::new("umoci")
+                .args(["gc", "--layout"])
+                .arg(&layout)
+                .status()?
+                .success(),
+            "无法清理未引用层"
+        );
+        let index = read(&layout.join("index.json"))?;
+        let next = descriptor(&index["manifests"][0])?;
+        if remote() {
+            publish(&layout, next)?;
+        }
+        if !layouts.join(next).exists() {
+            fs::rename(&layout, layouts.join(next))?;
+        }
+        next.to_owned()
+    } else {
+        id.to_owned()
+    };
+    if !roots.join(&target).exists() {
+        let bundle = tmp.path().join("bundle");
+        if build.is_some() && roots.join(id).exists() {
+            // 仅标签变化，文件树完全相同。复用只读 inode，避免每个模板重复解压整个基础层。
+            ensure!(
+                Command::new("cp")
+                    .arg("-al")
+                    .arg(roots.join(id))
+                    .arg(&bundle)
+                    .status()?
+                    .success(),
+                "无法复用只读根目录"
+            );
+            fs::rename(bundle, roots.join(&target))?;
+        } else {
+            umoci(
+                &layouts.join(&target),
+                "unpack",
+                &[bundle.to_str().context("镜像缓存路径无效")?],
+            )?;
+            fs::rename(bundle.join("rootfs"), roots.join(&target))?;
+        }
+    }
+    Ok(target)
+}
+
+pub fn resolve(c: &Config) -> crate::model::Result<String> {
+    prepare(
+        &home().join(".cache"),
+        &c.image,
+        c.trial.then_some(c.build.as_str()),
+    )
+    .map_err(|e| {
+        tracing::warn!(error=%e,"OCI 模板准备失败");
+        Fault::worker("OCI 模板构建或分发失败")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_manifest_paths() {
+        assert!(sha("../other").is_err());
+        assert!(descriptor(&json!({"digest":"sha256:../other"})).is_err());
+        assert!(children(&json!({"layers":[]})).is_err());
+    }
+
+    #[test]
+    #[ignore = "需要 Linux、umoci 和 root"]
+    fn build_and_unpack() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        let base = cache.join("base");
+        fs::create_dir(cache.join("oci"))?;
+        ensure!(
+            Command::new("umoci")
+                .args(["init", "--layout"])
+                .arg(&base)
+                .status()?
+                .success()
+        );
+        umoci(&base, "new", &[])?;
+        let index = read(&base.join("index.json"))?;
+        let id = descriptor(&index["manifests"][0])?;
+        fs::rename(base, cache.join("oci").join(id))?;
+        let rev = prepare(cache, id, Some("rev-test"))?;
+        assert_ne!(rev, id);
+        let blobs = cache.join("oci").join(&rev).join("blobs/sha256");
+        let manifest = read(&blobs.join(&rev))?;
+        let config = read(&blobs.join(descriptor(&manifest["config"])?))?;
+        assert_eq!(
+            config["config"]["Labels"]["org.opencontainers.image.revision"],
+            "rev-test"
+        );
+        assert!(cache.join("images").join(rev).is_dir());
+        Ok(())
+    }
+}

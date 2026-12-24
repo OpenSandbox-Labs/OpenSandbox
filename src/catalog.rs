@@ -325,7 +325,17 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
         build: String::new(),
         pool,
     };
-    let builtin = builtins().into_iter().find(|t| t["id"] == template);
+    let mut builtin = builtins().into_iter().find(|t| t["id"] == template);
+    if template == "desktop"
+        && crate::builds::image::remote()
+        && let Some(t) = &mut builtin
+    {
+        t["_image"] = json!(
+            crate::desktop::discover(st, u)
+                .await?
+                .ok_or_else(|| Fault::conflict("暂无可用桌面镜像"))?
+        );
+    }
     config.browser = builtin.is_some() && template == "browser";
     let t = if let Some(t) = builtin {
         crate::builds::select(st, t, &b["templateVersion"]).await?

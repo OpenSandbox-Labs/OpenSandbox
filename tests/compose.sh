@@ -5,6 +5,9 @@ dc() { docker compose exec -T "$@" </dev/null; }
 api=http://127.0.0.1:${OPENSANDBOX_PORT:-18789}
 prom=http://127.0.0.1:${OPENSANDBOX_PROMETHEUS_PORT:-19090}
 grafana=http://127.0.0.1:${OPENSANDBOX_GRAFANA_PORT:-13000}
+artifact=$(dc api printenv OPENSANDBOX_ARTIFACT_ENDPOINT)
+curl -fsS "$artifact/minio/health/ready"
+[[ $(curl -sS -o /dev/null -w '%{http_code}' "$artifact/opensandbox/") == 403 ]]
 curl -fsS "$api/controlz" | jq -e '.postgres=="up" and .redis=="up" and .workers>=0'
 curl -fsS "$api/sandbox/instances" | grep -q '<!doctype html>'
 dc api opensandbox admin | grep -q '/admin#login='

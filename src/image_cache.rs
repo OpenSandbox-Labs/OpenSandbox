@@ -114,21 +114,24 @@ pub async fn reconcile(st: &Store) -> Result<()> {
         .bind(&st.node).bind(&st.instance).bind(now()).fetch_all(&st.db).await?;
     for (uid, team, build, revision, base, digest) in jobs {
         let start = Instant::now();
-        let result = if !placement::health(&base)["images"]
+        let hit = placement::health(&base)["images"]
             .as_array()
-            .is_some_and(|v| v.iter().any(|i| i == &base))
-        {
+            .is_some_and(|v| v.iter().any(|i| i == &base));
+        let result = if !hit && !crate::builds::image::prefetch(base).await {
             Err("基础镜像版本缺失，请同步节点运行环境")
         } else if let Some(d) = &digest {
-            oci::ensure_local(st, &team, d).await.map_err(|e| {
-                if e.reason == "capacity" {
-                    "可用磁盘空间不足"
-                } else {
-                    "应用层未授权、拉取或校验失败"
-                }
-            })
+            oci::ensure_local(st, &team, d)
+                .await
+                .map(|app_hit| hit && app_hit)
+                .map_err(|e| {
+                    if e.reason == "capacity" {
+                        "可用磁盘空间不足"
+                    } else {
+                        "应用层未授权、拉取或校验失败"
+                    }
+                })
         } else {
-            Ok(true)
+            Ok(hit)
         };
         sqlx::query("INSERT INTO image_cache_entries(template,node,team,build,digest,revision,instance,status,duration_ms,hit,error,touched)
             SELECT template,node,team,build,digest,revision,instance,$6,$7,$8,$9,$10 FROM image_targets

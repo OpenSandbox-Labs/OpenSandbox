@@ -23,10 +23,21 @@ for i in {1..30}; do
   (( i < 30 )) || exit 1
   sleep 2
 done
+# 用应用身份跨容器重建读写同一个对象，避免只检查桶是否存在。
+artifact() {
+  docker compose run --rm --no-deps -T --entrypoint sh init-artifacts -ec '
+    export MC_CONFIG_DIR=/tmp/mc
+    mc alias set --api S3v4 --path on scoped "$ENDPOINT" "$(cat /keys/artifact-access)" "$(cat /keys/artifact-secret)" >/dev/null
+    mc "$1" "scoped/$BUCKET/ci/$2"
+  ' sh "$@"
+}
 marker=$(openssl rand -hex 12)
 redis SET "ci:$marker" present EX 300
+printf %s "$marker" | artifact pipe "$marker" >/dev/null
 docker compose down
 docker compose up -d --wait --wait-timeout 180
+[[ $(artifact cat "$marker") == "$marker" ]]
+artifact rm "$marker"
 [[ $(redis GET "ci:$marker") == present ]]
 (( $(incidents NOT) > resolved ))
 bash tests/compose.sh

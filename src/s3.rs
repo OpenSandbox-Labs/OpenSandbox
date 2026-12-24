@@ -1,5 +1,5 @@
 //! 对象存储授权只允许在一个工作区前缀和一台指定实例之间交付文件，不能作为网络代理。
-mod client;
+pub(crate) mod client;
 
 use crate::{
     auth, filetools,

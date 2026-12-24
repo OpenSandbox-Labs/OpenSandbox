@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { assert, client, request, root, until } from './runtime.mjs'
 
@@ -79,7 +79,10 @@ try {
   assert.equal(await search.inputValue(),title)
   await click('模板市场',p)
   await click('Base Runtime',p)
-  await dialog.getByText(old.imageDigest,{exact:true}).waitFor()
+  const baseDigest=readFileSync('.cache/image','utf8').trim()
+  assert.match(baseDigest,/^[a-f0-9]{64}$/)
+  assert.notEqual(baseDigest,old.imageDigest)
+  await dialog.getByText(baseDigest,{exact:true}).waitFor()
   await dialog.getByText('opensandbox:python-node · 只读',{exact:true}).waitFor()
   await canFit()
   await click('关闭')

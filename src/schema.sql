@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS image_blobs(
  archive bytea NOT NULL CHECK(octet_length(archive)<=67108872),PRIMARY KEY(team,digest),
  FOREIGN KEY(team,digest) REFERENCES oci_artifacts(team,digest) ON DELETE CASCADE
 );
+ALTER TABLE image_blobs ADD COLUMN IF NOT EXISTS archive_sha text;
 CREATE TABLE IF NOT EXISTS image_cache_rules(
  template text PRIMARY KEY REFERENCES objects(id) ON DELETE CASCADE,
  mode text NOT NULL CHECK(mode IN ('all','replicas','smart')), replicas int NOT NULL, pool text,

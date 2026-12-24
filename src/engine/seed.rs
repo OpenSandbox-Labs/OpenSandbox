@@ -11,7 +11,7 @@ impl Engine {
             && safe_id(rule)
             && rule.starts_with("warm-")
             && !c.build.is_empty()
-            && c.image == self.image
+            && (c.image == self.image || self.cache.join("oci").join(&c.image).is_dir())
             && !c.trial
             && !c.browser
             && !c.desktop
