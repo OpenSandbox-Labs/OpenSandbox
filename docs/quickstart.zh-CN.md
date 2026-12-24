@@ -4,6 +4,14 @@
 
 本教程在 Ubuntu 上启动沙箱服务，然后从本机通过 E2B JavaScript SDK 写文件、执行命令、暂停和恢复沙箱。客户端和服务端也可以运行在同一台机器上。
 
+## 运行时能力
+
+通过 E2B SDK 操作 gVisor 沙箱。重复任务可以预热 OCI 模板和空白实例。运行时，Worker 按负载调整 CPU 和内存，空闲时可冻结进程或保存加密检查点，恢复后继续使用原有文件和变量。出站代理按规则注入凭证。Compose 使用 MinIO 保存模板和快照。
+
+[启动实测](../tests/builds.mjs)在同一台 Linux 主机上对比了两次运行。启用 MinIO 时，按需创建为 **406 ms**，命中预热池为 **109 ms**。使用本地存储时分别为 **675 ms** 和 **238 ms**。计时从客户端发起创建请求到收到响应，不含预热准备和首条命令。每种配置各测一次，仅供参考。
+
+[Roadmap](../README.zh-CN.md#roadmap)
+
 ## 安装服务
 
 准备一台全新的 Ubuntu 24.04 x86-64 服务器，启用 systemd 和 cgroup v2，确保可以访问公网并使用 sudo。建议预留 4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。执行 `cat /sys/fs/cgroup/cgroup.controllers`，确认输出包含 `cpu`、`memory` 和 `pids`。

@@ -4,6 +4,14 @@
 
 Run a sandbox on your own Ubuntu host, then control it from your laptop with the E2B JavaScript SDK. The server and the client can also run on the same machine.
 
+## Runtime capabilities
+
+Use the E2B SDK with gVisor sandboxes. Cache OCI templates and prewarm blank instances for repeated tasks. Workers scale CPU and memory with demand. Idle sessions can freeze or save encrypted checkpoints, then resume with files and variables intact. The egress proxy injects credentials by rule. Compose stores templates and snapshots in MinIO.
+
+[Startup measurements](../tests/builds.mjs) on one Linux host took **406 ms on demand and 109 ms warm** with MinIO, and **675 ms on demand and 238 ms warm** with local storage. Each pair is a single run timed from the client’s create request to its response. Timing excludes pool preparation and the first command.
+
+[Roadmap](../README.md#roadmap)
+
 ## Install the host
 
 Start on a fresh Ubuntu 24.04 x86-64 machine with systemd, cgroup v2, internet access and sudo privileges. Allow at least 4 cores, 8 GiB RAM and 40 GiB free disk for the build and runtime. You can check cgroup v2 with `cat /sys/fs/cgroup/cgroup.controllers`. Look for `cpu`, `memory` and `pids`.
