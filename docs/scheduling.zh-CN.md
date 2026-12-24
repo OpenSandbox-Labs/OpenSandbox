@@ -1,6 +1,6 @@
 # 资源池、分片和多副本调度
 
-[返回首页](../README.zh-CN.md) · [English](scheduling.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](scheduling.md)
 
 管理员可将多个独立 gVisor Worker 加入同一个资源池。进入内部值班台查看节点在线状态和资源池探测结果。也可通过管理员会话调用以下接口。
 

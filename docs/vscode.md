@@ -1,6 +1,6 @@
 # Remote development in VS Code
 
-[Home](../README.md) · [简体中文](vscode.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](vscode.zh-CN.md)
 
 Use desktop VS Code 1.101 or later and Node.js 22.19 or later for both packaging and the extension host. Start a sandbox and obtain its ID, tenant API key and API endpoint. Use an SSH tunnel to loopback or HTTPS for other addresses.
 

@@ -1,6 +1,6 @@
 # VS Code 远程开发
 
-[返回首页](../README.zh-CN.md) · [English](vscode.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](vscode.md)
 
 桌面版 VS Code 1.101 及以上版本，扩展宿主和打包环境均使用 Node.js 22.19 或更新版本。先创建一个运行中的沙箱，准备实例 ID、租户 API Key 和 API 服务地址。本机回环端口可通过 SSH 隧道访问，其他地址必须使用 HTTPS。
 

@@ -1,6 +1,6 @@
 # Incremental checkpoints and shared block inventory
 
-[Home](../README.md) · [简体中文](incremental.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](incremental.zh-CN.md)
 
 Upgrade all recovery nodes first. Enable S3 artifact storage and set `OPENSANDBOX_INCREMENTAL=1` on uploaders. Disabling it affects future writes only. Published indexes are detected via `blocksV1` in the database. Older binaries cannot read them.
 

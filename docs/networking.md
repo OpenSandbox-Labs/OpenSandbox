@@ -1,6 +1,6 @@
 # Sandbox networking
 
-[Home](../README.md) · [简体中文](networking.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](networking.zh-CN.md)
 
 By default the guest can only access loopback. Choose one egress mode when creating the sandbox.
 

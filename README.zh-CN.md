@@ -2,7 +2,7 @@
 
 # OpenSandbox
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [路线图](#路线图)
+[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [技术文档](docs/README.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [路线图](#路线图)
 
 控制台和内置手册支持简体中文与英文。浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
 
@@ -89,6 +89,15 @@ unset E2B_API_KEY
 - [x] **v0.9** 位图调度、压力感知超卖、资源池预测与弹性用量分析
 - [x] **v1.0** Worker 双向 TLS、事件跨库迁移与回滚
 - [ ] **v1.0** 跨物理主机故障演练与 72 小时持续负载
+
+## [技术文档](docs/README.zh-CN.md)
+
+| 模块 | 内容 |
+| --- | --- |
+| [部署](docs/deployment/README.zh-CN.md) | 选择单机或 Compose 方案，接入 SSH Worker，用 E2B 验证运行环境。 |
+| [运维](docs/operations/README.zh-CN.md) | 监控告警、容量巡检、节点排空、数据备份与升级回滚。 |
+| [问题定位](docs/troubleshooting/README.zh-CN.md) | 从健康检查、请求 ID、日志和指标定位创建失败、执行卡顿和存储异常。 |
+| [技术实现](docs/implementation/README.zh-CN.md) | 跟踪 API 到 gVisor 的请求路径，了解配额预留、调度和[会话弹性与恢复](docs/implementation/runtime.zh-CN.md)。 |
 
 ## 系统架构
 

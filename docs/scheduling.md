@@ -1,6 +1,6 @@
 # Pools, shards and scheduling across API replicas
 
-[Home](../README.md) · [简体中文](scheduling.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](scheduling.zh-CN.md)
 
 Administrators can group independent gVisor workers in one pool. Inspect node status and pool connectivity in the operations console or use these endpoints with an administrator session.
 

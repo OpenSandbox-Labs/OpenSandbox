@@ -1,6 +1,6 @@
 # 双 API 与 PostgreSQL 自动接管
 
-[返回首页](../README.zh-CN.md) · [English](ha.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](ha.md)
 
 这套独立 Compose 只部署管控层。它不读取默认部署的状态，不发布宿主端口。三台 PostgreSQL 15 各有独立数据卷，Patroni 通过三个 etcd 成员选主。严格同步复制要求至少一台同步备库确认提交。HAProxy 的数据库入口只转发到 Patroni `/primary` 返回 200 的节点，原主失去资格时断开旧连接。两个 API 副本使用相同的只读密钥和数据库地址，HAProxy 通过 `/controlz` 判断管控可用性。
 

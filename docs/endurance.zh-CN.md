@@ -1,6 +1,6 @@
 # 管控服务长时间并发测试
 
-[返回首页](../README.zh-CN.md) · [English](endurance.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](endurance.md)
 
 在仓库根目录使用 Node.js 22 或更高版本。先运行 `node tests/endurance-check.mjs`，临时回环服务会让每第三次列表请求返回 503，验证分位数顺序、失败阈值和报告脱敏。这个自测没有访问真实沙箱。
 

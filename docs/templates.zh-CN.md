@@ -1,6 +1,6 @@
 # 从 Dockerfile 构建模板
 
-[返回首页](../README.zh-CN.md) · [English](templates.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](templates.md)
 
 在已安装 OpenSandbox 的 Linux 主机上以 root 执行。需要 Docker、Buildx、支持 OCI 目录导出的 BuildKit 构建器和 skopeo。若默认 Docker 驱动不支持 OCI 导出，可创建独立构建器并只为本次命令选择它。
 

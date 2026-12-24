@@ -1,6 +1,6 @@
 # 隔离构建与模板发布
 
-[返回首页](../README.zh-CN.md) · [English](template-builds.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](template-builds.md)
 
 管理员在安装好基础镜像和新版 guest 的 Linux 工程目录操作。构建机需要 buildctl、skopeo、umoci、patchelf、Syft、Grype、Cosign 2.x 和 jq。使用专属 rootless BuildKit，保留 OCI 进程隔离，按租户隔离构建节点及缓存。脚本检查 Unix socket 的属主，无法据此证明实际进程权限。部署者应另查宿主 UID、用户映射、挂载、网络和进程隔离。
 

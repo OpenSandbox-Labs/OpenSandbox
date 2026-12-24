@@ -1,6 +1,6 @@
 # 快速入门
 
-[返回首页](../README.zh-CN.md) · [English](quickstart.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](quickstart.md)
 
 控制台和内置手册支持简体中文与英文。浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
 

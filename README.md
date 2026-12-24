@@ -2,7 +2,7 @@
 
 # OpenSandbox
 
-English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json) · [Roadmap](#roadmap)
+English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json) · [Roadmap](#roadmap)
 
 The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
 
@@ -89,6 +89,15 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] **v0.9** Bitmap scheduling, pressure-aware overcommit, capacity forecasts and resource savings
 - [x] **v1.0** Worker mTLS and reversible event migration across databases
 - [ ] **v1.0** Cross-host failure drills and a 72-hour endurance run
+
+## [Technical documentation](docs/README.md)
+
+| Guide | Topics |
+| --- | --- |
+| [Deployment](docs/deployment/README.md) | Choose a native or Compose installation, enroll SSH workers and verify it with E2B. |
+| [Operations](docs/operations/README.md) | Monitor alerts and capacity, drain workers, back up data and roll back upgrades. |
+| [Troubleshooting](docs/troubleshooting/README.md) | Use probes, request IDs, logs and metrics to investigate creation failures, stalled requests and storage errors. |
+| [Implementation](docs/implementation/README.md) | Trace an API request into gVisor and explore quota reservations, placement, [session scaling and recovery](docs/implementation/runtime.md). |
 
 ## How it works
 

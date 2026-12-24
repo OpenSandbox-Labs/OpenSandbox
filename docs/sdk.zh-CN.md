@@ -1,6 +1,6 @@
 # Rust SDK
 
-[返回首页](../README.zh-CN.md) · [English](sdk.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](sdk.md)
 
 使用 Rust 1.95 或更高版本，检出本仓库。[SDK](../sdk/rust/) 依赖同一仓库中的[客户端](../client/)完成认证、TLS 和 Connect 消息封装。请保留两者的相对位置，在应用的 Cargo.toml 中按检出目录调整路径。
 

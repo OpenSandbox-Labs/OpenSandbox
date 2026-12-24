@@ -1,6 +1,6 @@
 # 单沙箱实时诊断
 
-[返回首页](../README.zh-CN.md) · [English](diagnostics.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](diagnostics.md)
 
 配置 `OPENSANDBOX_URL`、`E2B_API_KEY`，并将 `SID` 设为目标沙箱 ID，在仓库根目录执行以下命令。受限密钥需有目标沙箱的读取和执行权限，进程列表沿用命令查询的授权要求。
 

@@ -1,6 +1,6 @@
 # Live sandbox diagnostics
 
-[Home](../README.md) · [简体中文](diagnostics.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](diagnostics.zh-CN.md)
 
 Set `OPENSANDBOX_URL`, `E2B_API_KEY` and the target ID in `SID`. Run from the repository root. Restricted keys need read and execute access to the sandbox because listing processes uses command-query permissions.
 

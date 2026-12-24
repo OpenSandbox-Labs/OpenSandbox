@@ -1,0 +1,76 @@
+# Session runtime
+
+[Documentation](../README.md) · [Architecture](README.md) · [简体中文](runtime.zh-CN.md)
+
+An agent can spend seconds compiling, minutes waiting for a tool and hours waiting for a human. Decide separately how much capacity to reserve, when to stop consuming compute and which state must survive a pause.
+
+## From a template to a running process
+
+| Path | What the worker reuses | What remains to do |
+| --- | --- | --- |
+| Image prefetch | Verified OCI content on disk | Prepare a private workspace and start the guest. There is no running instance to claim. |
+| Seed restore | A compatible blank runtime checkpoint | Initialize the new session. This checkpoint contains no prior tenant work. |
+| Warm pool | A matching, unclaimed instance held for a template build | Claim it under the scheduler's reservation rules. Idle instances consume capacity until claimed or expired. |
+| Cold start | Available local layers, with missing artifacts resolved as needed | Configure the OCI bundle, mount the work disk, start the runtime and wait for readiness. |
+
+The [scheduler](../../src/scheduler.rs) handles warm claims before normal placement. The [engine](../../src/engine.rs) selects a [seed](../../src/engine/seed.rs) only when eligible. Transparent networking takes the cold path. The worker starts gVisor with `--platform=systrap`. It checks guest readiness before handing the instance to the caller. A running worker alone does not prove that a particular template can start.
+
+See [template management](../templates.md), [layer distribution](../lazy.md) and [warm pool policy](../../src/prewarm.rs).
+
+## What a pause preserves
+
+Read `GET /sandboxes/{sandboxID}` using an authorized workspace API key. Inspect the mode alongside the state. The following fields describe the HTTP response. See the [SDK matrix](../../protocol-support.json) before relying on an SDK to expose extension fields.
+
+| Response | Runtime and storage | Resume behavior |
+| --- | --- | --- |
+| `state=running`, `sleepMode=light` | The process is frozen in place. Memory, mounts and capacity remain assigned. No durable checkpoint is created. | Thaw the same runtime on the same worker. |
+| `state=paused`, `pauseMode=full` | A checkpoint captures guest execution state and the work disk. Running capacity is released. | Reacquire capacity and restore the saved process state. Reconnect external streams. |
+| `state=paused`, `pauseMode=filesystem` | Only the work disk is saved. Interpreter variables and running processes are lost. | Explicitly connect to start a new runtime with the saved files. Auto-resume is disabled. |
+
+A mounted volume has a separate lifetime. Restoring an earlier session does not roll the volume back. A workflow that requires consistent versions across both should store the expected volume version in the work disk and verify it on resume.
+
+For example, these are fields of the HTTP create request, not a complete SDK invocation.
+
+```json
+{
+  "timeout": 1800,
+  "autoPause": true,
+  "lightSleepAfterSeconds": 60,
+  "idleSeconds": 300,
+  "autoResume": true,
+  "pausedRetentionSeconds": 86400
+}
+```
+
+For an idle session with no protected activity, the worker can freeze after one minute and checkpoint after five minutes **from the last activity**. The second timer does not restart on freeze. Zero disables the light stage. The light threshold must be below the idle threshold. Active streams, busy code and protected background tasks can defer idle suspension. They do not override the lease or maximum lifetime. Paused retention starts at successful pause.
+
+The [light-sleep handler](../../src/shallow.rs) checks the runtime state after freezing or thawing. [Deep pause](../../src/lifecycle.rs) closes streams, records `pausing`, captures state and persists the checkpoint before marking the instance paused. The full path reserves temporary space for two copies of measured memory plus used work disk and 96 MiB. The disk-only path omits the memory term. Transparent networking does not support a full memory checkpoint.
+
+## Local resource decisions
+
+The [reservation](../../src/model.rs) accounts for the configured CPU and memory ceilings. [Scaling](../../src/resize.rs) runs on the worker. Usage accounting follows the applied shape. The worker skips scaling during light sleep and in-flight operations.
+
+| Signal | Default action |
+| --- | --- |
+| CPU or memory PSI | Read cgroup v2 `some avg10`. At 5% CPU stalls or 1% memory stalls, raise only the affected resource to its reserved ceiling. Without PSI the utilization path still works. |
+| Utilization | A CPU reading of at least 75% or a memory reading of at least 70% doubles that resource up to its ceiling. |
+| Low demand | After a 12-second hold, three consecutive readings at or below 30% allow a reduction toward half, bounded by the minimum and safety checks. Samples must match the current shape and fall within the last 15 seconds since the last change. |
+
+For example, a session at 1 of 4 reserved CPUs can move to 2 on a high utilization sample, or directly to 4 on CPU pressure. Memory has its own signal. See [cold page reclamation](../memory-reclaim.md) for how the worker can return memory without lowering the hard limit.
+
+## Recovery checks
+
+1. Check the session's current state, owner, pool and mode. If an earlier operation has an uncertain result, inspect the workspace before repeating a write.
+2. On connection the scheduler checks capacity again. The worker prepares mounts, resolves the image and fetches the checkpoint when required. A missing volume, incompatible image or damaged checkpoint can prevent restoration. The failed attempt retains the recovery point.
+3. Verify work-disk contents and an interpreter variable separately. Reopen streams and verify the mounted volume independently. A successful read of a file alone cannot prove memory restoration.
+4. For host loss, verify shared artifacts, recovery keys, pool eligibility and fencing. See [fleet recovery](../platform.md) and [checkpoint storage](../incremental.md). A local freeze offers no host-failure protection.
+
+Run the following from an installed, disposable Linux checkout with its test dependencies. The tests create isolated sessions and intentionally change their runtime state.
+
+```bash
+sudo bash tests/accept.sh shallow
+sudo bash tests/accept.sh snapshot
+sudo bash tests/accept.sh local-elastic
+```
+
+The [sleep tests](../../tests/shallow.mjs) compare the public API with the runtime, [snapshot tests](../../tests/snapshot.mjs) check restoration, and [scaling tests](../../tests/local-elastic.mjs) exercise resource changes. For failures, start with the [troubleshooting guide](../troubleshooting/README.md).
