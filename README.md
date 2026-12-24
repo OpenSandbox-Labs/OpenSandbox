@@ -116,6 +116,8 @@ By default, HTTP(S) clients reach permitted destinations through the proxy. Opti
 
 Run `node tests/protocol.mjs` for an offline contract check. On a dedicated installed Ubuntu host, run `sudo ./opensandbox test` for the full regression suite. It starts services and exercises failure recovery. See [operations and troubleshooting](docs/quickstart.md#operate-the-host).
 
+[Release acceptance checklist and report generator](tests/release/)
+
 ## License
 
 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) includes restrictions on use by Anthropic and other excluded parties. Third-party components retain their [original licenses](web/THIRD_PARTY.txt).

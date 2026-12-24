@@ -30,6 +30,7 @@ jobs:
           npm ci --prefix web --ignore-scripts
           npm run --prefix web build
           node tests/protocol.mjs
+          node tests/release/report.test.mjs
           git ls-files -z '*.sh' opensandbox | xargs -0 -n1 bash -n
       - name: Run Rust tests with PostgreSQL and Redis
         env:

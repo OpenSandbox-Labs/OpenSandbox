@@ -1,0 +1,45 @@
+部署	容器启动	隔离 Compose 启动配套服务并等待健康	stack	@exit
+部署	控制面探活	检查数据库及缓存依赖状态	compose	Compose checks passed
+部署	管理入口	获取临时管理员登录链接	compose	Compose checks passed
+部署	用户入口	获取临时用户控制台链接	compose	Compose checks passed
+部署	PostgreSQL 参数	读取实际共享缓存、连接上限及检查点周期	compose	Compose checks passed
+部署	Redis 参数	检查内存上限、禁止逐出和 AOF	compose	Compose checks passed
+部署	对象存储权限	匿名列桶必须被拒绝	compose	Compose checks passed
+部署	容器重建	重建后回读数据库、缓存和对象	compose-recovery	Compose checks passed
+进程托管	自动重启	终止测试服务后确认自动就绪	systemd	异常退出后重新就绪
+进程托管	会话续接	重启前后保留变量及文件	systemd	服务重启和停启保留会话
+进程托管	模式互斥	托管时拒绝手动启动，卸载后可恢复	systemd	手动模式与托管模式互斥
+管控面	无状态运行	在受限账号与只读根目录下运行服务	stateless-api	stateless-api: OK
+管控面	副本故障	关闭第一副本后连续四次通过统一入口访问第二副本	ha	停止 API 1
+管控面	双向认证	无身份客户端被拒绝	worker-mtls	rejected missing and retired identities
+管控面	证书轮换	新证书生效且旧证书被拒绝	worker-mtls	rotated live
+数据库	主库故障	强制停止主库并确认副本晋升	ha	自动晋升
+数据库	故障后读写	切换后已提交数据仍可读，新写入成功	ha	原提交仍在
+数据库	跨库事件迁移	在独立 PostgreSQL 实例间迁移事件并回滚	event-shards-fdw	event migration across two PostgreSQL instances
+缓存	主从复制	写入主库并核实两个副本均收到	redis-sentinel	两台副本确认
+缓存	多数仲裁	关闭主进程并确认多数 Sentinel 选出新主	redis-sentinel	Sentinel 多数确认
+缓存	客户端重连	测试客户端重发现后读写，并检查剩余副本	redis-sentinel	重发现并重连新主
+灾备	数据库失联	PG 失联时存活探针成功，创建请求返回 503	disaster	pg-down 存活
+灾备	缓存失联	Redis 失联时存活探针成功，创建请求返回 503	disaster	redis-down 存活
+灾备	旧心跳失效	PG 恢复后等待 Worker 接管再调度	disaster	PG 恢复后旧心跳失效
+灾备	磁盘耗尽	剩余空间不足时拒绝写入操作且原实例仍可使用	disaster	64 MiB 状态盘
+灾备	恢复备份	新库和独立节点目录恢复盘、卷、密文和写入记录	disaster	检查点、持久卷、写入记录
+集群	清单渲染	检查三副本数据库、外部存储与流量隔离配置	ha-manifests	三副本数据库
+集群	跨物理机故障接管	停止独立宿主机后验证其他宿主恢复会话、读写与计量	-	-
+持续负载	72 小时可用性	连续轮询就绪和列表接口 72 小时，请求成功率至少 99.90%	endurance	@duration
+构建	客体编译	锁定依赖编译客体程序	guest-build	@exit
+构建	根文件系统	生成或核验 gVisor 镜像	rootfs	@exit
+构建	桌面镜像	生成可启动的桌面层	desktop-image	@exit
+构建	前端依赖	使用锁文件安装控制台依赖	web-install	@exit
+构建	控制台打包	打包前端资源并编译样式	web-build	@exit
+构建	服务端编译	按锁文件构建 Rust 服务	server	@exit
+构建	客户端依赖	安装端到端测试依赖	clients	@exit
+性能回归	冷启动	三轮冷创建并校验任务输出	performance	PASS cold 3
+性能回归	预热路径	运行三轮预热场景并记录端到端时延	performance	PASS warm 3
+性能回归	异步命令	三轮后台执行并取回结果	performance	PASS async 3
+性能回归	手动暂停	三轮手动暂停及恢复	performance	PASS manual 3
+性能回归	自动休眠	三轮自动休眠及恢复	performance	PASS auto 3
+性能回归	压力准入	三轮并发压测并校验限流结果	performance	PASS pressure 3
+性能回归	本地启动样本	完成十二轮创建及首条输出采样	local-startup	PASS local startup 12
+性能回归	阶梯并发	逐级增加双租户并发，核实第四次超额拒绝	soak	第四次同租户超额拒绝
+性能回归	反复深停	连续深停恢复四轮且回收资源	soak	深停恢复 4 轮

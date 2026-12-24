@@ -1,0 +1,193 @@
+模板市场	市场模板启动	逐个创建市场模板实例并执行命令，均正常退出	builds	市场模板
+模板市场	运行环境	查看模板，根目录标记只读且语言列表含Node.js 22	builds	市场模板
+模板接口	创建模板	调用2026-08-20模板接口，返回模板ID和请求ID	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	跨团队创建	使用其他团队身份提交，返回403	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	前缀查询	按名称前缀限制单页一条，返回创建的模板	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	游标翻页	用已创建模板ID继续查询，结果为空	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	分页上限	单页请求101条返回400	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	模板读取隔离	外团队访问原团队返回403，改用自身团队查询原ID返回404	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	空更新	提交空运行配置返回400	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	构建身份	使用USER和RUN指定root，均返回400	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	工作路径	指定带空格绝对目录可执行，指定相对路径返回400	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	环境变量	ENV值含命令替换表达式时保留原文且不执行	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	步骤隔离	首条RUN修改环境后，第二条仍读取原始配置	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	非法步骤	提交COPY或不合法的ENV参数，返回400	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	配置查询	按模板ID读取名称和运行配置，结果与提交一致	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	部分更新	只更新启动和探活命令，保留其他配置和模板ID	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	模板启动	按更新后的模板ID创建实例，返回对应模板ID	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	失败更新	首条RUN失败，状态为updateFailed且保留原步骤	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	替换步骤	提交新步骤后仅新产物存在，状态恢复ready	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	清空步骤	提交空步骤数组，旧构建产物消失	template-api	template CRUD, isolation and sandbox launch passed
+模板接口	删除模板	删除成功后再次查询返回404	template-api	template CRUD, isolation and sandbox launch passed
+模板版本	历史记录	发布两版后摘要不同，历史按新到旧排列	builds	不可变版本
+模板版本	固定版本	按历史版本启动并读取版本文件，内容及摘要匹配	builds	不可变版本
+模板版本	未知版本	指定不存在的修订，返回404	builds	不可变版本
+模板版本	版本隔离	其他工作区查询历史或回滚均返回404	builds	不可变版本
+模板版本	并发回滚	携带过期构建号回滚，返回409	builds	不可变版本
+模板版本	保留别名	尝试绑定latest，返回400	builds	不可变版本
+模板版本	别名迁移	重绑stable后读取目标版本，删除后按别名创建返回404	builds	不可变版本
+模板版本	版本回滚	回滚到第一版，当前构建号恢复	builds	不可变版本
+模板版本	失败发布	构建失败仅新增失败记录，保留原可用版本	builds	不可变版本
+模板版本	失败版本隔离	指定失败构建号启动，返回404	builds	不可变版本
+模板版本	镜像校验	更新为未授权镜像摘要，返回400	builds	不可变版本
+社区模板	配方发布	发布前不可见，发布后其他工作区可读取启动命令	catalog-rollout	社区配方
+社区模板	配方脱敏	共享内容不含团队、内部环境、镜像、卷、历史或创建人	catalog-rollout	社区配方
+社区模板	跨工作区导入	从共享配方创建独立模板，运行结果与源版本一致	catalog-rollout	社区配方
+社区模板	换版撤回	发布新构建后旧配方从社区消失	catalog-rollout	社区配方
+社区模板	灰度比例	提交101%分流，返回400	catalog-rollout	社区配方
+社区模板	全量灰度	将旧版流量设为100%，默认创建读取旧版文件	catalog-rollout	社区配方
+社区模板	显式版本优先	灰度期间指定latest仍启动新版	catalog-rollout	社区配方
+社区模板	停止灰度	删除灰度规则，默认创建恢复新版	catalog-rollout	社区配方
+构建隔离	客户数据隔离	构建探活时无法读取客户环境变量和挂载卷数据	builds	空白构建
+构建隔离	受保护模板预热	带密文和卷的模板配置预热返回400	builds	空白构建
+构建隔离	历史脱敏	查询版本列表，序列化结果不含密文原值	builds	空白构建
+构建隔离	历史访问权限	普通凭据请求受保护历史版本，即使覆盖环境与卷也返回403	builds	空白构建
+构建隔离	授权恢复	授权身份启动历史版本，可读原环境与卷且写入只读卷失败	builds	空白构建
+构建隔离	卷身份校验	删除原卷并新建同名卷，回滚返回409	builds	空白构建
+构建隔离	超额构建	提交超额CPU规格，记录失败且当前版本不变	builds	空白构建
+构建隔离	删除回收	删除模板后版本查询返回404，实例及资源用量回到基线	builds	空白构建
+模板钩子	初始化	启动实例后核对初始化只执行一次	builds	初始化仅执行一次
+模板钩子	周期执行	连续运行周期任务，前一次未结束时不重叠执行	builds	初始化仅执行一次
+模板钩子	连续失败	周期任务连续失败后停止调度	builds	初始化仅执行一次
+模板钩子	调用权限	通过公共工具接口调用控制钩子应被拒绝	builds	初始化仅执行一次
+模板页面	历史查看	打开模板版本记录，能查看历史构建	browser	浏览器桌面，查看版本
+模板页面	别名设置	在版本列表设置别名并核对结果	browser	浏览器桌面，查看版本
+模板页面	按版创建	从历史版本创建实例并核对版本	browser	浏览器桌面，查看版本
+模板页面	页面回退	选择历史版本回退，当前版本随之改变	browser	浏览器桌面，查看版本
+模板页面	预热开关	开启并关闭实例预热，状态同步更新	browser	浏览器桌面，查看版本
+模板页面	筛选保持	取消操作后仍保留列表筛选	browser	浏览器桌面，查看版本
+模板页面	缩零留规则	桌面调整闲置数量至零，仍能读取规则	browser	桌面调整预热池至零
+在线构建	默认关闭	未配置构建服务时提交构建返回409	template-online	默认拒绝在线构建
+在线构建	上下文文件	拒绝父目录、绝对路径和自定义.dockerignore，返回400	template-online-live	构建、私有镜像授权
+在线构建	基础镜像	追加FROM scratch，返回400	template-online-live	构建、私有镜像授权
+在线构建	构建权限	请求挂载密钥或使用宿主网络，返回400	template-online-live	构建、私有镜像授权
+在线构建	远程输入	使用远程ADD，返回400	template-online-live	构建、私有镜像授权
+在线构建	异步构建	提交Dockerfile与文件，等待任务ready并返回64位十六进制摘要	template-online-live	构建、私有镜像授权
+在线构建	任务脱敏	查询任务列表，无文件内容和Dockerfile原文	template-online-live	构建、私有镜像授权
+在线构建	任务隔离	其他工作区列表不可见本次构建任务	template-online-live	构建、私有镜像授权
+在线构建	私有镜像	其他工作区使用该摘要创建模板返回400	template-online-live	构建、私有镜像授权
+在线构建	构建试跑	授权方启动模板并读取应用文件，内容与提交一致	template-online-live	构建、私有镜像授权
+镜像导入	来源约束	输入浮动标签或无效摘要，导入失败且不写入名称映射	template-import	@exit
+镜像导入	本地导入	从本地OCI布局导入，核对索引和应用文件内容	template-import	@exit
+镜像导入	文件权限	导入设置特殊权限位的文件，清除setuid和setgid	template-import	@exit
+镜像导入	损坏层拒绝	篡改镜像层后导入失败，不登记名称	template-import	@exit
+镜像导入	完整根目录	使用rootfs模式导入，保留原始bash且无应用导入子目录	template-rootfs	@exit
+镜像导入	镜像入口	由guest执行原Entrypoint和Cmd，输出原镜像环境变量值	template-rootfs	@exit
+镜像构建	本地构建	从Dockerfile构建OCI模板，核对平台、摘要及复制文件内容	template-build	Dockerfile → OCI → 模板文件校验
+镜像构建	真实启动	gVisor中启动构建模板，读取带构建标识的文件	template-live	Dockerfile template inside gVisor
+镜像构建	只读根目录	启动gVisor模板，核对只读根目录和应用文件	template-gvisor	只读根目录
+镜像构建	解释器验证	guest导入ssl及sqlite3，返回Python 3.12.16	template-gvisor	只读根目录
+实例预热	冷启动样本	按需创建命中镜像层，释放后仍可查询延迟样本	builds	真实预热
+实例预热	闲置区间	最小值大于最大值时返回400	builds	真实预热
+实例预热	资源池	不存在的池返回503且不持久化规则	builds	真实预热
+实例预热	预留计量	就绪槽位占用活动配额，普通实例列表中不可见	builds	真实预热
+实例预热	槽位访问	领取前按槽位ID调用工具返回404	builds	真实预热
+实例预热	租户边界	其他工作区查询预热配置返回404	builds	真实预热
+实例预热	超额拒绝	配额不足时配置返回429且不残留规则	builds	真实预热
+实例预热	规格匹配	请求不匹配时从镜像冷启动，原闲置数量不变	builds	真实预热
+实例预热	历史版本	创建历史版本时走镜像层	builds	真实预热
+实例预热	就绪领取	匹配请求返回原槽位ID，预备时间早于创建时间	builds	真实预热
+实例预热	自动补充	再次领取命中新槽位且使用不同令牌	builds	真实预热
+实例预热	令牌隔离	用上个实例令牌访问新实例健康接口返回404	builds	真实预热
+实例预热	命中统计	连续两次领取后命中计数为2	builds	真实预热
+实例预热	到期回收	超过保留期后回收旧槽位	builds	到期释放
+实例预热	发布失效	替换版本后旧预热槽位失效	builds	到期释放
+实例预热	回滚失效	回滚后原版本预热槽位失效	builds	到期释放
+实例预热	并发领取	同时领取同一槽位，只有一次命中	builds	到期释放
+预热扩缩	跨副本更新	在另一副本查询调整结果，规则ID不变且修订号递增	warm-scale	跨副本预热扩缩容
+预热扩缩	过期写保护	并发修改同一修订，只有一方成功，另一方返回409	warm-scale	跨副本预热扩缩容
+预热扩缩	重复调整	重复提交相同目标，不改变当前规则	warm-scale	跨副本预热扩缩容
+预热扩缩	缩容顺序	缩容后优先领取最早就绪的实例	warm-scale	跨副本预热扩缩容
+预热扩缩	已领取保护	补池和缩零后原后台进程启动时间不变	warm-scale	跨副本预热扩缩容
+需求预热	按量扩池	窗口内创建两次，闲置数从0增至2	adaptive-pool	创建量触发
+需求预热	自动缩零	热度消退后闲置数降至0，已领取实例继续运行	adaptive-pool	创建量触发
+需求预热	人工覆盖	手动设置目标为零，清除需求窗口	adaptive-pool	创建量触发
+弹性预热	预留上限	按最高CPU与内存计入配额，闲置实例实际运行在下限	warm-elastic	弹性预热上限预留
+弹性预热	配置保护	非法弹性范围返回400，保留已有规则	warm-elastic	弹性预热上限预留
+弹性预热	策略匹配	不同策略请求冷启动，已有槽位保留	warm-elastic	弹性预热上限预留
+弹性预热	幂等领取	并发幂等请求取得同一实例，命中计数只增一次	warm-elastic	弹性预热上限预留
+弹性预热	真实扩容	领取后施加负载，验证CPU扩容并在释放后回收配额	warm-elastic	弹性预热上限预留
+弹性预热页面	下界校验	在桌面表单填写越界下限，应阻止提交	warm-web	桌面弹性预热
+弹性预热页面	保存回显	保存弹性策略，刷新后重开表单仍显示原配置	warm-web	桌面弹性预热
+弹性预热页面	切回固定	从弹性切回固定规格后停用并核对结果	warm-web	桌面弹性预热
+检查点预热	首次制作	首次使用时生成gVisor空白检查点	warm-seed	空白检查点首次构建
+检查点预热	跨实例恢复	由空白检查点恢复不同实例，工作盘互相隔离	warm-seed	空白检查点首次构建
+检查点预热	初始化接续	从检查点恢复后初始化只执行一次	warm-seed	空白检查点首次构建
+检查点预热	损坏降级	破坏检查点密文后改走冷启动	warm-seed	空白检查点首次构建
+检查点预热	规则清理	删除预热规则后检查点回收	warm-seed	空白检查点首次构建
+OCI打包	可重复打包	同一目录打包两次，摘要相同	oci-web	本地确定性打包
+OCI打包	拒绝链接	源目录中加入链接，打包返回非零	oci-web	本地确定性打包
+OCI打包	单层导入	导入本地打包结果，制品包含一层	oci-web	本地确定性打包
+OCI打包	应用执行	创建实例并运行打包应用，输出packed	oci-web	本地确定性打包
+OCI准入	管理权限	普通查看者申请授权返回403	oci-web	管理员预授权
+OCI准入	摘要格式	提交带路径的伪摘要返回400	oci-web	管理员预授权
+OCI准入	导入授权	未获管理员批准的制品无法导入	oci-web	管理员预授权
+OCI准入	发布前隔离	批准但未导入时，制品列表为空	oci-web	管理员预授权
+OCI准入	压缩层摘要	篡改层字节，导入因摘要或大小错误失败	oci-web	管理员预授权
+OCI准入	解压层摘要	提交错误diff_ids，拒绝导入	oci-web	管理员预授权
+OCI准入	越界路径	导入带路径穿越的层失败	oci-web	管理员预授权
+OCI准入	层内链接	导入包含链接的层失败	oci-web	管理员预授权
+OCI准入	启动参数	制品指定镜像启动命令时拒绝导入	oci-web	管理员预授权
+OCI制品	重复发布	同一制品再次导入，应用层和依赖层均复用	oci-web	工作区隔离、真实复用
+OCI制品	增量复用	仅应用换版，复用原依赖层且inode不变	oci-web	工作区隔离、真实复用
+OCI制品	制品可见性	其他工作区无法列出制品，引用构建返回409	oci-web	工作区隔离、真实复用
+OCI制品	绕过模板	直接在创建实例请求注入制品摘要返回400	oci-web	工作区隔离、真实复用
+OCI制品	固定摘要	请求摘要与模板不匹配时返回409	oci-web	工作区隔离、真实复用
+OCI制品	只读挂载	运行应用并检查只读层写入受限	oci-web	工作区隔离、真实复用
+OCI制品	版本隔离	新旧实例分别读取各自版本的应用输出	oci-web	工作区隔离、真实复用
+OCI制品	预热限制	制品模板申请实例预热返回400	oci-web	工作区隔离、真实复用
+OCI生命周期	失败保护	新构建失败后原构建号与制品摘要不变	oci-web	构建失败保留上一版
+OCI生命周期	回滚制品	回滚旧构建，恢复原制品摘要	oci-web	构建失败保留上一版
+OCI生命周期	快照复用	克隆快照后执行应用，结果与原版一致	oci-web	构建失败保留上一版
+OCI生命周期	撤销克隆权限	撤回授权后使用快照创建返回409	oci-web	构建失败保留上一版
+OCI生命周期	撤销创建权限	撤回授权后从原模板创建返回409	oci-web	构建失败保留上一版
+OCI生命周期	撤销回滚权限	撤回授权后回滚原构建返回409	oci-web	构建失败保留上一版
+OCI完整性	损坏拒绝	本地制品层损坏时创建实例返回503	oci-web	只读缓存损坏时拒绝启动
+OCI完整性	失败退额	启动失败后活动额度与操作前一致	oci-web	只读缓存损坏时拒绝启动
+OCI完整性	修复校验	修复后重新按摘要校验并执行应用	oci-web	只读缓存损坏时拒绝启动
+OCI页面	按摘要构建	在页面按清单摘要选择制品，构建成功	oci-web	浏览器按清单摘要选择
+OCI页面	层详情	查看应用与依赖层及只读状态	oci-web	浏览器按清单摘要选择
+镜像分发	租户隔离	其他工作区读取和变更分发策略均被拒绝	image-cache	空盘新节点自动同步
+镜像分发	乐观并发	过期构建号提交全节点规则返回409	image-cache	空盘新节点自动同步
+镜像分发	副本下界	指定零副本返回400	image-cache	空盘新节点自动同步
+镜像分发	新节点同步	空盘Worker加入后自动获得应用文件，双节点均就绪	image-cache	空盘新节点自动同步
+镜像分发	重复配置	重发相同策略，已缓存文件inode保持不变	image-cache	空盘新节点自动同步
+镜像分发	副本目标	指定副本数后就绪节点数与目标一致	image-cache	空盘新节点自动同步
+镜像分发	资源计量	只预热镜像不增加实例数和资源使用量	image-cache	空盘新节点自动同步
+镜像分发	调度命中	停调源节点后在目标节点启动，显示hit并可读应用内容	image-cache	源节点停调后新节点命中
+镜像分发	损坏修复	破坏缓存后启动显示pull，文件恢复原值	image-cache	源节点停调后新节点命中
+镜像分发	智能保留	切换智能模式后目标节点保留一份可用缓存	image-cache	源节点停调后新节点命中
+镜像分发	使用中保护	关闭分发后运行中实例仍能读取应用文件	image-cache	源节点停调后新节点命中
+镜像分发	物理回收	释放最后使用者后核对节点缓存文件被删除	image-cache	源节点停调后新节点命中
+镜像预测	预测策略	本地启用predict，返回预测模式且目标副本至少为1	catalog-rollout	社区配方
+分发版本	持久策略	两个API副本均重启后仍可读取原策略	image-version	重启保留预热策略
+分发版本	自动跟版	发布新制品，缓存就绪状态切换至新构建和新摘要	image-version	重启保留预热策略
+分发版本	过期修改	使用旧构建号修改规则返回409	image-version	重启保留预热策略
+分发版本	过期删除	使用旧构建号删除规则返回409	image-version	重启保留预热策略
+分发版本	过期创建	按过期制品摘要启动返回409	image-version	重启保留预热策略
+分发版本	新版命中	使用新摘要创建，命中缓存并读出新版内容	image-version	重启保留预热策略
+镜像预热页面	全节点预热	保存全节点模式，刷新后显示实际节点已就绪	image-web	桌面镜像预热
+镜像预热页面	副本预热	表单拒绝零副本，保存1后刷新仍显示1	image-web	桌面镜像预热
+镜像预热页面	智能预热	保存智能模式，刷新后回显智能策略	image-web	桌面镜像预热
+镜像预热页面	关闭预热	关闭后刷新显示关闭，实例预热规则保持为空	image-web	桌面镜像预热
+按需镜像	按需挂载	本地无OCI目录时挂载镜像，根目录为独立挂载点	lazy-image	按需挂载
+按需镜像	热文件读取	损坏冷文件块后读取热文件，内容与源文件一致	lazy-image	按需挂载
+按需镜像	冷块校验	首次读取损坏冷文件时返回读取失败	lazy-image	按需挂载
+镜像供应链	远端摘要导入	从固定摘要的远端仓库导入并核对导入目录	remote-import	@exit
+镜像供应链	构建环境隔离	在独立构建中验证不可访问宿主Docker套接字和签名密钥	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
+镜像供应链	物料清单	生成SPDX清单并核对证据文件哈希	template-attest	独立镜像签名、清单核对与篡改拒绝
+镜像供应链	漏洞扫描	核对测试镜像扫描结果和准入判定	template-attest	独立镜像签名、清单核对与篡改拒绝
+镜像供应链	验签拒绝	篡改已签名的构建证据后验签失败	template-attest	独立镜像签名、清单核对与篡改拒绝
+跨节点分发	对象存储引导	空盘Worker从对象存储获取基础与桌面镜像	worker-artifacts	空盘节点通过对象存储下载基础镜像和桌面镜像
+跨节点分发	清缓存恢复	清除本地自定义模板后从S3拉取并运行启动命令	compose-artifacts	自定义模板清缓存后拉取并执行启动命令
+跨节点分发	增量传输	镜像换版后核对实际网络传输字节与复用层	incremental-image	"version":"v2","bodyBytes"
+跨节点分发	ACK节点预拉取	检查预拉取工作负载节点选择及私有仓库凭据引用	-	-
+跨节点分发	ACK制品接续	双层制品实例暂停后换Pod恢复，应用和内存均接续	-	-
+跨节点分发	ACK预热接续	缩池领取再缩零，已领取实例Pod身份不变	-	-
+镜像供应链	缺失构建器	构建套接字缺失时拒绝请求，不发布别名	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
+镜像供应链	签名与镜像绑定	核对签名证据首行与注入guest后的镜像摘要一致	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
+镜像供应链	构建制品执行	在隔离根目录以普通用户运行Python，确认解释器版本	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
+在线构建	最终镜像物料清单	复核在线任务镜像摘要、SPDX清单和证据文件哈希一致	template-online-live	最终镜像摘要与 SPDX 清单
+在线构建	漏洞门禁	核对最终镜像的Grype报告，未匹配高危及严重漏洞	template-online-live	最终镜像摘要与 SPDX 清单
+在线构建	签名复核	用临时签名公钥独立验签最终镜像证据，结果有效	template-online-live	最终镜像摘要与 SPDX 清单
+镜像构建	gVisor制品证明	按gVisor实际执行的摘要校验SPDX、扫描结果与签名	template-gvisor	最终镜像摘要与 SPDX 清单

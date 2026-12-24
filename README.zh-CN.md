@@ -116,6 +116,8 @@ E2B SDK / CLI / 控制台
 
 执行 `node tests/protocol.mjs` 可离线检查协议契约。完整回归会启动服务并模拟故障，请在已安装平台的独立 Ubuntu 测试机上执行 `sudo ./opensandbox test`。详见[日常操作与排障](docs/quickstart.zh-CN.md#日常操作与排障)。
 
+[发布验收清单与报告生成工具](tests/release/)
+
 ## 许可证
 
 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) 对 Anthropic 等特定主体的使用作出限制。第三方组件沿用[各自的许可证](web/THIRD_PARTY.txt)。
