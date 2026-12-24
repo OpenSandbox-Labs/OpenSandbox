@@ -1,0 +1,21 @@
+{
+  "name": "relay-sdk-acceptance",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.18.1 <21 || >=22"
+  },
+  "dependencies": {
+    "@e2b/code-interpreter": "2.8.3",
+    "@grpc/grpc-js": "1.14.7",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright-core": "1.66.0",
+    "ws": "8.23.2"
+  },
+  "overrides": {
+    "e2b": "2.55.0"
+  },
+  "scripts": {
+    "acceptance": "node e2b.mjs"
+  }
+}

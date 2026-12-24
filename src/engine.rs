@@ -1,0 +1,669 @@
+//! 本模块只在执行节点中使用。禁止将用户命令、模板参数或文件名拼接成宿主 Shell。
+use crate::{
+    checkpoint::Checkpoint,
+    disk,
+    model::*,
+    store::{home, node_id, run_root},
+};
+use serde_json::{Value as V, json};
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    os::fd::{AsRawFd, FromRawFd},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use wait_timeout::ChildExt;
+mod seed;
+
+// 首次动态启用时给新命令传递与启动时相同的代理参数。
+pub(crate) const PROXY_ENV: [&str; 13] = [
+    "RELAY_OUTBOUND=1",
+    "http_proxy=http://127.0.0.1:18761",
+    "https_proxy=http://127.0.0.1:18761",
+    "HTTP_PROXY=http://127.0.0.1:18761",
+    "HTTPS_PROXY=http://127.0.0.1:18761",
+    "NO_PROXY=localhost,127.0.0.1",
+    "no_proxy=localhost,127.0.0.1",
+    "CURL_CA_BUNDLE=/tmp/relay-outbound.crt",
+    "SSL_CERT_FILE=/tmp/relay-outbound.crt",
+    "REQUESTS_CA_BUNDLE=/tmp/relay-outbound.crt",
+    "GIT_SSL_CAINFO=/tmp/relay-outbound.crt",
+    "NODE_EXTRA_CA_CERTS=/tmp/relay-outbound.crt",
+    "NODE_USE_ENV_PROXY=1",
+];
+const HOME: &str = "/home/user";
+const MAX_REPLY: u64 = 2 * 1024 * 1024;
+
+// runsc 可能对 stdio 执行 fchown。只传本次分配的密封内存文件，不能传宿主设备和服务日志。
+fn memfd(data: &[u8]) -> Result<File> {
+    let fd = unsafe {
+        libc::memfd_create(
+            c"relay".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut f = unsafe { File::from_raw_fd(fd) };
+    f.write_all(data)?;
+    if unsafe {
+        libc::fcntl(
+            fd,
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL,
+        )
+    } < 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(f)
+}
+#[derive(Clone)]
+pub struct Engine {
+    pub root: PathBuf,
+    cache: PathBuf,
+    pub image: String,
+    pub image_bytes: u64,
+}
+impl Engine {
+    pub fn new() -> Result<Self> {
+        Self::for_node(&node_id())
+    }
+    pub(crate) fn for_node(node: &str) -> Result<Self> {
+        if !safe_id(node) {
+            return Err(Fault::bad("执行节点标识无效"));
+        }
+        let root = run_root().join("worker").join(node);
+        let cache = home().join(".cache");
+        for p in ["runsc", "snapshots", "volumes"] {
+            fs::create_dir_all(root.join(p))?
+        }
+        let image = fs::read_to_string(cache.join("image"))?.trim().to_owned();
+        if !safe_id(&image) || !cache.join("images").join(&image).is_dir() {
+            return Err(Fault::worker("镜像未初始化"));
+        }
+        let image_bytes = if crate::ack::inside() {
+            0
+        } else {
+            walkdir::WalkDir::new(cache.join("images").join(&image))
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.metadata().ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+                .sum()
+        };
+        Ok(Self {
+            root,
+            cache,
+            image,
+            image_bytes,
+        })
+    }
+    pub fn bundle(&self, sid: &str) -> PathBuf {
+        self.root.join(sid)
+    }
+    pub fn work(&self, sid: &str) -> PathBuf {
+        self.bundle(sid).join("work")
+    }
+    pub fn snapshot(&self, sid: &str) -> PathBuf {
+        self.bundle(sid).join("snapshot")
+    }
+    pub fn named(&self, id: &str) -> PathBuf {
+        self.root.join("snapshots").join(id)
+    }
+    pub fn volume(&self, id: &str) -> PathBuf {
+        self.root.join("volumes").join(id)
+    }
+    pub fn runtime_available(&self) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        self.cache
+            .join("runsc")
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    fn cmd(&self) -> Command {
+        let mut cmd = Command::new(self.cache.join("runsc"));
+        cmd.env_clear()
+            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+            .env("TMPDIR", &self.cache)
+            .arg(format!("--root={}", self.root.join("runsc").display()))
+            .args([
+                "--platform=systrap",
+                "--network=none",
+                "--gofer-network-namespace=new",
+                "--directfs=false",
+                // 关闭 gofer 目录项缓存。业务释放最后一个句柄后，卸载才能区分真实占用和缓存引用。
+                "--dcache=0",
+                "--overlay2=none",
+            ]);
+        // 在 Pod 中由 kubelet 维护容器 cgroup，禁止嵌套运行时另行创建或修改节点层级。
+        if crate::ack::inside() {
+            cmd.arg("--ignore-cgroups");
+        }
+        #[cfg(test)]
+        if std::env::var_os("RELAY_TRACE_RUNSC").is_some() {
+            cmd.arg("--debug")
+                .arg(format!("--debug-log={}/", self.root.display()));
+        }
+        cmd
+    }
+    fn invoke(&self, args: &[&str], data: &[u8], timeout: u64, detach: bool) -> Result<Vec<u8>> {
+        let src = memfd(data)?;
+        let input = File::open(format!("/proc/self/fd/{}", src.as_raw_fd()))?;
+        let mut cmd = self.cmd();
+        cmd.args(args).stdin(input).stderr(memfd(&[])?);
+        if detach {
+            cmd.stdout(memfd(&[])?);
+        } else {
+            cmd.stdout(Stdio::piped());
+        }
+        // 运行时可能在心跳后消失。只能启动指定的 runsc，绝不把客体命令交给宿主执行。
+        let mut child = cmd.spawn().map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
+                Fault::isolation()
+            }
+            _ => e.into(),
+        })?;
+        // 输出流在宿主侧再做硬限制，不能把客体内的限流当作可信边界。
+        let reader = child.stdout.take().map(|out| {
+            thread::spawn(move || {
+                let mut result = Vec::new();
+                out.take(MAX_REPLY + 1)
+                    .read_to_end(&mut result)
+                    .map(|_| result)
+            })
+        });
+        let Some(status) = child.wait_timeout(Duration::from_secs(timeout))? else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Fault::new(504, "deadline", "运行时通信超时"));
+        };
+        let output = if let Some(r) = reader {
+            r.join().map_err(|_| Fault::worker("读取回包失败"))??
+        } else {
+            vec![]
+        };
+        if !status.success() {
+            tracing::warn!(op=args[0],exit=?status.code(),"runsc rejected operation");
+            return Err(Fault::worker(format!("gVisor {} 执行失败", args[0])));
+        }
+        if output.len() as u64 > MAX_REPLY {
+            return Err(Fault::worker("客体回包超过上限"));
+        }
+        Ok(output)
+    }
+    pub fn live(&self) -> Result<Vec<String>> {
+        if crate::ack::enabled() {
+            return crate::ack::live(self);
+        }
+        let bytes = self.invoke(&["list", "--format=json"], &[], 10, false)?;
+        let list: Option<Vec<V>> = serde_json::from_slice(&bytes)?;
+        Ok(list
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|v| v["status"] == "running" || v["status"] == "paused")
+            .filter_map(|v| v["id"].as_str().map(String::from))
+            .filter(|s| s.starts_with("rl-") && safe_id(s))
+            .collect())
+    }
+    pub fn rpc(&self, sid: &str, body: &V) -> Result<V> {
+        if crate::ack::enabled() {
+            return crate::ack::rpc(sid, body);
+        }
+        // 本机和 ACK 都在真正持有实例目录的一侧注入，客体进程不取得写入口。
+        if body["op"] == "_subtaskInputs" {
+            return crate::subtasks::install_inputs(&self.bundle(sid), body);
+        }
+        let timeout = body["seconds"].as_f64().unwrap_or(4.).clamp(1., 60.).ceil() as u64 + 4;
+        // 仅浏览器 RPC 使用独立的沙箱 UID。普通命令和解释器不能伪造接管请求或读取临时资料。
+        let client = self.bundle(sid).join("client.json");
+        let browser = self.bundle(sid).join("browser.json");
+        let process;
+        let args = if body["op"] == "browser" || browser.try_exists()? || client.try_exists()? {
+            let path = if body["op"] == "browser" {
+                browser
+            } else {
+                client
+            };
+            process = format!("--process={}", path.display());
+            vec!["exec", &process, sid]
+        } else {
+            vec![
+                "exec",
+                "--user=1000:1000",
+                "--cwd=/home/user",
+                sid,
+                "/bin/relay-guest",
+            ]
+        };
+        let reply = self.invoke(&args, &serde_json::to_vec(body)?, timeout, false)?;
+        let v: V = serde_json::from_slice(&reply).map_err(|_| Fault::worker("无法解码客体回包"))?;
+        if !v.is_object() {
+            return Err(Fault::worker("无效的客体回包"));
+        }
+        Ok(v)
+    }
+    // network=none 下 runsc 的内置 port-forward 不可用。通过 exec 的匿名管道访问客体回环，
+    // 无需改变网络隔离，执行身份与其他 Guest 操作一致。
+    pub async fn port_stream(&self, sid: &str, port: u16) -> Result<tokio::process::Child> {
+        use tokio::io::AsyncReadExt;
+        let mut cmd = tokio::process::Command::from(if crate::ack::enabled() {
+            crate::ack::port(sid, port)
+        } else {
+            self.cmd()
+        });
+        let bundle = self.bundle(sid);
+        let client = bundle.join("client.json");
+        let mut spec;
+        if crate::ack::enabled() {
+            // Pod 内桥接进程负责以客体 UID 启动端口读写，沿用下方单字节握手。
+        } else if client.try_exists()? || bundle.join("browser.json").try_exists()? {
+            // 浏览器模板的 PID 1 需要短暂切换身份。端口进程只能继承无能力的普通用户规格。
+            let mut doc: V = serde_json::from_reader(File::open(client)?)?;
+            doc["args"] = json!(["/bin/relay-guest", "port", port.to_string()]);
+            spec = tempfile::NamedTempFile::new_in(bundle)?;
+            serde_json::to_writer(&mut spec, &doc)?;
+            cmd.args(["exec", &format!("--process={}", spec.path().display()), sid]);
+        } else {
+            cmd.args([
+                "exec",
+                "--user=1000:1000",
+                "--cwd=/home/user",
+                sid,
+                "/bin/relay-guest",
+                "port",
+                &port.to_string(),
+            ]);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(memfd(&[])?)
+            .kill_on_drop(true)
+            .spawn()?;
+        if !matches!(
+            tokio::time::timeout(
+                Duration::from_secs(6),
+                child.stdout.as_mut().unwrap().read_u8()
+            )
+            .await,
+            Ok(Ok(1))
+        ) {
+            return Err(Fault::new(
+                502,
+                "port_unavailable",
+                "无法连接沙箱内的服务端口",
+            ));
+        }
+        Ok(child)
+    }
+    pub fn ready(&self, sid: &str) -> Result<()> {
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            if self
+                .rpc(sid, &json!({"op":"ping"}))
+                .is_ok_and(|r| r["ok"] == true)
+            {
+                return Ok(());
+            }
+            if Instant::now() >= until {
+                return Err(Fault::worker("客体未在期限内就绪"));
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+    }
+    fn configure(&self, s: &Session) -> Result<tempfile::TempPath> {
+        let c = &s.cfg;
+        if !safe_id(&s.id) || !s.id.starts_with("rl-") || !safe_id(&c.image) {
+            return Err(Fault::bad("无效的运行标识"));
+        }
+        let image = self.cache.join("images").join(&c.image);
+        if !image.is_dir() {
+            return Err(Fault::worker("节点缺少指定版本的镜像"));
+        }
+        let bundle = self.bundle(&s.id);
+        fs::create_dir_all(&bundle)?;
+        let mut env = vec![
+            "PATH=/usr/bin:/bin".to_owned(),
+            "HOME=/home/user".into(),
+            "LANG=C.UTF-8".into(),
+            "PYTHONNOUSERSITE=1".into(),
+            "PYTHONDONTWRITEBYTECODE=1".into(),
+        ];
+        // 保持 runsc network=none，代理只经回环和可信端口桥通信。凭据不进入环境。
+        if c.network["_proxy"] == true {
+            env.extend(PROXY_ENV.map(str::to_owned));
+        }
+        let browser = c.browser;
+        if !browser {
+            for (k, v) in &c.env {
+                env.push(format!("{k}={v}"))
+            }
+        }
+        let mut mounts = vec![
+            json!({"destination":"/dev/pts","type":"devpts","source":"devpts","options":["nosuid","noexec","newinstance","ptmxmode=0666","mode=0620","gid=5"]}),
+            json!({"destination":"/proc","type":"proc","source":"proc"}),
+            json!({"destination":"/tmp","type":"tmpfs","source":"tmpfs","options":["nosuid","nodev","mode=1777","size=16m"]}),
+            json!({"destination":HOME,"type":"bind","source":self.work(&s.id),"options":["rbind","rw","nodev","nosuid"]}),
+        ];
+        if let Some(artifact) = &c.artifact {
+            mounts.extend(artifact.mounts()?);
+        }
+        if c.exclusive.starts_with("subtask:") && c.meta.contains_key("readOnlyInputs") {
+            mounts.push(crate::subtasks::input_mount(&bundle)?);
+        }
+        // 升级前已有 /mnt/live 静态卷的会话仍按原配置恢复，不允许动态子挂载遮盖它。
+        if !c.mounts.iter().any(|m| m.path == "/mnt/live") {
+            let hot = crate::hotmount::prepare(self, &s.id)?;
+            mounts.push(json!({"type":"bind","source":hot,"destination":"/mnt/live",
+                "options":["rbind","rw","nodev","nosuid"]}));
+        }
+        for m in &c.mounts {
+            if m.path.starts_with("/mnt/live/") {
+                crate::hotmount::bind(self, &s.id, m)?;
+                continue;
+            }
+            let mut volume = self.volume(&m.id).join("disk");
+            if !disk::mounted(&volume) {
+                return Err(Fault::worker("存储卷未就绪"));
+            }
+            if !m.sub_path.is_empty() {
+                let target = bundle.join("binds").join(&m.id);
+                disk::bind_subdir(&volume, &m.sub_path, &target)?;
+                volume = target;
+            }
+            mounts.push(json!({"type":"bind","source":volume,"destination":m.path,
+                "options":["rbind",if m.read_only{"ro"}else{"rw"},"nodev","nosuid"]}));
+        }
+        let mem = c.shape.memory as u64 * MIB;
+        let mut spec = json!({
+            "ociVersion":"1.0.2","root":{"path":image,"readonly":true},"hostname":"relay",
+            "process":{"terminal":false,"user":{"uid":1000,"gid":1000},
+                "args":["/bin/relay-guest","kernel"],"env":env,"cwd":HOME,
+                "noNewPrivileges":true,"capabilities":{},
+                "rlimits":[{"type":"RLIMIT_NOFILE","hard":256,"soft":256},{"type":"RLIMIT_NPROC","hard":64,"soft":64}]},
+            "mounts":mounts,
+            "linux":{"cgroupsPath":format!("/{}",s.id),
+                "resources":{"memory":{"limit":mem,"swap":mem},
+                    "cpu":{"quota":(c.shape.cpu*100000.) as i64,"period":100000},"pids":{"limit":192}},
+                "namespaces":(["pid","mount","ipc","uts","network"].map(|k|json!({"type":k})))}
+        });
+        if browser {
+            // 只读镜像的引导程序先派生独立 UID 并清空能力。用户变量经密封 fd 延后读取，
+            // 切换身份前不让动态链接器、初始化代码或工作目录接触客户提供的输入。
+            let process = &mut spec["process"];
+            // runsc 默认把容器启动能力复制给后续 exec。显式使用独立、无能力的 OCI
+            // 进程描述文件，既不传播引导身份，也不把客户输入写入节点目录。
+            let mut client = process.clone();
+            client["args"] = json!(["/bin/relay-guest"]);
+            disk::atomic(&bundle.join("client.json"), &client)?;
+            client["user"]["uid"] = json!(1001);
+            client["cwd"] = json!("/");
+            disk::atomic(&bundle.join("browser.json"), &client)?;
+            process["args"] = json!(["/bin/relay-guest", "browser-init"]);
+            process["cwd"] = json!("/");
+            process["capabilities"] = json!({"bounding":["CAP_SETUID"],"permitted":["CAP_SETUID"],"effective":["CAP_SETUID"],"inheritable":["CAP_SETUID"],"ambient":["CAP_SETUID"]});
+        }
+        let path = bundle.join("config.json");
+        disk::atomic(&path, &spec)?;
+        // OCI 初始化时需要明文，完成后立即清除。进程被强制终止的残留由节点接管时清除。
+        Ok(tempfile::TempPath::try_from_path(path)?)
+    }
+    pub fn start(&self, s: &Session) -> Result<()> {
+        if crate::ack::enabled() {
+            return crate::ack::launch(self, s, None);
+        }
+        if let Some(rule) = self.seed_rule(s) {
+            return self.start_seed(s, rule);
+        }
+        self.cold_start(s)
+    }
+    fn cold_start(&self, s: &Session) -> Result<()> {
+        let _spec = self.configure(s)?;
+        disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
+        let bundle = format!("--bundle={}", self.bundle(&s.id).display());
+        let mut args = vec!["run", "--detach", &bundle];
+        let mut data = vec![];
+        if s.cfg.browser {
+            args.push("--pass-fd=0:5");
+            data = serde_json::to_vec(&s.cfg.env)?;
+        }
+        args.push(&s.id);
+        self.invoke(&args, &data, 25, true)?;
+        self.ready(&s.id)?;
+        if s.cfg.browser
+            && self.rpc(&s.id, &json!({"op":"browser","action":"screen"}))?["available"] != true
+        {
+            return Err(Fault::worker("隔离浏览器未就绪"));
+        }
+        self.initialize(s)
+    }
+    pub fn initialize(&self, s: &Session) -> Result<()> {
+        let command = |op: &str, cmd: &str| {
+            self.rpc(
+                &s.id,
+                &json!({"op":op,"argv":["/bin/bash","-c",cmd],
+            "cwd":HOME,"env":s.cfg.env,"seconds":5,"service":true}),
+            )
+        };
+        // 初始化是有时限的前台任务，失败后不启动服务或发放实例。
+        if !s.cfg.hooks.init.is_empty() && command("command", &s.cfg.hooks.init)?["exitCode"] != 0 {
+            return Err(Fault::worker("模板初始化失败"));
+        }
+        if !s.cfg.start.is_empty() && command("spawn", &s.cfg.start)?["pid"].is_null() {
+            return Err(Fault::worker("模板启动命令失败"));
+        }
+        if !s.cfg.ready.is_empty() {
+            let deadline = Instant::now() + Duration::from_secs(12);
+            while command("command", &s.cfg.ready)?["exitCode"] != 0 {
+                if Instant::now() > deadline {
+                    return Err(Fault::worker("模板未通过就绪检查"));
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+        Ok(())
+    }
+    pub fn is_paused(&self, sid: &str) -> Result<bool> {
+        if crate::ack::enabled() {
+            return crate::ack::paused(sid);
+        }
+        let state: V = serde_json::from_slice(&self.invoke(&["state", sid], &[], 5, false)?)?;
+        match state["status"].as_str() {
+            Some("paused") => Ok(true),
+            Some("running") => Ok(false),
+            _ => Err(Fault::worker("客体进程已退出或状态未知")),
+        }
+    }
+    pub fn resize(&self, sid: &str, target: Shape) -> Result<Stats> {
+        if crate::ack::enabled() {
+            return crate::ack::change(sid, target);
+        }
+        // 只挂起客体任务。冻结整个 cgroup 会同时挂起 systrap 工作线程，
+        // 后续快照可能无法完成。重启时复用已挂起的安全点，避免二次暂停。
+        if !self.is_paused(sid)? {
+            self.invoke(&["pause", sid], &[], 8, false)?;
+        }
+        let result = disk::apply_limits(sid, &self.work(sid), target);
+        self.invoke(&["resume", sid], &[], 8, false)?;
+        result
+    }
+    pub fn delete(&self, sid: &str) -> Result<()> {
+        self.stop(sid)?;
+        self.detach(sid)
+    }
+    pub fn stop(&self, sid: &str) -> Result<()> {
+        if crate::ack::enabled() {
+            return crate::ack::stop(self, sid);
+        }
+        self.invoke(&["delete", "--force", sid], &[], 25, false)?;
+        // 查询失败不能被当作空组写进删除回执。只有组已移除或明确上报空组，才继续卸载。
+        let group = disk::group(sid);
+        match fs::read_to_string(group.join("cgroup.events")) {
+            Ok(status) if status.lines().any(|line| line == "populated 0") => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !group.try_exists()? => {}
+            _ => return Err(Fault::worker("沙箱进程退出未确认")),
+        }
+        Ok(())
+    }
+    pub fn detach(&self, sid: &str) -> Result<()> {
+        if crate::ack::enabled() {
+            return Ok(());
+        }
+        crate::hotmount::detach(self, sid)?;
+        let binds = self.bundle(sid).join("binds");
+        if binds.try_exists()? {
+            for entry in fs::read_dir(&binds)? {
+                let target = entry?.path();
+                disk::detach(&target)?;
+                // 锚点只能删空目录，绝不递归清理仍可能指向共享卷的路径。
+                fs::remove_dir(target)?;
+            }
+            fs::remove_dir(&binds)?;
+        }
+        disk::detach(&self.work(sid))
+    }
+    pub fn checkpoint(&self, s: &Session) -> Result<u64> {
+        if crate::ack::enabled() {
+            return crate::ack::checkpoint(self, s);
+        }
+        let bundle = self.bundle(&s.id);
+        let temp = bundle.join("pending");
+        disk::remove(&temp)?;
+        disk::remove(&self.snapshot(&s.id))?;
+        if s.disk_paused {
+            let bytes = self.capture_disk(s, &temp)?;
+            fs::rename(temp, self.snapshot(&s.id))?;
+            self.delete(&s.id)?;
+            return Ok(bytes);
+        }
+        self.capture_state(&s.id)?;
+        self.publish(s)
+    }
+    pub(crate) fn capture_state(&self, sid: &str) -> Result<()> {
+        let bundle = self.bundle(sid);
+        let temp = bundle.join("pending");
+        self.invoke(
+            &[
+                "checkpoint",
+                &format!("--image-path={}", temp.display()),
+                sid,
+            ],
+            &[],
+            85,
+            false,
+        )?;
+        // 进程已停写。捕获点在复制工作盘前持久化，复制中断能从原挂载重新发布。
+        fs::rename(temp, bundle.join("captured"))?;
+        Ok(())
+    }
+    pub fn publish(&self, s: &Session) -> Result<u64> {
+        if crate::ack::enabled() {
+            return crate::ack::publish(self, s);
+        }
+        let stage = self.bundle(&s.id).join("captured");
+        let disk = self.work(&s.id);
+        if !disk::mounted(&disk) {
+            return Err(Fault::worker("原工作盘已丢失"));
+        }
+        let temp = self.bundle(&s.id).join("pending");
+        disk::remove(&temp)?;
+        let bytes = Checkpoint::of(s).save(&temp, &disk, Some(&stage))?;
+        fs::rename(temp, self.snapshot(&s.id))?;
+        disk::remove(&stage)?;
+        self.delete(&s.id)?;
+        Ok(bytes)
+    }
+    // 浅休眠只冻结客体进程，保留挂载、内存与运行时。重试不对同一个客体重复发 pause。
+    pub fn freeze(&self, sid: &str) -> Result<()> {
+        if crate::ack::enabled() {
+            return crate::ack::freeze(sid, true);
+        }
+        if !self.is_paused(sid)? {
+            self.invoke(&["pause", sid], &[], 8, false)?;
+        }
+        Ok(())
+    }
+    pub fn unfreeze(&self, sid: &str) -> Result<()> {
+        if crate::ack::enabled() {
+            return crate::ack::freeze(sid, false);
+        }
+        if self.is_paused(sid)? {
+            self.invoke(&["resume", sid], &[], 8, false)?;
+        }
+        Ok(())
+    }
+    pub fn capture_disk(&self, s: &Session, dest: &Path) -> Result<u64> {
+        if crate::ack::enabled() {
+            return crate::ack::copy_disk(s, dest);
+        }
+        let work = self.work(&s.id);
+        if !disk::mounted(&work) {
+            return Err(Fault::worker("原工作盘已丢失"));
+        }
+        // 另存快照要解冻原进程。显式只盘暂停则保持冻结直到原子发布，失败由对账解冻。
+        self.freeze(&s.id)?;
+        let result = Checkpoint::of(s).save(dest, &work, None);
+        if !s.disk_paused {
+            self.invoke(&["resume", &s.id], &[], 8, false)?;
+        }
+        result
+    }
+    pub fn restore(&self, s: &Session, source: &Path, origin: &str, generation: u64) -> Result<()> {
+        self.restore_named(s, source, origin, generation, !s.disk_paused)
+    }
+    pub fn restore_named(
+        &self,
+        s: &Session,
+        source: &Path,
+        origin: &str,
+        generation: u64,
+        memory: bool,
+    ) -> Result<()> {
+        if crate::ack::enabled() {
+            return crate::ack::launch(self, s, Some((source, origin, generation, memory)));
+        }
+        disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
+        let temp = tempfile::Builder::new()
+            .prefix("unsealing-")
+            .tempdir_in(self.bundle(&s.id))?;
+        Checkpoint {
+            origin,
+            generation,
+            image: &s.cfg.image,
+        }
+        .load(
+            source,
+            memory,
+            Some(&self.work(&s.id)),
+            memory.then_some(temp.path()),
+        )?;
+        if !memory {
+            // 先恢复工作盘，再执行原镜像的启动命令和就绪检查，不继承旧内存、进程及 /tmp。
+            return self.start(s);
+        }
+        self.restore_state(s, temp.path())
+    }
+    pub(crate) fn restore_state(&self, s: &Session, state: &Path) -> Result<()> {
+        let _spec = self.configure(s)?;
+        self.invoke(
+            &[
+                "restore",
+                "--detach",
+                "--background=false",
+                &format!("--bundle={}", self.bundle(&s.id).display()),
+                &format!("--image-path={}", state.display()),
+                &s.id,
+            ],
+            &[],
+            85,
+            true,
+        )?;
+        self.ready(&s.id)
+    }
+}

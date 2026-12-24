@@ -1,0 +1,155 @@
+//! 导入源层和 ACK Pod 仍使用原目录。只对 Worker 分发副本做回收。
+use super::{Artifact, layout, sha};
+use crate::{
+    model::*,
+    store::{Store, Tx, node_id, run_root},
+};
+use serde_json::Value;
+use std::{
+    ffi::CString,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+fn replicas() -> PathBuf {
+    run_root().join("worker").join(node_id()).join("oci")
+}
+
+impl Artifact {
+    pub(super) fn local_root(&self) -> anyhow::Result<PathBuf> {
+        let copy = replicas().join(sha(&self.digest)?);
+        Ok(if copy.try_exists()? {
+            copy
+        } else {
+            run_root().join("oci")
+        })
+    }
+
+    fn publish(&self, archive: &[u8], dst: &Path) -> anyhow::Result<()> {
+        let repair = dst.symlink_metadata().is_ok();
+        let mut parent = replicas();
+        if repair {
+            parent = parent.join("retired").join(sha(&self.digest)?);
+        }
+        fs::create_dir_all(&parent)?;
+        let stage = tempfile::tempdir_in(parent)?;
+        let mut input = archive;
+        self.receive_layers(&mut input, stage.path())?;
+        anyhow::ensure!(input.is_empty(), "制品归档存在尾随内容");
+        let next = stage.path().join("oci");
+        if !repair {
+            fs::rename(next, dst)?;
+        } else {
+            // 交换后隔离旧树，不能随临时目录递归删除，存量 bind mount 仍引用其 inode。
+            let path = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+            if unsafe {
+                libc::renameat2(
+                    libc::AT_FDCWD,
+                    path(dst).as_ptr(),
+                    libc::AT_FDCWD,
+                    path(&next).as_ptr(),
+                    libc::RENAME_EXCHANGE,
+                )
+            } != 0
+            {
+                return Err(io::Error::last_os_error().into());
+            }
+            let _ = stage.keep();
+        }
+        Ok(())
+    }
+}
+
+// 同一节点的拉取与清理共用事务锁，跨进程也不会在校验和发布之间删除目录。
+async fn lock(st: &Store) -> Result<Tx<'_>> {
+    let mut tx = st.db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,73))")
+        .bind(&st.node)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> {
+    let dst = replicas().join(sha(digest)?);
+    let mut tx = lock(st).await?;
+    // 即使按内容共享本机目录，也必须先检查调用方工作区的当前授权。
+    let (source, value): (String, Value) = sqlx::query_as(
+        "SELECT node,artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE")
+        .bind(team).bind(digest).fetch_optional(&mut *tx).await?
+        .ok_or_else(|| Fault::conflict("此工作区未发布该应用层或授权已撤回"))?;
+    let artifact: Artifact = serde_json::from_value(value.clone())?;
+    if artifact.digest != digest {
+        return Err(Fault::worker("制品清单摘要不一致"));
+    }
+    // 导入源层损坏须由管理员处理，自动修复只针对可再生成的分发副本。
+    let source_local = source == st.node;
+    if source_local && layout::mounts_at(&artifact, &run_root().join("oci")).is_err() {
+        return Err(Fault::worker("导入节点的受信应用层校验失败"));
+    }
+    let hit = if dst.symlink_metadata().is_ok() {
+        layout::mounts_at(&artifact, &dst).is_ok()
+    } else {
+        source_local
+    };
+    if !hit {
+        // 单次应用层解包有硬上限，留出执行节点的最低可用空间再开始传输。
+        if crate::disk::space(&run_root())?.1 < MIN_FREE + 2 * layout::LIMIT {
+            return Err(Fault::capacity());
+        }
+        let archive: Vec<u8> = sqlx::query_scalar(
+            "SELECT archive FROM image_blobs WHERE team=$1 AND digest=$2 AND artifact=$3",
+        )
+        .bind(team)
+        .bind(digest)
+        .bind(value)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| Fault::worker("缺少共享制品，请在导入节点重新导入"))?;
+        artifact
+            .publish(&archive, &dst)
+            .map_err(|_| Fault::worker("制品副本校验或发布失败"))?;
+    }
+    tx.commit().await?;
+    Ok(hit)
+}
+
+pub async fn evict(st: &Store) -> Result<()> {
+    if !replicas().try_exists()? {
+        return Ok(());
+    }
+    let mut tx = lock(st).await?;
+    let keep: Vec<String> = sqlx::query_scalar(
+        "SELECT digest FROM image_cache_entries WHERE node=$1 AND digest<>''
+         UNION SELECT doc #>> '{cfg,artifact,digest}' FROM sessions
+         WHERE node=$1 AND state<>'deleted' AND doc #>> '{cfg,artifact,digest}' IS NOT NULL",
+    )
+    .bind(&st.node)
+    .fetch_all(&mut *tx)
+    .await?;
+    let retired = replicas().join("retired");
+    if retired.try_exists()? {
+        let live: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT doc #>> '{cfg,artifact,digest}' FROM sessions
+             WHERE node=$1 AND state<>'deleted' AND doc #>> '{cfg,artifact,digest}' IS NOT NULL",
+        )
+        .bind(&st.node)
+        .fetch_all(&mut *tx)
+        .await?;
+        sweep(&retired, &live)?;
+    }
+    sweep(&replicas(), &keep)?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn sweep(root: &Path, keep: &[String]) -> Result<()> {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let digest = format!("sha256:{}", entry.file_name().to_string_lossy());
+        if sha(&digest).is_ok() && !keep.contains(&digest) && entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}

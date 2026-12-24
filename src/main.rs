@@ -1,0 +1,125 @@
+#[path = "../tests/acceptance/mod.rs"]
+mod acceptance;
+mod ack;
+mod ack_ops;
+mod admin;
+mod auth;
+mod billing;
+mod browser;
+mod builds;
+mod catalog;
+mod cells;
+mod checkpoint;
+mod cli;
+mod console;
+#[cfg(test)]
+#[path = "../tests/integration/db_tests.rs"]
+mod db_tests;
+mod desktop;
+mod disk;
+mod domains;
+mod e2b;
+mod engine;
+#[cfg(test)]
+#[path = "../tests/integration/engine_tests.rs"]
+mod engine_tests;
+mod exporter;
+mod filetools;
+mod gateway;
+mod governance;
+mod hotmount;
+mod identity;
+mod image_cache;
+mod key_scope;
+mod launch;
+mod lifecycle;
+mod mailer;
+mod mcp;
+mod model;
+mod observe;
+mod oci;
+mod oncall;
+mod otlp;
+mod outbound;
+mod placement;
+mod pools;
+mod port_grants;
+mod prewarm;
+mod quota;
+mod resize;
+mod resources;
+mod runtime_logs;
+mod s3;
+mod scheduler;
+mod service;
+mod storage;
+mod ssh_worker;
+mod node_identity;
+mod store;
+mod subtasks;
+mod team_api;
+mod template_api;
+mod trace;
+mod worker;
+mod workspace;
+#[tokio::main(worker_threads = 3)]
+async fn main() -> anyhow::Result<()> {
+    unsafe {
+        libc::umask(0o077);
+    }
+    // 无状态副本只能前台提供 API。必须在 Pod、后台管理和离线命令分流前拦截，避免意外落盘。
+    if store::stateless_api() {
+        anyhow::ensure!(
+            !ack::inside() && std::env::args_os().skip(1).eq(["serve"]),
+            "RELAY_STATELESS_API=1 仅支持 relay serve"
+        );
+    }
+    // 配置拼错时禁止把集群作业送到控制器宿主机。
+    if let Ok(backend) = std::env::var("RELAY_EXECUTOR") {
+        anyhow::ensure!(
+            matches!(backend.as_str(), "kubernetes" | "local"),
+            "未知的执行后端"
+        );
+    }
+    // Pod 的管理通道不连接数据库，标准输出只承载这一条请求或字节流。
+    if ack::inside() {
+        return ack::pod_main().await;
+    }
+    // stdio 的标准输出只允许 JSON-RPC，不能混入控制面的日志。
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        return mcp::stdio().await;
+    }
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "relay=info".into()),
+        )
+        .init();
+    if std::env::args().nth(1).as_deref() == Some("oci-pack") {
+        return oci::pack(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    if std::env::args().nth(1).as_deref() == Some("checkpoint-keys") {
+        checkpoint::command(&std::env::args().skip(2).collect::<Vec<_>>())?;
+        return Ok(());
+    }
+    if std::env::args().nth(1).as_deref() == Some("oci-import") {
+        return oci::import(&std::env::args().skip(2).collect::<Vec<_>>()).await;
+    }
+    if let Some(role @ ("worker" | "serve" | "exporter")) = std::env::args().nth(1).as_deref() {
+        return cli::foreground(role).await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("accept") {
+        return acceptance::suite().await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("clean-test") {
+        return acceptance::clean().await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("kube-test") {
+        return acceptance::kube_test().await;
+    }
+    if std::env::args().nth(1).as_deref() == Some("drill-test") {
+        return acceptance::recovery::run().await;
+    }
+    cli::manage(&std::env::args().nth(1).unwrap_or_else(|| "status".into())).await
+}

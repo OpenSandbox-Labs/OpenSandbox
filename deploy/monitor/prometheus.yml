@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+  scrape_timeout: 4s
+rule_files: [rules.yml]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:@AM@']
+scrape_configs:
+  - job_name: relay
+    static_configs:
+      - targets: ['127.0.0.1:@EXPORTER@']
+  - job_name: node
+    static_configs:
+      - targets: ['127.0.0.1:@NODE@']
+    metric_relabel_configs:
+      - source_labels: [device]
+        regex: '(veth|br-|cali|loop).+'
+        action: drop
+  - job_name: prometheus
+    static_configs:
+      - targets: ['127.0.0.1:@PROM@']
+  - job_name: alertmanager
+    static_configs:
+      - targets: ['127.0.0.1:@AM@']

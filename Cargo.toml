@@ -1,0 +1,51 @@
+[package]
+name = "relay"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart", "macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = "1"
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+ipnet = "2.11"
+libc = "0.2"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+openssl = "0.10"
+quick-xml = { version = "0.41", features = ["serialize"] }
+rand = "0.8"
+redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
+tokio-openssl = "0.6"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "http2", "client", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+serde = { version = "1", features = ["derive"] }
+# 同一计量边界分别存入 float8 与 JSONB。解析时须保留所有有效位，避免相邻账段重叠或缺口。
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json"] }
+subtle = "2.6"
+tar = { version = "0.4.45", default-features = false }
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
+url = "2.5"
+walkdir = "2"
+wait-timeout = "0.2"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
+lto = "thin"

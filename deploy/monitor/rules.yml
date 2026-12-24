@@ -1,0 +1,106 @@
+groups:
+  - name: relay
+    rules:
+      - alert: RelayExporterDown
+        expr: up{job=~"relay|node"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "监控目标失联" }
+      - alert: RelayDependencyDown
+        expr: relay_dependency_up == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "控制面依赖不可用" }
+      - alert: RelayCollectionIncomplete
+        expr: relay_collection_success == 0
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "沙箱业务指标采集不完整" }
+      - alert: RelayWorkerStale
+        expr: relay_node_heartbeat_age_seconds > 15
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "执行节点心跳中断" }
+      - alert: RelayPoolHigh
+        expr: relay_pool_watermark_ratio > on(pool) group_left relay_pool_threshold_ratio
+        for: 15s
+        labels: { severity: warning }
+        annotations: { summary: "资源池规格分配超过水位阈值" }
+      - alert: RelayQueueRejected
+        expr: sum(relay_requests_window{status="429"}) >= 5
+        for: 15s
+        labels: { severity: warning }
+        annotations: { summary: "近五分钟多次触发并发或配额限制" }
+      - alert: RelayServerErrors
+        expr: sum(relay_requests_window{status=~"5.."}) >= 3
+        for: 20s
+        labels: { severity: critical }
+        annotations: { summary: "近五分钟服务异常达到三次" }
+      - alert: RelayNodeLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "宿主机剩余内存低于 10%" }
+      - alert: RelayHostDiskLow
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.05
+        for: 60s
+        labels: { severity: warning }
+        annotations: { summary: "宿主机根盘剩余空间低于 5%" }
+      - alert: RelayCheckpointLow
+        expr: relay_node_available_bytes < 805306368
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "快照目录可用空间不足 768 MiB" }
+      - alert: RelayDeliveryTest
+        expr: relay_alert_test == 1
+        for: 5s
+        labels: { severity: info }
+        annotations: { summary: "监控链路演练，自动恢复" }
+      - alert: RelayPoolSamplesMissing
+        expr: relay_pool_missing_samples > 0
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "运行实例采样不完整" }
+      - alert: RelayPoolSaturated
+        expr: relay_pool_saturated == 1
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "资源池无剩余可执行容量" }
+      - alert: RelayOncallDeliveryFailed
+        expr: relay_oncall_retrying > 0
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "值班通知投递失败，正在重试" }
+      # 本机后端只发布 enabled=0。后台采集失联或任一来源失败，只报一条采集异常。
+      - alert: RelayAckQueryFailed
+        expr: relay_ack_enabled == 1 unless on(job,instance) (min by(job,instance) (relay_ack_query_success) == 1)
+        for: 45s
+        labels: { severity: warning }
+        annotations: { summary: "ACK 查询异常，请检查节点、沙箱 Pod 和指标读取权限" }
+      - alert: RelayAckNoRuntimeNode
+        expr: relay_ack_nodes{runtime="gvisor",state="schedulable"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "gVisor 专用池无就绪且可调度的节点" }
+      - alert: RelayAckPodPending
+        expr: relay_ack_pods{runtime="all",state="pending"} > 0
+        for: 3m
+        labels: { severity: warning }
+        annotations: { summary: "沙箱 Pod 持续等待调度或启动，请检查专用池容量和镜像" }
+      - alert: RelayAckPodFailed
+        expr: relay_ack_pods{runtime="all",state="failed"} > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "存在失败的沙箱 Pod，请在资源池与节点定位会话" }
+      - alert: RelayAckRuntimePressure
+        expr: relay_ack_node_utilization_ratio{runtime="gvisor"} > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "gVisor 专用池 CPU 或内存实耗持续超过可分配容量的 90%" }
+      - alert: RelayAckSamplesMissing
+        expr: |
+          (relay_ack_nodes{runtime="gvisor",state="missing"} > 0 or relay_ack_pods{runtime="all",state="missing"} > 0)
+          and on(job,instance) (min by(job,instance) (relay_ack_query_success) == 1)
+        for: 3m
+        labels: { severity: warning }
+        annotations: { summary: "专用节点或运行中的沙箱持续缺少 CPU 或内存采样" }

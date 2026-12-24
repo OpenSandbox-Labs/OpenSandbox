@@ -1,0 +1,20 @@
+apiVersion: 1
+datasources:
+  - name: Relay Prometheus
+    type: prometheus
+    uid: relay-prom
+    url: http://127.0.0.1:@PROM@
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s
+      httpMethod: POST
+  - name: Relay Alertmanager
+    type: alertmanager
+    uid: relay-alert
+    url: http://127.0.0.1:@AM@
+    access: proxy
+    editable: false
+    jsonData:
+      implementation: prometheus

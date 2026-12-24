@@ -1,0 +1,630 @@
+{
+  "schemaVersion": 1,
+  "baseline": "1906a35",
+  "node": "22.22.0",
+  "envdVersion": "0.5.7",
+  "defaultApi": "http://127.0.0.1:18789",
+  "packages": {
+    "@e2b/code-interpreter": "2.8.3",
+    "e2b": "2.55.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ws": "8.23.2",
+    "@grpc/grpc-js": "1.14.7"
+  },
+  "status": {
+    "verified": "指定版本、参数和场景已通过真实验收",
+    "partial": "仅列出的子集或附加 Relay 步骤已通过验收",
+    "unsupported": "本版本明确不提供，不能依赖 SDK 方法名推定支持",
+    "unverified": "本轮未验证，不作为兼容承诺"
+  },
+  "suites": {
+    "network": "tests/network-sdk.mjs",
+    "sdk": "tests/e2b.mjs",
+    "cells": "tests/cells.mjs",
+    "mcp": "tests/mcp.mjs",
+    "service": "tests/service.mjs",
+    "keys": "tests/keys.mjs",
+    "filetools": "tests/filetools.mjs",
+    "creation": "tests/creation.mjs",
+    "snapshot": "tests/snapshot.mjs",
+    "cli": "tests/cli.sh",
+    "scenarios": "tests/scenarios.mjs",
+    "protocol": "tests/protocol.mjs"
+  },
+  "mcpVersion": "2025-11-25",
+  "mcpTools": [
+    "sandbox_list",
+    "sandbox_status",
+    "sandbox_create",
+    "sandbox_connect",
+    "sandbox_renew",
+    "sandbox_resize",
+    "sandbox_pause",
+    "sandbox_delete",
+    "snapshot_create",
+    "snapshot_list",
+    "snapshot_delete",
+    "file_list",
+    "file_read",
+    "file_write",
+    "file_delete",
+    "code_run",
+    "command_run",
+    "command_list",
+    "command_logs",
+    "command_wait",
+    "command_input",
+    "command_cancel",
+    "endpoint_get",
+    "tools_search"
+  ],
+  "operations": [
+    {
+      "id": "sandbox.create",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["Sandbox.create","Sandbox.getInfo","getInfo"],
+      "routes": ["POST /v2/sandboxes","GET /sandboxes/{id}"],
+      "parameters": ["template","metadata","timeoutMs","lifecycle.onTimeout","lifecycle.autoResume"],
+      "scope": "模板 code-interpreter-v1，超时暂停并允许自动恢复，回读 running 与元数据。",
+      "evidence": {
+        "sdk": ["创建沙盒并携带元数据、超时和生命周期"]
+      }
+    },
+    {
+      "id": "sandbox.list",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["Sandbox.list","hasNext","nextItems"],
+      "routes": ["GET /v2/sandboxes"],
+      "parameters": ["query.state","limit"],
+      "scope": "按 running 过滤并取完所有页面，跨副本游标拒绝篡改。",
+      "evidence": {
+        "sdk": ["控制面可访问且密钥可用","列表包含当前沙盒"],
+        "creation": ["官方 E2B SDK 逐页读取一致"]
+      }
+    },
+    {
+      "id": "sandbox.timeout",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["setTimeout"],
+      "routes": ["POST /sandboxes/{id}/timeout"],
+      "parameters": ["timeoutMs"],
+      "scope": "客户端传毫秒，重设以后 endAt 增大。",
+      "evidence": {
+        "sdk": ["setTimeout 延长租约"]
+      }
+    },
+    {
+      "id": "sandbox.resume",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["pause","Sandbox.connect"],
+      "routes": ["POST /sandboxes/{id}/pause","POST /v2/sandboxes/{id}/connect"],
+      "parameters": ["timeoutMs"],
+      "scope": "重复暂停返回 false，后台读取不唤醒，显式连接恢复 Python 变量。",
+      "evidence": {
+        "sdk": ["长命令流的内部轮询不能唤醒已暂停的沙箱","暂停、重复暂停与状态","连接唤醒并保留 Python 上下文"]
+      }
+    },
+    {
+      "id": "sandbox.kill",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["kill"],
+      "routes": ["DELETE /sandboxes/{id}"],
+      "parameters": [],
+      "scope": "销毁后按 ID 查询得到未找到错误。",
+      "evidence": {
+        "sdk": ["销毁后查询返回未找到"]
+      }
+    },
+    {
+      "id": "sandbox.metrics",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["getMetrics"],
+      "routes": ["GET /sandboxes/{id}/metrics"],
+      "parameters": ["start","end"],
+      "scope": "传 Date，等到 CPU、内存与工作盘出现真实样本。",
+      "evidence": {
+        "sdk": ["资源指标按时间范围返回真实 cgroup 和工作盘样本"]
+      }
+    },
+    {
+      "id": "snapshot.full",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["createSnapshot","Sandbox.listSnapshots","Sandbox.create","Sandbox.deleteSnapshot"],
+      "routes": ["POST /sandboxes/{id}/snapshots","GET /snapshots","DELETE /templates/{snapshotID}"],
+      "parameters": ["name","mode","sandboxId","limit"],
+      "scope": "full 快照以 snapshotId 创建新实例，校验文件与内存，独立删除快照。",
+      "evidence": {
+        "sdk": ["创建快照并出现在快照列表","从快照还原文件与 Python 内存","删除快照"]
+      }
+    },
+    {
+      "id": "snapshot.filesystem",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["pause","createSnapshot","Sandbox.create","Sandbox.connect"],
+      "routes": ["POST /sandboxes/{id}/pause","POST /sandboxes/{id}/snapshots","POST /v2/sandboxes","POST /v2/sandboxes/{id}/connect"],
+      "parameters": ["mode"],
+      "scope": "filesystem 从工作盘冷启，原进程、内存与临时区不保留，外部卷取当前内容。",
+      "evidence": {
+        "snapshot": ["只盘暂停释放算力","原版 E2B 冷启"]
+      }
+    },
+    {
+      "id": "files.io",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["files.write","files.read"],
+      "routes": ["POST /files","GET /files"],
+      "parameters": ["path","data","useOctetStream","format"],
+      "scope": "UTF-8 文本及二进制字节往返。单次普通读写最多 1 MiB。",
+      "evidence": {
+        "sdk": ["文本文件写入/读取","二进制文件写入/读取"]
+      }
+    },
+    {
+      "id": "files.directory",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["files.makeDir","files.list","files.getInfo","files.exists","files.rename","files.remove"],
+      "routes": ["POST /filesystem.Filesystem/MakeDir","POST /filesystem.Filesystem/ListDir","POST /filesystem.Filesystem/Stat","POST /filesystem.Filesystem/Move","POST /filesystem.Filesystem/Remove"],
+      "parameters": ["path"],
+      "scope": "重复创建返回 false，重命名后回读，删除后检查不存在。",
+      "evidence": {
+        "sdk": ["文件目录创建与幂等语义","文件列表、属性与存在性","文件重命名与删除"]
+      }
+    },
+    {
+      "id": "files.batch-watch",
+      "surface": "e2b",
+      "status": "partial",
+      "methods": ["files.writeFiles","files.watchDir"],
+      "routes": ["POST /files","POST /filesystem.Filesystem/WatchDir"],
+      "parameters": ["entries","recursive","signal"],
+      "scope": "批量最多 32 个文件，逐个提交。递归观察可停止，断开后需自行核对目录变化。",
+      "evidence": {
+        "filetools": ["SDK 批量写入、递归观察、停止和跨副本游标","暂停中断监听且访问不唤醒"]
+      }
+    },
+    {
+      "id": "files.links",
+      "surface": "e2b",
+      "status": "partial",
+      "methods": ["uploadUrl","downloadUrl"],
+      "routes": ["POST /sandboxes/{id}/file-links","DELETE /sandboxes/{id}/file-links/{linkID}"],
+      "parameters": ["useSignatureExpiration","method","path","sdkUrl"],
+      "scope": "SDK 本地签名需指定期限，向 Relay 登记后才能共享，对方法和路径生效。",
+      "evidence": {
+        "filetools": ["SDK 限时 URL 登记"]
+      }
+    },
+    {
+      "id": "commands.run",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["commands.run"],
+      "routes": ["POST /process.Process/Start"],
+      "parameters": ["cwd","envs","timeoutMs"],
+      "scope": "分别读取 stdout 和 stderr，非零退出抛 CommandExitError，命令组受启动期限约束。",
+      "evidence": {
+        "sdk": ["前台命令、环境变量、cwd 与 stderr","非零退出码映射","组长提前退出后继续约束尚未关闭管道的子进程","普通命令越过旧输出上限后保留尾部和真实退出状态"]
+      }
+    },
+    {
+      "id": "commands.background",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["commands.run","commands.list","commands.connect","commands.kill","handle.wait","handle.disconnect","handle.sendStdin"],
+      "routes": ["POST /process.Process/Start","POST /process.Process/List","POST /process.Process/Connect","POST /process.Process/SendSignal","POST /process.Process/SendInput"],
+      "parameters": ["background","stdin","timeoutMs"],
+      "scope": "断开后原任务继续，多个读者观察超时独立。四读者满载仍可输入或终止。",
+      "evidence": {
+        "sdk": ["后台命令可列出、可终止","后台命令流式输出与结束帧","4 个流占满后仍能输入、续租和终止，不能再启动或订阅","未消费 stdin 的任务返回背压，仍可终止并继续运行","多个读取者独立续读，短观察超时不终止原命令","启动时指定的执行期限在客户端断线后仍生效"]
+      }
+    },
+    {
+      "id": "commands.pty",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["pty.create","pty.sendInput","pty.resize","pty.connect","pty.kill"],
+      "routes": ["POST /process.Process/Start","POST /process.Process/Connect","POST /process.Process/Update","POST /process.Process/SendSignal","POST /process.Process/SendInput"],
+      "parameters": ["rows","cols","cwd","onData"],
+      "scope": "真实终端尺寸可调，重连保留最近输出，超出保留窗口的字节不再回放。",
+      "evidence": {
+        "sdk": ["交互终端的尺寸、工作目录和断线重连","终端大输出后仍可读新内容，重连保留最近结果"]
+      }
+    },
+    {
+      "id": "code.run",
+      "surface": "@e2b/code-interpreter",
+      "status": "verified",
+      "methods": ["runCode"],
+      "routes": ["POST /execute"],
+      "parameters": ["language","onStdout","onStderr","timeoutMs"],
+      "scope": "默认 Python 与 JavaScript 持久变量，NDJSON 输出。客户端读取超时与服务端墙钟限制不同。",
+      "evidence": {
+        "sdk": ["Python runCode 持久上下文","JavaScript runCode 持久上下文"],
+        "cells": ["Python 首帧先于结束","SDK 读超时取消对应单元","富结果、末值、异常栈"]
+      }
+    },
+    {
+      "id": "code.typescript",
+      "surface": "@e2b/code-interpreter",
+      "status": "partial",
+      "methods": ["runCode"],
+      "routes": ["POST /execute"],
+      "parameters": ["language"],
+      "scope": "typescript 仅支持可擦除类型语法，使用独立作用域。",
+      "evidence": {
+        "cells": ["TypeScript 独立持久作用域"]
+      }
+    },
+    {
+      "id": "code.context",
+      "surface": "@e2b/code-interpreter",
+      "status": "verified",
+      "methods": ["createCodeContext","listCodeContexts","restartCodeContext","removeCodeContext","runCode"],
+      "routes": ["POST /contexts","GET /contexts","POST /contexts/{id}/restart","DELETE /contexts/{id}"],
+      "parameters": ["language","cwd","context"],
+      "scope": "自建上下文可单独重启或删除，重启清除命名空间。",
+      "evidence": {
+        "sdk": ["代码上下文创建、执行与列举","代码上下文重启后命名空间清空"]
+      }
+    },
+    {
+      "id": "relay.create",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["capabilities","create","operation"],
+      "routes": ["GET /v2/capabilities","POST /sandboxes","GET /operations/{id}","DELETE /operations/{id}"],
+      "parameters": ["Idempotency-Key","Prefer"],
+      "scope": "同键跨副本去重，不同参数返回 409。respond-async 返回 202 和 Location，未完成时可取消。",
+      "evidence": {
+        "creation": ["双副本同键创建仅一次","异步操作回执可重查、可取消"]
+      }
+    },
+    {
+      "id": "relay.resize",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["resize"],
+      "routes": ["PATCH /sandboxes/{id}/resources"],
+      "parameters": ["cpuCount","memoryMB","diskSizeMB"],
+      "scope": "变更运行规格并查询实际值，内存和工作盘按 MiB。",
+      "evidence": {
+        "cli": ["二进制传输、变配、续租"]
+      }
+    },
+    {
+      "id": "relay.logs",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["logs"],
+      "routes": ["GET /sandboxes/{id}/commands/{pid}/logs"],
+      "parameters": ["stdoutOffset","stderrOffset"],
+      "scope": "分别保留 nextStdout 和 nextStderr，若 truncated 为真则部分早期输出已过保留窗口。",
+      "evidence": {
+        "snapshot": ["background.pid + '/logs'"],
+        "mcp": ["后台任务断开、双游标"]
+      }
+    },
+    {
+      "id": "relay.cancel",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["cancel"],
+      "routes": ["POST /contexts/{id}/cancel"],
+      "parameters": ["execution_id"],
+      "scope": "按上下文和执行号取消，仅流量令牌不够。",
+      "evidence": {
+        "cells": ["按执行号独立取消"]
+      }
+    },
+    {
+      "id": "relay.files",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["upload","changes","artifacts"],
+      "routes": ["POST /sandboxes/{id}/file-uploads","GET /sandboxes/{id}/files/changes","POST /sandboxes/{id}/artifacts"],
+      "parameters": ["cursor","path"],
+      "scope": "大文件断点续传、目录游标与销毁后取回交付物。",
+      "evidence": {
+        "filetools": ["大文件跨副本分段续传","销毁后按清单跨 API 取回原交付物"]
+      }
+    },
+    {
+      "id": "relay.keys",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["policy"],
+      "routes": ["POST /console/keys","PATCH /console/keys/{id}"],
+      "parameters": ["policy.actions","policy.sandboxID","policy.templateID","policy.previewPorts"],
+      "scope": "密钥按能力、资源和来源收窄。执行和文件密钥连接不续租，撤回授权中断相关流。",
+      "evidence": {
+        "keys": ["原版 E2B SDK 执行与文件读写","跨副本实时撤回空闲长流","真实 TLS 预览只读"]
+      }
+    },
+    {
+      "id": "relay.fork",
+      "surface": "Relay HTTP",
+      "status": "verified",
+      "methods": ["fork"],
+      "routes": ["POST /sandboxes/{id}/fork"],
+      "parameters": ["count","memory","Idempotency-Key"],
+      "scope": "从实例发起只盘分叉，使用 Relay HTTP 扩展。",
+      "evidence": {
+        "snapshot": ["只盘分叉、只盘暂停释放算力"]
+      }
+    },
+    {
+      "id": "mcp.transport",
+      "surface": "Relay MCP",
+      "status": "partial",
+      "methods": ["initialize","notifications/initialized","ping","tools/list","tools/call"],
+      "routes": ["POST /mcp"],
+      "parameters": ["MCP-Protocol-Version"],
+      "scope": "控制域仅无状态 JSON 与本地 stdio 转发。发现结果按身份过滤，协议、业务和传输错误分层返回。",
+      "evidence": {
+        "mcp": ["无状态 HTTP 与 stdio","不同身份隔离私享会话"]
+      }
+    },
+    {
+      "id": "mcp.tools",
+      "surface": "Relay MCP",
+      "status": "verified",
+      "methods": ["tools/list","tools/call"],
+      "routes": ["POST /mcp"],
+      "parameters": ["name","arguments"],
+      "scope": "默认 24 个工具，按 mcpTools 缩小可见集。幂等创建、文件分页、双游标后台等待与取消、生命周期和快照通过真实客户端验证。",
+      "evidence": {
+        "mcp": ["跨副本幂等","后台任务断开、双游标","生效规格、暂停归零"]
+      }
+    },
+    {
+      "id": "service.http",
+      "surface": "Sandbox application",
+      "status": "verified",
+      "methods": ["GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS"],
+      "routes": ["GET /health","POST /echo"],
+      "parameters": ["network.allowedPorts","e2b-traffic-access-token"],
+      "scope": "通配数据域经 TLS 转发到客体回环。应用示例路径可换，凭据不会传入客体。",
+      "evidence": {
+        "service": ["七种 HTTP 方法","撤销端口和密钥时关闭连接"]
+      }
+    },
+    {
+      "id": "service.ag-ui",
+      "surface": "Sandbox application",
+      "status": "partial",
+      "methods": ["SSE"],
+      "routes": ["POST /ag-ui"],
+      "parameters": ["threadId","runId","Last-Event-ID"],
+      "scope": "应用产生 AG-UI 文本事件和续读序列，客户端断开停止转发。",
+      "evidence": {
+        "service": ["AG-UI 流和断点恢复","客户端断开"]
+      }
+    },
+    {
+      "id": "service.mcp",
+      "surface": "Sandbox application",
+      "status": "partial",
+      "methods": ["initialize","tools/list","tools/call"],
+      "routes": ["POST /mcp"],
+      "parameters": ["echo"],
+      "scope": "客体 MCP 示例仅提供 echo 工具，独立于控制域的沙箱管理工具。",
+      "evidence": {
+        "service": ["客体 MCP 发现与调用"]
+      }
+    },
+    {
+      "id": "service.a2a",
+      "surface": "Sandbox application",
+      "status": "partial",
+      "methods": ["message/send","tasks/get","tasks/cancel"],
+      "routes": ["POST /a2a"],
+      "parameters": [],
+      "scope": "示例应用自行处理 A2A JSON-RPC 任务的创建、查询与取消。",
+      "evidence": {
+        "service": ["A2A 任务取消"]
+      }
+    },
+    {
+      "id": "service.websocket",
+      "surface": "Sandbox application",
+      "status": "verified",
+      "methods": ["WebSocket"],
+      "routes": ["GET /socket"],
+      "parameters": ["Upgrade"],
+      "scope": "WSS 握手、文本与二进制回声、正常关闭和撤销后断开。",
+      "evidence": {
+        "service": ["WebSocket 文本、二进制和关闭握手"]
+      }
+    },
+    {
+      "id": "service.grpc",
+      "surface": "Sandbox application",
+      "status": "partial",
+      "methods": ["Watch","Deny","Hold"],
+      "routes": ["POST /relay.Echo/Watch","POST /relay.Echo/Deny","POST /relay.Echo/Hold"],
+      "parameters": ["grpc-timeout"],
+      "scope": "HTTP/2 到客体 h2c，单请求服务端流，验证 trailers 成败与取消。",
+      "evidence": {
+        "service": ["gRPC 服务端流、取消和 trailers 成败语义"]
+      }
+    },
+    {
+      "id": "service.release",
+      "surface": "Sandbox application",
+      "status": "partial",
+      "methods": ["release","stable"],
+      "routes": ["POST /release","POST /stable"],
+      "parameters": [],
+      "scope": "示例进程内按会话固定版本并对新会话回滚，不提供平台级编排。",
+      "evidence": {
+        "service": ["应用内版本切换回退"]
+      }
+    },
+    {
+      "id": "client.quickstart",
+      "surface": "Relay client",
+      "status": "verified",
+      "methods": ["relay-client","relayctl"],
+      "routes": [],
+      "parameters": ["--timeout-ms"],
+      "scope": "Rust 侧验收上传、命令、暂停恢复、取回行数和清理。CLI 单独验收证书、退出码和请求超时。",
+      "evidence": {
+        "cli": ["无特权运行","退出码 17/124","PASS Rust 样例"]
+      }
+    },
+    {
+      "id": "client.parallel",
+      "surface": "Relay client",
+      "status": "verified",
+      "methods": ["scenarios"],
+      "routes": [],
+      "parameters": [],
+      "scope": "真实并发任务分别产出通过、失败和超时，检查租户计量和回收。",
+      "evidence": {
+        "scenarios": ["三份独立任务同时运行"]
+      }
+    },
+    {
+      "id": "network.public",
+      "surface": "e2b",
+      "status": "partial",
+      "methods": ["Sandbox.create","updateNetwork"],
+      "routes": ["PUT /sandboxes/{sandboxID}/network"],
+      "parameters": ["allowInternetAccess","network.allowOut","network.denyOut","network.rules"],
+      "scope": "创建声明出网策略，HTTP/1.1 代理、公网 IPv4 和请求头注入。保留隔离默认值，暂不开放裸 TCP、VPC 或公网入站。",
+      "evidence": {"network":["HTTP、HTTPS 整头注入及端口优先级","updateNetwork 占位符替换","撤销出网权限"]}
+    },
+    {
+      "id": "sandbox.auto-filesystem",
+      "surface": "e2b",
+      "status": "unsupported",
+      "methods": ["Sandbox.create"],
+      "routes": [],
+      "parameters": ["autoPauseMemory"],
+      "scope": "不接受自动只盘暂停，改用显式 pause({ mode: 'filesystem' })。",
+      "evidence": {
+        "protocol": [
+          "SDK 拒绝未支持的网络策略、冷启动覆盖、自动只盘暂停及高版本 envd 选项"
+        ]
+      }
+    },
+    {
+      "id": "sdk.not-covered",
+      "surface": "e2b",
+      "status": "unverified",
+      "methods": ["PythonSDK","BrowserSDK"],
+      "routes": [],
+      "parameters": [],
+      "scope": "未使用这些客户端接口完成本轮验收。Python 代码单元通过不代表 Python SDK 已兼容。",
+      "evidence": {}
+    },
+    {
+      "id": "service.bidi",
+      "surface": "Sandbox application",
+      "status": "unsupported",
+      "methods": ["TCP","gRPC-bidirectional"],
+      "routes": [],
+      "parameters": [],
+      "scope": "端口代理只接受支持的 HTTP 协议，请求体先缓冲，不能提供任意 TCP 或双向 gRPC。",
+      "evidence": {}
+    },
+    {
+      "id": "service.legacy",
+      "surface": "Sandbox application",
+      "status": "unverified",
+      "methods": ["GET"],
+      "routes": [],
+      "parameters": ["RELAY_TEST_OLD_IMAGE"],
+      "scope": "旧 Guest 仅回退到有界 GET 预览，其余返回 501。需要指定旧版镜像单独复验。",
+      "evidence": {}
+    },
+    {
+      "id": "snapshot.fork",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["fork"],
+      "routes": ["POST /sandboxes/{id}/fork"],
+      "parameters": ["count","timeoutMs"],
+      "scope": "一次创建一个完整分支，验证文件保留和父子 JavaScript 内存隔离。",
+      "evidence": {
+        "protocol": [
+          "完整分叉保留文件且父子内存独立"
+        ]
+      }
+    },
+    {
+      "id": "commands.close-stdin",
+      "surface": "e2b",
+      "status": "verified",
+      "methods": ["handle.closeStdin"],
+      "routes": ["POST /process.Process/CloseStdin"],
+      "parameters": ["stdin","background"],
+      "scope": "通过输入管道写入文本并主动关闭，确认 cat 退出并将完整内容写入工作盘。",
+      "evidence": {
+        "protocol": [
+          "完整分叉保留文件且父子内存独立"
+        ]
+      }
+    },
+    {
+      "id": "sandbox.reboot",
+      "surface": "e2b",
+      "status": "unsupported",
+      "methods": ["Sandbox.connect"],
+      "routes": ["POST /v2/sandboxes/{id}/connect"],
+      "parameters": ["onResume"],
+      "scope": "指定 reboot 会传入 memory:false，服务拒绝覆盖恢复方式。",
+      "evidence": {
+        "protocol": [
+          "SDK 拒绝未支持的网络策略、冷启动覆盖、自动只盘暂停及高版本 envd 选项"
+        ]
+      }
+    },
+    {
+      "id": "files.version",
+      "surface": "e2b",
+      "status": "unsupported",
+      "methods": ["files.write","files.watchDir"],
+      "routes": [],
+      "parameters": ["metadata","includeEntry","allowNetworkMounts"],
+      "scope": "SDK 按 envd 版本拒绝这些高版本选项。",
+      "evidence": {
+        "protocol": [
+          "SDK 拒绝未支持的网络策略、冷启动覆盖、自动只盘暂停及高版本 envd 选项"
+        ]
+      }
+    }
+  ],
+  "additions": [
+    {
+      "commit": "4a4fae4",
+      "methods": ["createCodeContext","runCode","command_run","command_wait"],
+      "parameters": ["language=bash","argv","exitCause"],
+      "suites": [
+        "cells",
+        "mcp"
+      ],
+      "scope": "后续版本的 Bash 持久上下文、参数数组和退出原因。独立于上述基线证据。"
+    },
+    {
+      "commit": "65c13e3",
+      "routes": ["POST /sandboxes/{id}/ports/{port}/links","GET /sandboxes/{id}/ports/{port}/links","DELETE /sandboxes/{id}/ports/{port}/links/{linkID}"],
+      "parameters": ["expiresIn"],
+      "suites": [
+        "ports",
+        "service"
+      ],
+      "scope": "后续版本的单端口限时授权，仅 GET 和 HEAD。独立于上述基线证据。"
+    }
+  ]
+}

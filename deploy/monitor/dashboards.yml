@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Relay
+    folder: Relay
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    options:
+      path: @ROOT@/config/dashboards

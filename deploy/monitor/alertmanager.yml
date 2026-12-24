@@ -1,0 +1,15 @@
+route:
+  receiver: relay-operations
+  group_by: [alertname, pool, node, resource, dependency, job]
+  group_wait: 2s
+  group_interval: 5s
+  repeat_interval: 2h
+receivers:
+  - name: relay-operations
+    webhook_configs:
+      - url: 'http://127.0.0.1:@PORT@/internal/alerts'
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: '@ROOT@/config/alerts.key'

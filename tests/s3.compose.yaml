@@ -1,0 +1,66 @@
+# 单次验收专用对象存储。数据只在容器 tmpfs 中存在，宿主只开放指定回环端口。
+services:
+  object:
+    image: minio/minio@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+    command: ["server", "/data"]
+    tmpfs:
+      - /data:rw,nosuid,nodev,noexec,size=256m
+    environment:
+      MINIO_ROOT_USER: ${S3_ROOT}
+      MINIO_ROOT_PASSWORD: ${S3_PASSWORD}
+      MINIO_BROWSER: "off"
+      MINIO_UPDATE: "off"
+  setup:
+    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    network_mode: "service:object"
+    entrypoint: ["/bin/sh","-eu","-c"]
+    environment:
+      S3_ROOT: ${S3_ROOT}
+      S3_PASSWORD: ${S3_PASSWORD}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS: ${S3_ACCESS}
+      S3_SECRET: ${S3_SECRET}
+      S3_OTHER_ACCESS: ${S3_OTHER_ACCESS}
+      S3_OTHER_SECRET: ${S3_OTHER_SECRET}
+    command:
+      - |
+        tries=0
+        mc alias set --api S3v4 --path on host http://127.0.0.1:9000 "$$S3_ROOT" "$$S3_PASSWORD" >/dev/null
+        until timeout 2 mc ls host >/dev/null 2>&1; do
+          tries=$$((tries+1))
+          [ "$$tries" -lt 40 ] || exit 1
+          sleep 1
+        done
+        mc mb "host/$$S3_BUCKET" >/dev/null
+        # 两个租户分别使用真实 IAM 身份，拒绝跨前缀、跨桶和删除。
+        provision() {
+          team="$$1"
+          actions='"s3:GetObject"'
+          if [ "$$team" = demo ]; then actions='"s3:GetObject","s3:PutObject"'; fi
+          cat > /tmp/policy.json <<EOF
+        {"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Action":["s3:GetBucketLocation"],"Resource":["arn:aws:s3:::$$S3_BUCKET"]},
+          {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::$$S3_BUCKET"],"Condition":{"StringLike":{"s3:prefix":["spaces/$$team/*"]}}},
+          {"Effect":"Allow","Action":[$$actions],"Resource":["arn:aws:s3:::$$S3_BUCKET/spaces/$$team/*"]}
+        ]}
+        EOF
+          mc admin policy create host "only-$$team" /tmp/policy.json >/dev/null
+          mc admin user add host "$$2" "$$3" >/dev/null
+          mc admin policy attach host "only-$$team" --user "$$2" >/dev/null
+        }
+        provision demo "$$S3_ACCESS" "$$S3_SECRET"
+        provision other "$$S3_OTHER_ACCESS" "$$S3_OTHER_SECRET"
+        printf 'from-object-store' | mc pipe "host/$$S3_BUCKET/spaces/demo/inbox/seed.txt" >/dev/null
+        printf 'must-stay-private' | mc pipe "host/$$S3_BUCKET/spaces/other/inbox/seed.txt" >/dev/null
+        printf 'not-in-inbox' | mc pipe "host/$$S3_BUCKET/spaces/demo/inbox2/other.txt" >/dev/null
+        head -c 1048577 /dev/zero | mc pipe "host/$$S3_BUCKET/spaces/demo/inbox/large.bin" >/dev/null
+        mc alias set --api S3v4 --path on scoped http://127.0.0.1:9000 "$$S3_ACCESS" "$$S3_SECRET" >/dev/null
+        mc cat "scoped/$$S3_BUCKET/spaces/demo/inbox/seed.txt" >/dev/null
+        ! mc cat "scoped/$$S3_BUCKET/spaces/other/inbox/seed.txt" >/dev/null 2>&1 || exit 1
+        ! mc rm "scoped/$$S3_BUCKET/spaces/demo/inbox/seed.txt" >/dev/null 2>&1 || exit 1
+        mc alias set --api S3v4 --path on readonly http://127.0.0.1:9000 "$$S3_OTHER_ACCESS" "$$S3_OTHER_SECRET" >/dev/null
+        mc cat "readonly/$$S3_BUCKET/spaces/other/inbox/seed.txt" >/dev/null
+        ! printf forbidden | mc pipe "readonly/$$S3_BUCKET/spaces/other/inbox/never.txt" >/dev/null 2>&1 || exit 1
+networks:
+  default:
+    internal: true

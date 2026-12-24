@@ -1,0 +1,67 @@
+import { existsSync } from 'node:fs'
+import { chromium } from 'playwright-core'
+import { assert,root } from './runtime.mjs'
+
+// 仅使用当前验收空间的短期会话访问本机控制台，不让浏览器直连对象存储。
+export async function verifyStorageUi({user,box}){
+  assert.match(process.env.RELAY_NAMESPACE||'',/^relay_test_[a-f0-9]{12}$/)
+  assert.equal(root,'http://127.0.0.1:'+process.env.RELAY_PORT)
+  const executablePath=[process.env.RELAY_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
+  assert.ok(executablePath,'需要本机 Chromium')
+  const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--disable-gpu','--disable-sync','--disable-default-apps','--disable-extensions']})
+  try {
+    const page=await browser.newPage({viewport:{width:1440,height:900},locale:'zh-CN'})
+    const errors=[]
+    page.setDefaultTimeout(10000)
+    page.on('pageerror',e=>errors.push(e.name))
+    page.on('response',r=>{if(!r.ok())errors.push(r.status())})
+    await page.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
+    await page.addInitScript(value=>sessionStorage.setItem('relay.tenant',value),user.login['x-relay-session'])
+    await page.goto(root+'/sandbox/volumes')
+    await page.getByRole('link',{name:'对象存储'}).click()
+    const button=(scope,name)=>scope.getByRole('button',{name,exact:true})
+    const dialog=page.getByRole('dialog').last()
+    const row=(scope,text)=>scope.getByRole('row').filter({hasText:text}).first()
+    const fitsPage=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+      [...document.querySelectorAll('dialog[open]')].every(d=>d.scrollWidth<=d.clientWidth+1)))
+    const add=button(page,'新建授权')
+    await add.click()
+    await button(dialog,'取消').click()
+    assert.ok(await add.evaluate(el=>el===document.activeElement))
+    await add.click()
+    await dialog.getByLabel('对象前缀').fill('spaces/demo/inbox/')
+    await dialog.getByRole('combobox',{name:'沙箱'}).selectOption(box.sandboxId)
+    await dialog.getByRole('combobox',{name:'允许操作'}).selectOption('readwrite')
+    await dialog.getByText(/私享沙箱/).waitFor()
+    await button(dialog,'授权').click()
+    const grant=row(page,'spaces/demo/inbox/')
+    await button(grant,'浏览').click()
+    await button(row(dialog,'seed.txt'),'导入').click()
+    await dialog.getByLabel('沙箱文件路径').fill('/home/user/ui-in.txt')
+    await button(dialog,'导入').click()
+    await dialog.getByRole('heading',{name:'导入完成'}).waitFor()
+    assert.equal(await box.files.read('/home/user/ui-in.txt'),'from-object-store')
+    await button(dialog,'关闭').click()
+    await button(dialog,'关闭').click()
+
+    await button(grant,'导出').click()
+    await dialog.getByLabel('对象名').fill('from-ui.txt')
+    await dialog.getByLabel('沙箱文件路径').fill('/home/user/ui-in.txt')
+    await dialog.getByText(/读取权限/).waitFor()
+    await fitsPage()
+    await button(dialog,'导出').click()
+    await dialog.getByRole('heading',{name:'导出完成'}).waitFor()
+    await fitsPage()
+    await button(dialog,'关闭').click()
+    await button(grant,'浏览').click()
+    await row(dialog,'from-ui.txt').waitFor()
+    await fitsPage()
+    await button(dialog,'关闭').click()
+    await button(grant,'撤销').click()
+    await button(dialog,'撤销').click()
+    await page.getByText('暂无对象授权').waitFor()
+    await fitsPage()
+    assert.deepEqual(errors,[])
+    console.log('PASS Chromium 新建与撤销对象授权、浏览后导入、导出与列表回读')
+  } finally {await browser.close()}
+}

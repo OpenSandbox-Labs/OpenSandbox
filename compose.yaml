@@ -1,0 +1,49 @@
+# API 与 Worker 在宿主运行，数据库只对当前主机开放。
+services:
+  pg:
+    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg-root
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    secrets: [pg-root, pg-user]
+    volumes:
+      - relay-db:/var/lib/postgresql/data
+      - ./deploy/init-pg.sh:/docker-entrypoint-initdb.d/relay.sh:ro
+    ports:
+      - "127.0.0.1:${RELAY_PG_PORT:-15432}:5432"
+    mem_limit: 768m
+    cpus: 1.50
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -h 127.0.0.1 -d relay"]
+      interval: 2s
+      timeout: 3s
+      retries: 35
+    logging: &logs
+      driver: json-file
+      options: { max-size: 8m, max-file: "2" }
+  redis:
+    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    restart: unless-stopped
+    command: ["redis-server", "/run/secrets/redis-conf"]
+    secrets: [redis-conf]
+    ports:
+      - "127.0.0.1:${RELAY_REDIS_PORT:-16379}:6379"
+    mem_limit: 256m
+    cpus: 0.75
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q NOAUTH"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    logging: *logs
+secrets:
+  pg-root:
+    file: ${RELAY_STATE:-./.state}/pg-root
+  pg-user:
+    file: ${RELAY_STATE:-./.state}/pg-user
+  redis-conf:
+    file: ${RELAY_STATE:-./.state}/redis.conf
+volumes:
+  relay-db:

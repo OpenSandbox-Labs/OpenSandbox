@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# 入口只负责编排，身份、执行、调度、检查点与运维由 Rust 服务实现。
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+# stdio 只转发 MCP 到配置的 API，不读服务器状态，普通客户也可调用。
+if [[ "${1:-}" == mcp ]];then exec "$PWD/target/debug/relay" mcp;fi
+if [[ $EUID != 0 || "$(uname -s)" != Linux ]];then echo '请在 Ubuntu 主机以 root 运行' >&2;exit 1;fi
+export HOME=/root PATH="$PWD/.cache/tools/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export RELAY_STATE="$(realpath -m "${RELAY_STATE:-$PWD/.state}")"
+# 只有隔离的多副本演练需要切回安装者身份。日常服务及制品上传始终走已安装的服务账号。
+ha_admin=${KUBECONFIG:-}
+# 隔离的本机验收已经选择执行器和空闲端口，子命令不能重新加载在线 ACK 的监听地址。
+if [[ ! ${RELAY_NAMESPACE:-} =~ ^relay_test_[a-f0-9]{12}$ || ${RELAY_EXECUTOR:-} == kubernetes ]];then
+  . deploy/ack/env.sh
+fi
+
+export RELAY_PORT="${RELAY_PORT:-18789}"
+export TMPDIR="$PWD/.cache" PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/browsers"
+export CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}" PYO3_PYTHON=/usr/bin/python3.12
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.99.1}"
+mkdir -p "$TMPDIR" "$RELAY_STATE"
+[[ $(stat -c '%u %a' "$RELAY_STATE") == '0 700' ]] || { echo '状态目录必须属于 root 并设置 0700' >&2;exit 1; }
+bin="$PWD/target/debug/relay"
+cmd="${1:-status}"
+build() {
+  [[ -f /sys/fs/cgroup/cgroup.controllers && -x /usr/bin/python3.12 && -x /usr/bin/busybox ]] || {
+    echo '首次部署请执行 sudo bash install.sh' >&2;exit 1;
+  }
+  cargo build --locked --manifest-path guest/Cargo.toml
+  bash deploy/rootfs.sh
+  if [[ $(uname -m) = x86_64 && ${RELAY_DESKTOP:-1} = 1 ]];then bash deploy/desktop.sh;fi
+  cargo build --locked
+}
+monitor() {
+  if [[ "${RELAY_WITH_MONITOR:-1}" == 1 ]]; then bash deploy/monitor.sh "$1";fi
+}
+databases() {
+  if [[ "${RELAY_DB_MODE:-managed}" == managed ]];then bash deploy/deps.sh "$1";fi
+}
+# 只有进程管理与登录命令读取托管记录，不把环境文件当 Shell 执行。
+[[ "${RELAY_NAMESPACE:-relay}" =~ ^relay[a-z0-9_]{0,37}$ ]] || { echo '非法命名空间' >&2;exit 1; }
+managed="$RELAY_STATE/runs/${RELAY_NAMESPACE:-relay}/systemd"
+if [[ -d "$managed" ]]; then
+  case "$cmd" in
+    up|start|restart|down|stop|*-up|*-down) echo '此部署由 systemd 托管，请使用 ./relay systemd start|stop|restart' >&2;exit 1 ;;
+    status|doctor|smoke|link|admin|ops|reviewer|viewer|other|demo|checkpoint-keys)
+      while IFS='=' read -r key value; do
+        case "$key" in
+          RELAY_PORT|RELAY_WORKER_PORT|RELAY_EXPORTER_PORT|RELAY_NODE|RELAY_WITH_MONITOR) export "$key=$value" ;;
+        esac
+      done < "$managed/env"
+      ;;
+  esac
+fi
+case "$cmd" in
+  doctor)
+    if [[ ${RELAY_EXECUTOR:-} == kubernetes ]]; then exec bash deploy/ack/doctor.sh; fi
+    exec bash deploy/local-doctor.sh ;;
+  checkpoint-keys) exec "$bin" "$@" ;;
+  systemd) shift; exec bash deploy/systemd.sh "$@" ;;
+  up|restart)
+    # Kubernetes 已按摘要发布运行层。重启时再次构建可能选中尚未发布的镜像。
+    if [[ ${RELAY_EXECUTOR:-} != kubernetes ]]; then build; fi
+    databases up
+    "$bin" "$cmd"
+    monitor "$cmd"
+    printf '租户入口  http://127.0.0.1:%s/sandbox/instances\n运维入口  http://127.0.0.1:%s/admin\n分别用 ./relay link 和 ./relay admin 取得一次性链接\n' "$RELAY_PORT" "$RELAY_PORT"
+    ;;
+  start) "$bin" up; monitor up ;;
+  down) "$bin" down; monitor stop ;;
+  stop) "$bin" down; monitor stop; databases stop ;;
+  status) "$bin" status; monitor status ;;
+  build) build ;;
+  link|admin|ops|reviewer|viewer|other|worker-up|worker-down|api-up|api-down|exporter-up|exporter-down) exec "$bin" "$cmd" ;;
+  smoke)
+    bash deploy/client.sh
+    exec node tests/ubuntu-smoke.mjs ;;
+  demo|benchmark)
+    bash deploy/client.sh
+    export RELAY_URL="http://127.0.0.1:$RELAY_PORT"
+    if [[ "$cmd" == demo ]];then exec node tests/session.mjs;else exec bash tests/accept.sh bench;fi ;;
+  drill) exec bash tests/recovery.sh ;;
+  test-ha)
+    [[ ${RELAY_EXECUTOR:-} == kubernetes && -s $RELAY_STATE/ack/runtime && $ha_admin = /* && -f $ha_admin ]] ||
+      { echo '请先安装 ACK，并用 KUBECONFIG 指定管理员配置的绝对路径' >&2;exit 2; }
+    endpoint(){ "$RELAY_KUBECTL" --kubeconfig "$1" config view --minify -o jsonpath='{.clusters[0].cluster.server}'; }
+    installed=$(endpoint "$KUBECONFIG")
+    [[ -n $installed && $(endpoint "$ha_admin") = "$installed" ]] ||
+      { echo '演练与安装指向不同集群' >&2;exit 2; }
+    exec 7>"$RELAY_STATE/ack/install.lock"
+    flock 7
+    bash deploy/client.sh
+    bash deploy/ack/package.sh control
+    bash deploy/ack/publish.sh control
+    export KUBECONFIG="$ha_admin"
+    exec bash tests/ack-ha.sh ;;
+  test|test-ack)
+    bash deploy/client.sh browser
+    if [[ $cmd == test-ack ]];then exec bash tests/ack.sh;fi
+    exec bash tests/all.sh ;;
+  monitor) exec bash deploy/monitor.sh "${2:-status}" ;;
+  *) echo '用法  ./relay doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
+esac

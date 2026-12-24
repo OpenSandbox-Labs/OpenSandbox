@@ -1,0 +1,340 @@
+import { useEffect, useState } from "react"
+import { Plus } from "@openai/apps-sdk-ui/components/Icon"
+import { api, useApp, useData, query, section, line, desc, contains, date, mb, bytes, fmt, pct, pairs, Status, Header, Btn, Data, Table,
+  CopyText, Text, Select, Search, Editor, Modal, Facts, Link, Menu, Refresh, Reason, Toggle, Tabs, Meter, Stats, ErrorLine } from "./ui"
+import { History, Incidents, Plot, Range, Trends, recent } from "./observe"
+import { AckOperations } from "./ack-ops"
+
+const mode={ready:"允许调度",paused:"暂停调度",draining:"排空中"}
+const newKinds={gvisor:"gVisor",kubernetes:"Kubernetes 只读探测"}
+const kind={...newKinds,docker:"Docker 历史记录"}
+const poolKind=p=>p.execution==="kubernetes"?"Kubernetes 执行池":p.execution==="local"?"本机 gVisor 执行池":kind[p.kind]
+const resources={active:"运行实例",cpuCount:"CPU",memoryMB:"内存",diskSizeMB:"工作盘"}
+const connection=r=><Status value={!r.fresh?"offline":r.probe?.connected?"connected":"disconnected"}>{!r.fresh?"数据过期":null}</Status>
+const modeView=r=><Status value={r.mode}>{mode[r.mode]}</Status>
+const readiness={ready:"可接单",offline:"无在线执行进程",disconnected:"探测失败",stale:"探测过期",paused:"停调",saturated:"容量耗尽",
+  probe_only:"仅探测",unavailable:"运行环境未就绪"}
+const blockers={...resources,memoryAvailable:"主机内存",runtime:"运行环境",storageFree:"主机存储"}
+const execution=p=>p.execution==="probe_only"?"仅探测":p.execution==="kubernetes"?"Kubernetes · gVisor":
+  p.profile?p.profile.os+" · "+p.profile.architecture:"无就绪环境"
+const pressure=v=>v==null?"—":fmt(v,2)+"%"
+function ExecutionInfo({profile:p}){
+  if(!p)return null
+  return <Facts entries={{执行后端:p.backend==="kubernetes"?"Kubernetes · gVisor":"本机 gVisor · "+p.platform,地域:p.region,
+    客体系统:p.os,架构:p.architecture,KVM:p.kvm?"可用":"未开放",
+    嵌套容器:p.nestedDocker?"可用":"未开放",特权模式:p.privileged?"可用":"未开放"}}/>
+}
+const admission=r=><Status value={r.admission==="saturated"?"warning":r.admission}>{readiness[r.admission]}</Status>
+const summ=(xs,key)=>xs.reduce((n,x)=>n+(x[key]||0),0)
+// 资源池登记的是接单进程。物理节点总数来自执行集群，不能用进程数代替。
+const workerCount=r=>r.execution==="probe_only"?"—":r.readyNodes+" 可调度 · "+r.nodes.length+" 已注册"
+
+function PoolRow({row:r,inspect}){
+  return <div className="flex flex-col gap-1"><Link onClick={()=>inspect(r)}>{r.name}</Link><span className={desc}>{poolKind(r)} · {r.id}</span></div>
+}
+function Capacity({row:r,threshold=.8}){
+  const total=r.capacity||r.limits
+  return <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
+    {Object.entries(resources).map(([key,label])=><Meter key={key} {...{label,threshold}} used={r.allocated[key]} total={total[key]}
+       unit={key==="cpuCount"?"核":""} format={key.endsWith("MB")?mb:v=>fmt(v,2)}/>)}
+  </div>
+}
+
+export function Operations(){
+  const {go}=useApp()
+  const [range,setRange]=useState("3600")
+  const monitor=useData("monitor?"+query(recent(range)),10)
+  const pools=useData("pools",10),alerts=useData("incidents?range=86400&status=open",10),requests=useData("applications",15)
+  const reload=()=>[monitor,pools,alerts,requests].forEach(s=>s.reload())
+  return <>
+    <Header title="运行总览"><Range value={range} onChange={setRange}/><Refresh onClick={reload}/></Header>
+    <ErrorLine error={pools.error||alerts.error||requests.error}/>
+    <Data source={monitor}>{d=><>
+      <Stats entries={{活跃实例:<Link onClick={()=>go("sandboxes",{state:"active"})}>{fmt(d.states.active)}</Link>,
+        已暂停:fmt(d.states.paused),状态切换中:fmt(d.states.transitioning),
+        异常实例:<Link danger={d.states.failed>0} onClick={()=>go("sandboxes",{state:"failed"})}>{fmt(d.states.failed)}</Link>,
+        "未认领告警":<Link danger={alerts.data?.length>0} onClick={()=>go("incidents")}>{fmt(alerts.data?.length)}</Link>,
+        待审批:<Link onClick={()=>go("reviews")}>{fmt(requests.data?.filter(r=>r.status==="pending").length)}</Link>}}/>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="font-semibold text-base">资源池</h2><Link onClick={()=>go("pools")}>管理资源池</Link>
+      </div>
+      {pools.data&&<Table rows={pools.data} size={5} columns={[
+        ["名称",r=><Link onClick={()=>go("pools",{tab:"pools",q:r.id})}>{r.name}</Link>],["连接",connection],
+        ["准入",admission],["执行进程",workerCount],["运行实例",r=>r.allocated.active+" / "+r.capacity.active],
+        ["最高分配水位",r=>r.watermark==null?"—":<Meter percentOnly used={100*r.watermark} total={100} threshold={r.threshold} format={x=>fmt(x)+"%"}/>],
+        ["阈值",r=>pct(r.threshold)],
+      ]}/>}
+      <h2 className="font-semibold text-base">调用与资源趋势</h2>
+      <Trends data={d}/>
+    </>}</Data>
+  </>
+}
+
+function PoolForm({row:r,close,cluster}){
+  const {root,notify}=useApp()
+  const accounts=useData(r&&root?"accounts":null)
+  const register=cluster&&!r
+  const initial=r?{...r,threshold:Math.round(100*r.threshold)}:{kind:cluster?"kubernetes":"gvisor",namespace:"default"}
+  async function save(v){
+    if(!r)return api("pools",v)
+    return api("pools/"+r.id,{name:v.name,mode:v.mode,threshold:+v.threshold/100,reason:v.reason,
+      ...(root&&{accounts:v.accounts}),...(v.token&&{token:v.token})},"PATCH")
+  }
+  return <Editor title={r?"资源池设置":register?"登记只读连接":"新增资源池"} {...{close,initial,save}} confirm={r?"保存":register?"登记":"连接资源池"}
+    message={false} done={out=>out.kind==="gvisor"?notify("资源池已创建，请注册执行进程"):notify(out.message||(!r?"已建立连接":"策略已更新"),out.connected===false)}>
+    {(v,f,patch)=><>
+      <Text required label="资源池名称" maxLength={52} {...f("name")}/>
+      {!r&&!register&&<Select label="资源类型" options={newKinds} {...f("kind")}/>}
+      {r?.execution==="kubernetes"?<Facts entries={{执行环境:"Kubernetes · gVisor",命名空间:r.namespace}}/>:
+      v.kind==="gvisor"?<Facts entries={{执行环境:"本机 gVisor Worker",注册池标识:r?.id}}/>:v.kind==="docker"?<Facts entries={{连接地址:"unix:///var/run/docker.sock",用途:"仅探测"}}/>:<>
+        <Text label="API Server" type="url" required disabled={!!r} {...f("endpoint")} placeholder="https://cluster.example.com:6443" hint="仅连接部署时批准的 HTTPS 地址。"/>
+        <Text label="命名空间" required disabled={!!r} {...f("namespace")}/>
+        {root&&<Text label={r?"轮换令牌":"服务账号令牌"} required={!r} type="password" autoComplete="new-password" {...f("token")}/>}
+        {!r&&<Text label="CA 证书（PEM）" multiline={3} {...f("ca")}/>}
+        <p className={desc}>只读探测容量与 Pod 数量，登记后不接收沙箱调度。</p>
+      </>}
+      {r&&<>
+        <div className={section}>
+          <Select label="调度策略" {...f("mode")} options={mode}/>
+          <Text label="水位告警阈值（%）" type="number" min="5" max="100" required {...f("threshold")}/>
+        </div>
+        {root&&<fieldset className="space-y-2"><legend className="mb-2 font-medium">允许的租户</legend>
+          <p className={desc}>不选择时允许全部租户。</p><ErrorLine error={accounts.error}/>
+          <div className="grid sm:grid-cols-2 gap-2 max-h-48 overflow-auto">
+            {accounts.data?.map(a=><Toggle key={a.id} value={v.accounts.includes(a.id)} onChange={on=>patch({accounts:on?[...v.accounts,a.id]:v.accounts.filter(x=>x!==a.id)})}>{a.title}</Toggle>)}
+          </div>
+        </fieldset>}
+        <Reason {...f("reason")}/>
+      </>}
+    </>}
+  </Editor>
+}
+
+function WorkerProgress({node,close}){
+  const {refresh,notify}=useApp()
+  // 轮询只读取安装进度，网络错误时不重复提交安装请求。
+  const [failure,setFailure]=useState("")
+  const source=useData(failure?null:"workers/ssh/"+encodeURIComponent(node),3)
+  useEffect(()=>{
+    const result=source.data
+    if(!result||result.status==="installing")return
+    refresh()
+    if(result.status==="failed")return setFailure(result.message||"Worker 安装失败")
+    close()
+    notify("Worker "+node+" 已就绪，所属资源池 "+result.pool)
+  },[source.data])
+  return <Modal title="安装 Ubuntu Worker" close={close} error={failure} footer={<Btn onClick={close}>{failure?"确定":"后台继续"}</Btn>}>
+    <Facts entries={{执行进程:node}}/>
+    {!failure&&<Data source={source}>{r=><p role="status">{r.message||"正在安装并等待 Worker 就绪，可能需要几分钟。"}</p>}</Data>}
+  </Modal>
+}
+
+function WorkerForm({pools,close,done,retry}){
+  const options=pairs(pools.filter(p=>p.kind==="gvisor"))
+  // 重试只复用目标地址和仍存在的资源池，不从安装记录恢复登录凭据。
+  const initial=retry?{pool:options[retry.pool]?retry.pool:"",ip:retry.ip,port:retry.port,username:""}:{pool:"",port:22,username:"root"}
+  const [password,setPassword]=useState("")
+  function install(v){
+    // 密码只用于本次 SSH 安装，发起请求即清空，重试时需重新输入。
+    setPassword("")
+    return api("workers/ssh",{ip:v.ip.trim(),port:+v.port,username:v.username.trim(),password,pool:v.pool})
+  }
+  return <Editor title="添加 Ubuntu Worker" {...{close,done}} initial={initial}
+    save={install} message={false} confirm="安装并加入">
+    {(_,f,patch,busy)=><>
+      <Select label="资源池" {...f("pool")} disabled={busy} options={{"":"自动新建 gVisor 资源池",...options}}/>
+      <div className={section}>
+        <Text label="IP 地址" required disabled={busy} {...f("ip")}/>
+        <Text label="SSH 端口" type="number" min={1} max={65535} required disabled={busy} {...f("port")}/>
+        <Text label="用户名" autoComplete="off" required disabled={busy} {...f("username")}/>
+        <Text label="密码" type="password" autoComplete="new-password" required disabled={busy} value={password} onChange={setPassword}/>
+      </div>
+      <p role="status" className={desc}>{busy?"正在安装并等待 Worker 就绪，可能需要几分钟。":"仅接入受信任的 Ubuntu 24.04 x86_64 主机。请使用 IPv4 地址和 root 或 sudo 账号。节点会获得运行所需的服务密钥。"}</p>
+    </>}
+  </Editor>
+}
+
+function WorkerJobs({pools,q,addWorker}){
+  const jobs=useData("workers/ssh",5)
+  const rows=jobs.data?.filter(r=>r.status!=="ready"&&contains(q,r.ip+":"+r.port,r.node,r.pool,pools.find(p=>p.id===r.pool)?.name))
+  if(!rows?.length)return <ErrorLine error={jobs.error}/>
+  return <>
+    <h2 className="font-semibold text-base">Worker 接入进度</h2>
+    <Table rows={rows} rowKey={r=>r.node} columns={[
+      ["SSH 地址",r=>r.ip+":"+r.port],["资源池",r=>pools.find(p=>p.id===r.pool)?.name||r.pool],
+      ["状态",r=><Status value={r.status}>{r.status==="failed"?"安装失败":"安装中"}</Status>],
+      ["进度与原因","message"],["操作",r=>r.status==="failed"?<Link onClick={()=>addWorker(r)}>重试</Link>:"—"],
+    ]}/>
+  </>
+}
+
+function NodeForm({row:r,pools,close}){
+  const {root}=useApp()
+  return <Editor title="进程调度" {...{close}} initial={{pool:r.pool,mode:r.mode,...r.limits}} confirm="保存"
+    save={v=>api("nodes/"+r.id,{mode:v.mode,revision:r.revision,reason:v.reason,...(root&&{pool:v.pool,
+      limits:Object.fromEntries(Object.keys(resources).map(k=>[k,+v[k]]))})},"PATCH")}>
+    {(_,f)=><>
+      <Facts entries={{执行进程:r.id,策略版本:r.revision,运行实例:r.allocated.active,运行环境:r.health?.runtime,可用内存:bytes(r.health?.memoryAvailable),可用存储:bytes(r.health?.storageFree)}}/>
+      <div className={section}>
+        <Select label="调度状态" {...f("mode")} options={mode}/>
+        {root&&r.health?.placement?.profile?.backend!=="kubernetes"&&<Select label="归属资源池" {...f("pool")} options={pairs(pools.filter(p=>p.kind==="gvisor"||p.id===r.pool))}/>}
+      </div>
+      {root&&<div className={section}>
+        {Object.entries(resources).map(([k,label])=><Text key={k} label={label+"分配上限"+(k.endsWith("MB")?"（MiB）":k==="cpuCount"?"（核）":"")}
+          type="number" required min={0} step={k==="cpuCount"?.25:1} {...f(k)}/>)}
+      </div>}
+      <Reason {...f("reason")}/>
+    </>}
+  </Editor>
+}
+
+function NodeTable({rows,pools}){
+  const {open,operate,go}=useApp()
+  const configure=row=>open(close=><NodeForm {...{row,pools,close}}/>)
+  const drain=r=>open(close=><Editor title="排空执行进程" close={close} danger confirm="停止调度并排空" disabled={v=>v.confirm!==r.id}
+    save={v=>api("nodes/"+r.id+"/drain",{...v,revision:r.revision})} message={false} done={out=>open(close=><Modal title="排空结果" close={close}>
+      <Facts entries={{已暂停:out.paused.join("\n")||"无",已跳过:out.skipped.join("\n")||"无",失败:out.failed.join("\n")||"无"}}/>
+    </Modal>)}>
+    {(_,f)=><>
+      <Facts entries={{执行进程:r.id,策略版本:r.revision,运行实例:r.allocated.active}}/>
+      <p>停止接收新任务并暂停空闲实例，跳过正在处理请求的实例。</p>
+      <Text label={"输入执行进程 ID 确认 · "+r.id} required {...f("confirm")}/><Reason {...f("reason")}/>
+    </>}
+  </Editor>)
+  const inspect=r=>open(close=><Modal title={r.id} {...{close}} width="lg">
+    <Facts entries={{状态:modeView(r),准入:admission(r),策略版本:r.revision,资源瓶颈:r.blockedBy?.map(k=>blockers[k]).join("、")||undefined,
+      缺样实例:r.missing,剩余槽位:r.remaining?.active,运行环境:r.health?.runtime,镜像:<CopyText text={r.image} code/>,主机负载:fmt(r.health?.load),
+      主机可用内存:bytes(r.health?.memoryAvailable),剩余存储:bytes(r.health?.storageFree),最近心跳:date(r.heartbeat),
+      实际用量:[fmt(r.actual?.cpuCount,2)+" 核",bytes(r.actual?.memoryBytes),bytes(r.actual?.diskBytes)].join(" / ")}}/>
+    <ExecutionInfo profile={r.health?.placement?.profile}/>
+    <Facts entries={{宿主内核:r.health?.placement?.hostKernel,镜像缓存:r.health?.placement?.imageCached?bytes(r.health.imageBytes):"未就绪",
+      缓存镜像数:r.health?.placement?.images?.length,运行时就绪:r.health?.placement?.runnerReady?"是":"否",可用执行槽位:r.health?.slots}}/>
+    <h3 className="font-medium">资源等待占比 · 近 10 秒</h3>
+    <Facts entries={{CPU:pressure(r.health?.placement?.pressurePercent10s?.cpu),
+      内存:pressure(r.health?.placement?.pressurePercent10s?.memory),IO:pressure(r.health?.placement?.pressurePercent10s?.io)}}/>
+    <h3 className="font-medium">已分配 / 执行进程上限</h3><Capacity row={r}/>
+  </Modal>)
+  return <Table fixedLast rows={rows} empty="暂无注册执行进程" columns={[
+    ["执行进程",r=><div className="grid gap-1"><Link onClick={()=>inspect(r)}>{r.id}</Link>{r.sshAddress&&<span>{r.sshAddress}</span>}<span className={desc}>{pools.find(p=>p.id===r.pool)?.name}</span></div>],
+    ["心跳",r=><Status value={r.online?"online":"offline"}/>],["调度状态",modeView],["准入",admission],["缺样实例","missing"],
+    ["运行实例",r=>r.allocated.active+" / "+r.limits.active],["可用内存",r=>bytes(r.health?.memoryAvailable)],
+    ["可用存储",r=>bytes(r.health?.storageFree)],["最近心跳",r=>date(r.heartbeat,true),r=>r.heartbeat],
+    ["操作",r=><div className={line}><Link onClick={()=>go("sandboxes",{q:r.id})}>查实例</Link>
+      <Link onClick={()=>go("audit",{tab:"requests",q:r.id})}>查请求</Link>
+      {operate&&<Menu items={[["进程设置",()=>configure(r)],["排空执行进程",()=>drain(r),"danger"]]}/>}</div>],
+  ]}/>
+}
+
+function PoolInfo({row:r,close}){
+  const src=useData("pools/"+r.id+"/history",20)
+  const probe=r.probe||{}
+  return <Modal title={r.name} {...{close}} width="lg">
+    <Facts entries={{资源池ID:<CopyText text={r.id} code/>,连接:connection(r),地址:r.endpoint,命名空间:r.namespace||undefined,
+      执行环境:execution(r),连接状态:probe.message||undefined,最近探测:date(r.checked),调度:modeView(r),允许租户:r.accounts.join("、")||"全部",
+      准入:admission(r),缺样实例:r.missing,执行进程:r.execution==="probe_only"?undefined:r.readyNodes+" 可调度 / "+r.onlineNodes+" 在线 / "+r.nodes.length+" 已注册",
+      实际消耗:r.actual?[fmt(r.actual.cpuCount,2)+" 核",bytes(r.actual.memoryBytes),bytes(r.actual.diskBytes)].join(" / "):"无采样"}}/>
+    <ExecutionInfo profile={r.profile}/>
+    <h3 className="font-medium">已分配 / 在线执行进程上限</h3><Capacity row={r} threshold={r.threshold}/>
+    {r.execution==="probe_only"&&<><h3 className="font-medium">{poolKind(r)}</h3>
+    {probe.connected?<Facts entries={{引擎版本:probe.version,存储驱动:probe.driver,在运行的容器:probe.containers,
+      就绪节点:probe.nodes!=null?probe.ready+" / "+probe.nodes:undefined,Pod:probe.pods,
+      CPU:fmt(probe.cores,2)+" 核",内存:bytes(probe.memoryBytes),已使用CPU:probe.actualCpu!=null?fmt(probe.actualCpu,2)+" 核":undefined,
+      已使用内存:probe.actualMemory!=null?bytes(probe.actualMemory):undefined,统计范围:probe.partial?"仅首批数据":undefined}}/>:<p className={desc}>无可用连接</p>}</>}
+    <Data source={src}>{list=>{
+      const rows=[...list].reverse().map(r=>({ts:r.ts,allocated:r.allocated.cpuCount,cpu:r.actual?.cpuCount,
+        used:r.actual?.memoryBytes==null?null:r.actual.memoryBytes/1048576,memory:r.allocated.memoryMB}))
+      return <div className="grid sm:grid-cols-2 gap-5">
+        <Plot title="已分配 CPU" unit="核" rows={rows} name="allocated"/><Plot title="实际 CPU" unit="核" rows={rows} name="cpu" color="#008770"/>
+        <Plot title="已分配内存" unit="MiB" rows={rows} name="memory"/><Plot title="实际内存" unit="MiB" rows={rows} name="used" color="#008770"/>
+      </div>
+    }}</Data>
+  </Modal>
+}
+export function Pools(){
+  const {open,root,operate,notify,params}=useApp()
+  const [q,search]=useState(params.get("q")||""), [selected,select]=useState(params.get("tab"))
+  // Kubernetes 运行态与手动登记的探测连接分开，后者不代表沙箱所在的实际执行集群。
+  const ack=useData("ack",10),enabled=ack.data?.enabled
+  const tab=selected==="nodes"||selected==="pools"?selected:enabled?"ack":"pools"
+  const waiting=selected!=="nodes"&&selected!=="pools"&&!ack.data&&!ack.error
+  const source=useData(waiting||tab==="ack"?null:"pools",10)
+  if(waiting)return <><Header title="资源池与节点"/><Data source={ack}/></>
+  const pools=source.data||[]
+  const inspect=row=>open(close=><PoolInfo {...{row,close}}/>)
+  const configure=row=>open(close=><PoolForm {...{row,close}} cluster={enabled}/>)
+  const addWorker=retry=>open(close=><WorkerForm {...{pools,close,retry}} done={({node})=>{
+    search("");select("nodes")
+    open(close=><WorkerProgress {...{node,close}}/>)
+  }}/>)
+  const remove=r=>open(close=><Editor title="移除资源池" {...{close}} danger confirm="移除"
+    save={v=>api("pools/"+r.id,v,"DELETE")}>
+    {(_,f)=><><p>确认移除 {r.name} 的连接配置？</p><Reason {...f("reason")}/></>}
+  </Editor>)
+  async function check(r){
+    try{
+      const result=await api("pools/"+r.id+"/check",{})
+      source.reload()
+      notify(result.connected?"连接正常":result.message,!result.connected)
+    }catch(e){notify(e.message,true)}
+  }
+  const match=(r,n)=>contains(q,r.name,r.id,r.endpoint,r.kind,n?.id,n?.sshAddress)
+  const rows=pools.filter(r=>match(r)||r.nodes.some(n=>match(r,n)))
+  return <>
+    <Header title="资源池与节点">
+      <Refresh onClick={()=>{ack.reload();if(tab!=="ack")source.reload()}}/>
+      {root&&tab!=="ack"&&<Btn disabled={!source.data} onClick={()=>addWorker()}><Plus/>添加 Worker</Btn>}
+      {root&&tab==="pools"&&<Btn primary onClick={()=>configure()}><Plus/>{enabled?"登记只读连接":"新增资源池"}</Btn>}
+    </Header>
+    <ErrorLine error={ack.error}/>
+    <Tabs value={tab} onChange={select} options={enabled?{ack:"Kubernetes 执行集群",pools:"资源池记录",nodes:"执行进程"}:{pools:"资源池",nodes:"执行进程"}}/>
+    {tab==="ack"?<AckOperations data={ack.data}/>:<>
+    <Stats entries={{...(enabled?{集群节点:ack.data.nodes?.length,沙箱专用节点:ack.data.nodes?.filter(n=>n.dedicated).length}:{资源池:pools.length}),
+      在线执行进程:summ(pools,"onlineNodes"),可调度进程:summ(pools,"readyNodes"),
+      高水位:pools.filter(r=>r.watermark!=null&&r.watermark>=r.threshold).length,饱和进程:summ(pools,"saturatedNodes"),
+      缺样实例:summ(pools,"missing"),连接异常:pools.filter(r=>!r.fresh||!r.probe.connected).length}}/>
+    <Search value={q} onChange={search} placeholder="搜索资源池、执行进程或地址"/>
+    <Data source={source}>{()=>tab==="nodes"?<>
+      {root&&<WorkerJobs {...{pools,q,addWorker}}/>}
+      <NodeTable rows={rows.flatMap(r=>r.nodes.filter(n=>match(r,n)))} pools={pools}/>
+    </>:
+      <Table rows={rows} fixedLast empty="没有匹配的资源池" columns={[
+        ["资源池",r=><PoolRow row={r} inspect={inspect}/>],["连接",connection],["调度",modeView],["准入",admission],
+        ["执行进程",r=>r.execution==="probe_only"?"—":<Link onClick={()=>{search(r.id);select("nodes")}}>{workerCount(r)}</Link>],
+        ["最高分配水位",r=>r.watermark!=null?<div className="space-y-1"><Meter percentOnly used={r.watermark} total={1} threshold={r.threshold} format={pct}/><p className={desc}>阈值 {pct(r.threshold)}</p></div>:"—",r=>r.watermark],
+        ["CPU 分配 / 实耗",r=><div className="space-y-1"><p>{fmt(r.allocated.cpuCount,2)} 核</p><p className={desc}>{fmt(r.actual?.cpuCount,2)} 核</p></div>],
+        // 资源池名称下已有环境类型。完整配置收在详情，避免右侧固定操作列覆盖水位和实耗。
+        ["内存分配 / 实耗",r=><div className="space-y-1"><p>{mb(r.allocated.memoryMB)}</p><p className={desc}>{bytes(r.actual?.memoryBytes)}</p></div>],
+        ["操作",r=><div className="flex items-center gap-2"><Link onClick={()=>inspect(r)}>详情</Link>
+          {operate&&<Menu items={[["检测连接",()=>check(r)],["资源池设置",()=>configure(r)],
+            root&&r.id!=="pool-local"&&["移除",()=>remove(r),"danger"]]}/>}</div>],
+      ]}/>}</Data>
+    </>}
+  </>
+}
+
+export function Alerts(){
+  const {open,operate}=useApp()
+  const stack=useData("stack",15)
+  const [tab,select]=useState("incidents")
+  const drill=()=>open(close=><Editor title="测试告警投递" close={close} confirm="开始测试" save={()=>api("stack/test",{})}
+     message="测试信号已发出，等待告警投递">
+      <p>向 Prometheus 发出 35 秒测试信号。Alertmanager 将向本系统投递 RelayDeliveryTest 告警和恢复事件。</p>
+  </Editor>)
+  return <>
+    <Header title="告警与值班">{operate&&<Btn onClick={drill}>测试告警投递</Btn>}</Header>
+    <Tabs value={tab} onChange={select} options={{incidents:"告警事件",monitoring:"采集与看板"}}/>
+    {tab==="incidents"?<Incidents/>:<Data source={stack}>{r=><>
+      <div className={line}>
+        {[["运行看板",r.grafana+"/d/relay-runtime"],["租户看板",r.grafana+"/d/relay-tenants"],["容量看板",r.grafana+"/d/relay-capacity"],
+          ["Prometheus",r.prometheus],["Alertmanager",r.alertmanager]].map(([label,href])=>
+          <a className="text-info mr-4 hover:underline" key={label} href={href} target="_blank" rel="noreferrer">{label} ↗</a>)}
+        <Refresh onClick={stack.reload}/>
+      </div>
+      <Facts entries={{Grafana:<Status value={r.grafanaReady?"up":"down"}/>}}/>
+      <Table rows={r.targets} rowKey={r=>r.job} empty="未取得采集目标，请核对 Prometheus 连接。" columns={[
+        ["采集任务","job"],["健康状态",r=><Status value={r.health}/>],["最近采集",r=>date(r.last)],["抓取耗时",r=>fmt(r.duration*1000)+" ms"],
+      ]}/>
+    </>}</Data>}
+  </>
+}
+export const Audit=History

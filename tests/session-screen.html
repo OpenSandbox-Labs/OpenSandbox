@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4fa;color:#102640;padding:0 32px;font:24px "Noto Sans CJK SC",sans-serif}
+header,.bar,footer{display:flex;align-items:center}header{height:108px;gap:26px}
+header strong{font:700 43px Arial;letter-spacing:-2px}header b{font-size:31px;padding-left:26px;border-left:2px solid #c5d2e6}
+#count{font:700 24px monospace;color:#1255c8;margin-left:auto}
+main{display:grid;grid-template-columns:760px 1072px;gap:24px}
+section{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 6px 26px #243e6c0c;outline:1px solid #dbe4f1}
+.bar{height:84px;gap:16px;font-size:28px;font-weight:700;padding:0 25px;border-bottom:1px solid #dbe4f1}
+.bar b{background:#155dda;color:white;border-radius:9px;font-size:21px;padding:5px 12px}
+.bar span{font-size:21px;color:#47607f;margin-left:auto;font-weight:500}
+#term{padding:25px 15px 0 25px;height:804px;background:#101e32}
+#view{width:1072px;height:804px;position:relative;overflow:hidden}img{display:block;width:100%;height:100%}
+#camera{position:absolute;inset:0;transform-origin:0 0;transition:transform .52s ease}
+#mark{position:absolute;border:3px solid #1267fa;box-shadow:0 0 0 4px #438aff2b;border-radius:6px;opacity:0;transition:opacity .14s}
+#dot{position:absolute;border:3px solid #2871ff;background:#2871ff29;width:38px;height:38px;margin:-19px;border-radius:50%;opacity:0}
+footer{height:84px;gap:25px;color:#253e60;font-size:28px}footer strong{font-size:28px;color:#1259cf}
+#progress{position:absolute;height:5px;background:#1761e6;top:0;left:0;transition:width .4s}
+</style>
+<div id="progress"></div>
+<header><strong>Relay</strong><b>实际演示</b><div id="count">E2B Python SDK</div></header>
+<main>
+<section><div class="bar"><b>操作</b>Python 终端<span>官方 E2B SDK</span></div><div id="term"></div></section>
+<section><div class="bar"><b>查看</b>租户控制台<span id="sid">沙箱实例</span></div>
+<div id="view"><div id="camera"><img><div id="dot"></div><div id="mark"></div></div></div></section>
+</main>
+<footer><strong id="title">分屏演示</strong><div id="hint">左边输入 Python 命令，右边查看同一个沙箱的文件和运行状态。</div></footer>
+<script>
+const el=id=>document.getElementById(id)
+window.init=()=>{
+  const term=new Terminal({cols:50,rows:26,fontSize:23,lineHeight:1.24,fontFamily:'DejaVu Sans Mono',cursorBlink:true,theme:{background:'#101e32',foreground:'#f3f7ff',cursor:'#68e9d4',selectionBackground:'#125d65',selectionForeground:'#adfff0'}})
+  term.open(el('term'));term.focus()
+  window.clearHighlight=()=>term.clearSelection()
+  window.highlight=()=>{
+    const b=term.buffer.active
+    let end=b.baseY+b.cursorY-1
+    const line=i=>b.getLine(i)?.translateToString(true)||''
+    while(end>0&&!line(end))end--
+    let start=end
+    while(start>0&&!line(start-1).startsWith('>>>'))start--
+    term.select(0,start,(end-start)*term.cols+line(end).length)
+  }
+  window.out=data=>new Promise(resolve=>term.write(data,resolve))
+}
+window.stage=({n,title,hint})=>{
+  el('count').textContent='0'+n+'  /  06'
+  el('progress').style.width=n/6*100+'%'
+  el('title').textContent=title;el('hint').textContent=hint
+}
+window.focusBox=({rect,w,h,zoom})=>{
+  const m=el('mark')
+  if(!rect){m.style.opacity=0;el('camera').style.transform='none';return}
+  const x=rect.x/w,y=rect.y/h,a=rect.width/w,b=rect.height/h
+  const offset=c=>Math.max(1-zoom,Math.min(0,.5-c*zoom))*100
+  el('camera').style.transform='translate('+offset(x+a/2)+'%,'+offset(y+b/2)+'%) scale('+zoom+')'
+  Object.assign(m.style,{left:'calc('+x*100+'% - 5px)',top:'calc('+y*100+'% - 4px)',width:'calc('+a*100+'% + 10px)',height:'calc('+b*100+'% + 8px)',opacity:1})
+}
+</script></html>

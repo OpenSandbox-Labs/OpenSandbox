@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# 每个大版本从锁定源码重新构建，任何一个阶段失败都不能产生通过标记。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+export RELAY_STATE="${RELAY_STATE:-$PWD/.state}"
+export PATH="$HOME/.cargo/bin:$PATH"
+export TMPDIR="$PWD/.cache" npm_config_cache="$PWD/.cache/npm"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}" CARGO_INCREMENTAL=0
+export PYO3_PYTHON="${PYO3_PYTHON:-/usr/bin/python3.12}"
+export RELAY_LONG=1
+mkdir -p .cache/runs
+exec 9>"$RELAY_STATE/regression.lock"
+flock 9
+run="$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 3)"
+report="$PWD/.cache/runs/$run"
+mkdir -m 0700 "$report"
+export RELAY_REPORT_DIR="$report"
+revision="${RELAY_TEST_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo archive)}"
+# 平台回归直接运行本机 gVisor 的故障注入套件。已安装 ACK 时另跑真实集群全量，二者分别留证。
+ack=0
+if [[ ${RELAY_EXECUTOR:-} == kubernetes ]];then ack=1; unset RELAY_EXECUTOR;fi
+start=$SECONDS
+failures=()
+built=0
+printf '验收 %s · %s\n' "$run" "$revision" | tee "$report/summary"
+stage() {
+  local name="$1" began="$SECONDS"
+  shift
+  printf '开始 %s\n' "$name"
+  if ! "$@" 9>&- >"$report/$name.log" 2>&1; then
+    echo "FAIL $name" | tee -a "$report/summary"
+    tail -n 16 "$report/$name.log"
+    # 构建缺失时不可继续。业务验收各有自己的命名空间，单组失败仍应收齐后续结果。
+    if [[ $built == 0 ]]; then exit 1; fi
+    failures+=("$name")
+    return 0
+  fi
+  printf 'PASS %s · %s s\n' "$name" "$((SECONDS-began))" | tee -a "$report/summary"
+  grep -E '^PASS |^通过 |^test result:' "$report/$name.log" || true
+}
+stage guest-test cargo test --locked --manifest-path guest/Cargo.toml
+stage guest-build cargo build --locked --manifest-path guest/Cargo.toml
+stage rootfs bash deploy/rootfs.sh
+if [[ $(uname -m) = x86_64 && ${RELAY_DESKTOP:-1} = 1 ]];then stage desktop-image bash deploy/desktop.sh; fi
+stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-audit --no-fund
+stage web-build npm run --prefix web build
+stage server cargo build --locked
+stage rust-test env RELAY_NAMESPACE="relay_test_$(openssl rand -hex 6)" cargo test --bin relay --locked -- --nocapture
+stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
+built=1
+# 本机有服务端工具时，额外在私有网络与挂载命名空间验证最小数据库权限和只读根目录。
+if [[ -n $(command -v pg_config) && -n $(command -v redis-server) && -x $(pg_config --bindir)/initdb ]]; then
+  stage stateless-api bash tests/stateless-api.sh
+else
+  echo "未执行 stateless-api，独立专项需要本机 PostgreSQL 和 Redis 工具" | tee -a "$report/summary"
+fi
+for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
+stage local-elastic bash tests/accept.sh local-elastic
+stage local-elastic-web bash tests/accept.sh vpa-web
+stage local-startup bash tests/accept.sh local-startup
+stage volume-stream node tests/volume-stream.mjs
+stage checkpoint-keys bash tests/checkpoint-keys.sh
+suites=$(bash tests/accept.sh list)
+for suite in $suites; do
+  # 契约测试会调用一次原版 SDK 全套用例，同时运行文档示例并核对实际使用的方法和路径。
+  if [[ "$suite" = sdk ]];then
+    stage sdk node tests/protocol.mjs --live
+  else
+    stage "$suite" bash tests/accept.sh "$suite"
+  fi
+done
+for suite in network-sdk late-network sts-guide m2m-guide network-web official-cli team-guide template-api snapshot-guide file-guide interpreter-guide volume-guide logs-guide metrics-guide logs-web manual-web manual-api manual-operations; do
+  stage "$suite" bash tests/accept.sh "$suite"
+done
+stage manual-reader node tests/manual-reader.mjs
+stage onboarding bash tests/accept.sh onboarding
+stage creation bash tests/accept.sh creation
+stage agent-sessions bash tests/accept.sh sessions
+stage browser bash tests/accept.sh web
+stage operations bash tests/accept.sh ops
+stage monitor bash tests/monitor.sh
+stage s3 bash tests/s3.sh
+stage fleet bash tests/fleet.sh
+stage isolation bash tests/isolation.sh web
+stage recovery bash tests/recovery.sh
+stage kubernetes bash tests/kubernetes.sh
+if [[ -d /run/systemd/system && $(cat /proc/1/comm) == systemd ]];then stage systemd bash tests/systemd.sh;fi
+stage disaster bash tests/disaster.sh
+if (( ack ));then stage ack env RELAY_EXECUTOR=kubernetes bash tests/ack.sh; fi
+if (( ${#failures[@]} ));then
+  printf '未通过 · %s · %s s · %s\n' "$revision" "$((SECONDS-start))" "${failures[*]}" | tee -a "$report/summary"
+  exit 1
+fi
+printf '全部通过 · %s · %s s\n' "$revision" "$((SECONDS-start))" | tee -a "$report/summary"
+ln -sfn "$run" .cache/runs/latest-passed
