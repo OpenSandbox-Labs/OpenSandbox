@@ -49,6 +49,13 @@ stage server cargo build --locked
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
+stage rust-sdk bash tests/accept.sh rust-sdk
+stage vscode bash tests/accept.sh vscode
+if command -v skopeo >/dev/null && docker buildx version >/dev/null 2>&1; then
+  stage template-import bash tests/template-import.sh
+  stage template-build bash tests/template-build.sh
+  stage template-live bash tests/accept.sh imports
+fi
 # 本机有服务端工具时，额外在私有网络与挂载命名空间验证最小数据库权限和只读根目录。
 if [[ -n $(command -v pg_config) && -n $(command -v redis-server) && -x $(pg_config --bindir)/initdb ]]; then
   stage stateless-api bash tests/stateless-api.sh

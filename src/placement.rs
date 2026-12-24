@@ -51,10 +51,17 @@ pub fn health(image: &str) -> V {
         }
     }
     images.sort_unstable();
+    // 仅管理员显式发布的别名可用于新模板，不能按缓存目录公开其他租户的镜像。
+    let imports: Vec<_> = fs::read_dir(cache.join("imports"))
+        .into_iter().flatten().flatten()
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|id| images.contains(id))
+        .collect();
     let guest = images.iter().any(|id| id == image);
     let cgroup = Path::new("/sys/fs/cgroup/cgroup.controllers").is_file();
     json!({"profile":profile(),"ready":runner && guest && cgroup,"runnerReady":runner,"imageCached":guest,
-        "images":images,"hostKernel":fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s|s.trim().to_owned()),
+        "images":images,"imports":imports,"hostKernel":fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s|s.trim().to_owned()),
         "pressurePercent10s":{"cpu":pressure("cpu"),"memory":pressure("memory"),"io":pressure("io")}})
 }
 

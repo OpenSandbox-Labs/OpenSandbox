@@ -1,0 +1,21 @@
+[package]
+name = "opensandbox-sdk"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+opensandbox-client = { path = "../../client" }
+base64 = "0.22"
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[[test]]
+name = "live"
+path = "../../tests/sdk/live.rs"
+
+[profile.dev]
+debug = 0

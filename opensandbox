@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 入口只负责编排，身份、执行、调度、检查点与运维由 Rust 服务实现。
 set -euo pipefail
+caller_dir=$PWD
 cd "$(dirname "$0")"
 umask 077
 # stdio 只转发 MCP 到配置的 API，不读服务器状态，普通客户也可调用。
@@ -57,6 +58,11 @@ case "$cmd" in
   doctor)
     if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then exec bash deploy/ack/doctor.sh; fi
     exec bash deploy/local-doctor.sh ;;
+  template-import) exec "$bin" "$@" ;;
+  template-build)
+    shift
+    if [[ $# -ge 2 && -n $2 && $2 != /* ]];then set -- "$1" "$caller_dir/$2" "${@:3}";fi
+    exec bash deploy/template-build.sh "$@" ;;
   checkpoint-keys) exec "$bin" "$@" ;;
   systemd) shift; exec bash deploy/systemd.sh "$@" ;;
   up|restart)
@@ -100,5 +106,5 @@ case "$cmd" in
     if [[ $cmd == test-ack ]];then exec bash tests/ack.sh;fi
     exec bash tests/all.sh ;;
   monitor) exec bash deploy/monitor.sh "${2:-status}" ;;
-  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
+  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|template-build|template-import|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
 esac

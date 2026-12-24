@@ -483,7 +483,7 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
                 .ok_or_else(|| Fault::bad("镜像摘要格式无效"))?;
             let trusted: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON p.id=n.pool
-                WHERE n.image=$1 AND (p.accounts='[]'::jsonb OR p.accounts ? $2))",
+                WHERE (n.image=$1 OR (n.health->'placement'->'imports') ? $1) AND (p.accounts='[]'::jsonb OR p.accounts ? $2))",
             )
             .bind(image)
             .bind(&c.user.account)

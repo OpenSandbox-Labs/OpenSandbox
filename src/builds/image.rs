@@ -229,6 +229,16 @@ pub fn resolve(c: &Config) -> crate::model::Result<String> {
     })
 }
 
+// 只有完整模板解包成功并按需发布后，调用方才会原子更新本地别名。
+pub fn install(id: &str) -> Result<()> {
+    let cache = home().join(".cache");
+    prepare(&cache, id, None)?;
+    if remote() {
+        publish(&cache.join("oci").join(id), id)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
