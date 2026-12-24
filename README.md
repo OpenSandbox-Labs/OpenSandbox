@@ -70,9 +70,9 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] Serverless CPU and memory scaling, idle pause and automatic wake-up
 - [x] HTTP(S) egress rules, credential injection and authorized port previews
 - [x] Worker enrollment, workspace quotas, audit events, Prometheus and Grafana
-- [ ] **v0.2** Transparent egress, TCP/UDP policies and DNS controls
-- [ ] **v0.2** Connection pooling, HTTP/2, WebSocket, long-lived SSE and streaming uploads
-- [ ] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
+- [x] **v0.2** Transparent egress, TCP/UDP policies and DNS controls
+- [x] **v0.2** Connection pooling, HTTP/2, WebSocket, long-lived SSE and streaming uploads
+- [x] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
 - [ ] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
 - [ ] **v0.4** Restore sessions on another worker and automate failover after node loss
 - [ ] **v0.5** Lazy image loading, incremental checkpoints and block deduplication

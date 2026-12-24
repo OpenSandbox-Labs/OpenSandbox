@@ -17,6 +17,7 @@ use std::{
 };
 use wait_timeout::ChildExt;
 mod seed;
+mod transparent;
 
 // 首次动态启用时给新命令传递与启动时相同的代理参数。
 pub(crate) const PROXY_ENV: [&str; 13] = [
@@ -126,7 +127,7 @@ impl Engine {
             .metadata()
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
-    fn cmd(&self) -> Command {
+    fn cmd(&self, transparent: bool) -> Command {
         let mut cmd = Command::new(self.cache.join("runsc"));
         cmd.env_clear()
             .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
@@ -134,7 +135,11 @@ impl Engine {
             .arg(format!("--root={}", self.root.join("runsc").display()))
             .args([
                 "--platform=systrap",
-                "--network=none",
+                if transparent {
+                    "--network=sandbox"
+                } else {
+                    "--network=none"
+                },
                 "--gofer-network-namespace=new",
                 "--directfs=false",
                 // 关闭 gofer 目录项缓存。业务释放最后一个句柄后，卸载才能区分真实占用和缓存引用。
@@ -153,9 +158,19 @@ impl Engine {
         cmd
     }
     fn invoke(&self, args: &[&str], data: &[u8], timeout: u64, detach: bool) -> Result<Vec<u8>> {
+        self.invoke_net(args, data, timeout, detach, false)
+    }
+    fn invoke_net(
+        &self,
+        args: &[&str],
+        data: &[u8],
+        timeout: u64,
+        detach: bool,
+        transparent: bool,
+    ) -> Result<Vec<u8>> {
         let src = memfd(data)?;
         let input = File::open(format!("/proc/self/fd/{}", src.as_raw_fd()))?;
-        let mut cmd = self.cmd();
+        let mut cmd = self.cmd(transparent);
         cmd.args(args).stdin(input).stderr(memfd(&[])?);
         if detach {
             cmd.stdout(memfd(&[])?);
@@ -255,7 +270,7 @@ impl Engine {
         let mut cmd = tokio::process::Command::from(if crate::ack::enabled() {
             crate::ack::port(sid, port)
         } else {
-            self.cmd()
+            self.cmd(false)
         });
         let bundle = self.bundle(sid);
         let client = bundle.join("client.json");
@@ -409,6 +424,7 @@ impl Engine {
             process["cwd"] = json!("/");
             process["capabilities"] = json!({"bounding":["CAP_SETUID"],"permitted":["CAP_SETUID"],"effective":["CAP_SETUID"],"inheritable":["CAP_SETUID"],"ambient":["CAP_SETUID"]});
         }
+        transparent::attach(&bundle, &c.network, &mut spec)?;
         let path = bundle.join("config.json");
         disk::atomic(&path, &spec)?;
         // OCI 初始化时需要明文，完成后立即清除。进程被强制终止的残留由节点接管时清除。
@@ -416,7 +432,13 @@ impl Engine {
     }
     pub fn start(&self, s: &Session) -> Result<()> {
         if crate::ack::enabled() {
+            if s.cfg.network.get("transparent").is_some() {
+                return Err(Fault::bad("ACK 不支持透明网络"));
+            }
             return crate::ack::launch(self, s, None);
+        }
+        if s.cfg.network.get("transparent").is_some() {
+            return self.cold_start(s);
         }
         if let Some(rule) = self.seed_rule(s) {
             return self.start_seed(s, rule);
@@ -434,7 +456,13 @@ impl Engine {
             data = serde_json::to_vec(&s.cfg.env)?;
         }
         args.push(&s.id);
-        self.invoke(&args, &data, 25, true)?;
+        self.invoke_net(
+            &args,
+            &data,
+            25,
+            true,
+            s.cfg.network.get("transparent").is_some(),
+        )?;
         self.ready(&s.id)?;
         if s.cfg.browser
             && self.rpc(&s.id, &json!({"op":"browser","action":"screen"}))?["available"] != true
@@ -515,6 +543,7 @@ impl Engine {
         if crate::ack::enabled() {
             return Ok(());
         }
+        transparent::detach(&self.bundle(sid))?;
         crate::hotmount::detach(self, sid)?;
         let binds = self.bundle(sid).join("binds");
         if binds.try_exists()? {
@@ -546,6 +575,9 @@ impl Engine {
         self.publish(s)
     }
     pub(crate) fn capture_state(&self, sid: &str) -> Result<()> {
+        if self.bundle(sid).join("resolv.conf").try_exists()? {
+            return Err(Fault::conflict("透明网络不支持内存检查点"));
+        }
         let bundle = self.bundle(sid);
         let temp = bundle.join("pending");
         self.invoke(
@@ -650,6 +682,9 @@ impl Engine {
         self.restore_state(s, temp.path())
     }
     pub(crate) fn restore_state(&self, s: &Session, state: &Path) -> Result<()> {
+        if s.cfg.network.get("transparent").is_some() {
+            return Err(Fault::conflict("透明网络不支持内存恢复"));
+        }
         let _spec = self.configure(s)?;
         self.invoke(
             &[

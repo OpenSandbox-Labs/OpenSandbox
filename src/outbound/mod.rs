@@ -1,5 +1,6 @@
 //! 规则只在可信 Worker 解密，客体通过隔离回环配对，不授予 Pod 或宿主网络。
 mod m2m;
+pub(crate) mod meter;
 mod policy;
 mod proxy;
 mod resign;
@@ -41,9 +42,21 @@ pub async fn configure(
         .get("allow_internet_access")
         .or_else(|| body.get("allowInternetAccess"));
     let specified = enable.is_some()
-        || ["allowOut", "denyOut", "rules"]
+        || ["allowOut", "denyOut", "rules", meter::UP, meter::DOWN]
             .iter()
             .any(|k| net.get(k).is_some());
+    // 透明网络由执行节点在启动时装配，禁止运行中更改或与代理规则混用。
+    if !create && (old.get("transparent").is_some() || net.get("transparent").is_some()) {
+        return Err(Fault::bad("透明网络仅允许创建时配置"));
+    }
+    if let Some(raw) = net.get("transparent") {
+        if specified || net.get("allowInternetAccess").is_some() {
+            return Err(Fault::bad("透明网络不能与代理配置并用"));
+        }
+        policy::transparent(raw).map_err(Fault::bad)?;
+        out["transparent"] = raw.clone();
+        return Ok(out);
+    }
     if !specified {
         return Ok(out);
     }
@@ -58,7 +71,7 @@ pub async fn configure(
     if let Some(enabled) = enable {
         out["allowInternetAccess"] = enabled.clone();
     }
-    for k in ["allowOut", "denyOut", "rules"] {
+    for k in ["allowOut", "denyOut", "rules", meter::UP, meter::DOWN] {
         if let Some(v) = net.get(k) {
             out[k] = v.clone();
         }
@@ -202,7 +215,7 @@ impl Bridges {
                 let session = (st.clone(), team.clone(), id.clone());
                 tasks.spawn(async move {
                     let _ = timeout(
-                        Duration::from_secs(75),
+                        Duration::from_secs(3600),
                         proxy::serve(tokio::io::join(output, input), net, &issuer, session),
                     )
                     .await;
@@ -305,4 +318,8 @@ async fn materialize(st: &Store, team: &str, net: &mut V) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    !ip.is_loopback() && proxy::public(ip)
 }

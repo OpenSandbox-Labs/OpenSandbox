@@ -165,6 +165,9 @@ pub async fn dispatch(c: &Call, p: &[&str]) -> Result<Response> {
         ("PATCH", ["sandboxes", sid, "resources"]) => {
             Ok(ok(c.job(sid, "resize", c.body()?).route(st).await?))
         }
+        ("GET", ["sandboxes", sid, "network"]) => {
+            Ok(ok(crate::outbound::meter::diagnostics(st, u, sid).await?))
+        }
         ("PUT", ["sandboxes", sid, "network"]) => {
             let body = c.body()?;
             if !body.is_object() {

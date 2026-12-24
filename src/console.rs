@@ -121,6 +121,9 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         ("POST", ["rules"]) => observe::rule(c).await?,
         ("POST", ["incidents", uid]) => observe::acknowledge(c, uid).await?,
         ("GET", ["sandboxes"]) => instances(c).await?,
+        ("GET", ["sandboxes", sid, "network"]) => {
+            crate::outbound::meter::diagnostics(st, u, sid).await?
+        }
         ("GET", ["governance"]) => crate::governance::report(c).await?,
         ("GET", ["sandboxes", sid]) => c.job(sid, "inspect", V::Null).route(st).await?,
         ("POST", ["sandboxes", sid, "tool"]) => tool(c, sid).await?,
