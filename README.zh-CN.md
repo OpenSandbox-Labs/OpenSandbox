@@ -16,7 +16,7 @@ docker compose exec api opensandbox link
 docker compose exec api opensandbox admin
 ```
 
-默认镜像为 `opensandboxlabs/opensandbox:latest`。首次发布前请先[从源码构建](docs/compose.md#build-from-source)。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
+默认镜像为 `opensandboxlabs/opensandbox:v0.1.0`。如需试用未发布的变更，请先[从源码构建](docs/compose.md#build-from-source)。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
 
 ## 快速入门
 

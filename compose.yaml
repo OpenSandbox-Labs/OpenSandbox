@@ -7,7 +7,7 @@ x-host: &host
     driver: local
 x-app: &app
   <<: *host
-  image: ${OPENSANDBOX_IMAGE:-opensandboxlabs/opensandbox:latest}
+  image: ${OPENSANDBOX_IMAGE:-opensandboxlabs/opensandbox:v0.1.0}
   environment:
     OPENSANDBOX_COMPOSE: "1"
     OPENSANDBOX_STATE: /state
