@@ -1,4 +1,5 @@
 //! 系统制品只使用部署方指定的桶，禁止沿用租户上传授权。
+mod gc;
 use crate::{
     model::digest,
     s3::client::{Signer, encode, valid_key},
@@ -17,6 +18,9 @@ pub fn enabled() -> bool {
 
 fn request(method: Method, key: &str, payload: &str) -> Result<RequestBuilder> {
     ensure!(valid_key(key), "制品对象名无效");
+    signed(method, key, payload, "")
+}
+fn signed(method: Method, key: &str, payload: &str, query: &str) -> Result<RequestBuilder> {
     let endpoint = Url::parse(&env::var(ENDPOINT)?)?;
     ensure!(
         matches!(endpoint.scheme(), "http" | "https")
@@ -29,7 +33,11 @@ fn request(method: Method, key: &str, payload: &str) -> Result<RequestBuilder> {
     );
     let bucket = store::env_or("OPENSANDBOX_ARTIFACT_BUCKET", "opensandbox");
     ensure!(valid_key(&bucket) && !bucket.contains('/'), "制品桶名无效");
-    let path = format!("/{}/{}", encode(&bucket, false), encode(key, true));
+    let path = if key.is_empty() {
+        format!("/{}", encode(&bucket, false))
+    } else {
+        format!("/{}/{}", encode(&bucket, false), encode(key, true))
+    };
     let host = &endpoint[url::Position::BeforeHost..url::Position::AfterPort];
     let timestamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
     let headers = BTreeMap::from([
@@ -42,16 +50,18 @@ fn request(method: Method, key: &str, payload: &str) -> Result<RequestBuilder> {
         access: &store::secret("artifact-access")?,
         secret: &store::secret("artifact-secret")?,
     };
-    let auth = signer.authorization(&method, &path, "", &headers);
+    let auth = signer.authorization(&method, &path, query, &headers);
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(900))
         .build()?;
-    let mut req = client
-        .request(method, endpoint.join(&path)?)
-        .header("authorization", auth);
+    let mut url = endpoint.join(&path)?;
+    if !query.is_empty() {
+        url.set_query(Some(query))
+    }
+    let mut req = client.request(method, url).header("authorization", auth);
     for (name, value) in headers {
         req = req.header(name, value);
     }
@@ -157,6 +167,7 @@ pub fn exists(key: &str) -> Result<bool> {
 
 pub async fn command(args: &[String]) -> Result<()> {
     match args {
+        [op, rest @ ..] if op == "gc" => return gc::run(rest).await,
         [op, key, path] if op == "put" => println!("{}", put_async(key, Path::new(path)).await?),
         [op, key, path, sha] if op == "get" => get_async(key, Path::new(path), sha).await?,
         [op, key] if op == "remove" => remove_async(key).await?,

@@ -13,15 +13,23 @@ pub fn upload(prefix: &str, dir: &Path, memory: bool) -> Result<V> {
         return Ok(V::Null);
     }
     let mut hashes = json!({});
+    let manifest = keys::header(dir)?;
+    let incremental =
+        manifest["format"] == 4 && std::env::var("OPENSANDBOX_INCREMENTAL").as_deref() == Ok("1");
     for part in PARTS {
         if part == "memory.enc" && !memory {
+            continue;
+        }
+        if incremental && part != "manifest" {
+            hashes["blocksV1"][part] = blocks::upload(prefix, dir, &manifest, part)?;
+            hashes[part] = json!(blocks::hash(&dir.join(part))?);
             continue;
         }
         let sha = artifact::put(&format!("{prefix}/{part}"), &dir.join(part))
             .map_err(|_| Fault::worker("上传密封快照失败"))?;
         hashes[part] = json!(sha);
     }
-    let manifest = keys::header(dir)?;
+
     if let Some(domain) = keys::domain()? {
         if manifest["keyID"] == domain {
             hashes["recoveryDomain"] = json!(domain);
@@ -52,8 +60,13 @@ pub fn fetch(prefix: &str, dir: &Path, hashes: &V) -> Result<()> {
     let parent = dir.parent().ok_or_else(invalid)?;
     fs::create_dir_all(parent)?;
     let stage = tempfile::tempdir_in(parent)?;
-    for part in PARTS {
+    // 增量块需先读取已验证的清单，旧对象仍按原始摘要直接下载。
+    for part in PARTS.into_iter().rev() {
         if let Some(sha) = hashes[part].as_str() {
+            if !hashes["blocksV1"][part].is_null() {
+                blocks::fetch(prefix, stage.path(), part, &hashes["blocksV1"][part], sha)?;
+                continue;
+            }
             artifact::get(&format!("{prefix}/{part}"), &stage.path().join(part), sha)
                 .map_err(|_| Fault::worker("下载或校验密封快照失败"))?;
         }

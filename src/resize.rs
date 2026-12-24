@@ -110,6 +110,28 @@ impl Worker {
         } else if hold.is_none() && samples.len() == 3 && samples.iter().all(|v| v.1 <= 30.) {
             target.memory = ((current.memory + 1) / 2).max(bounds.min.memory);
         }
+        // 只在连续低 CPU 且没有扩容压力时回收。回收失败不阻断伸缩，也不预扣内存。
+        if hold.is_none()
+            && !cpu_pressure
+            && !memory_pressure
+            && samples.len() == 3
+            && samples.iter().all(|v| v.0.is_some_and(|x| x <= 30.) && v.1 < 70.)
+        {
+            let sid = s.id.clone();
+            self.io(move |e| {
+                if let Err(err) = disk::reclaim::cold_pages(&disk::group(&sid), &e.bundle(&sid)) {
+                    tracing::debug!(%err, %sid, "跳过主动回收");
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        // 常规扩容同样保留 12 秒，避免短突发刚结束便触发反向变配。
+        let hold = if target.memory > current.memory || target.cpu > current.cpu {
+            Some(now() + 12.)
+        } else {
+            hold
+        };
         self.apply_resize(s, target, &id("autoscale"), hold).await
     }
 
