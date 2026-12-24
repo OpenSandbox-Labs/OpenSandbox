@@ -140,7 +140,7 @@ ALTER TABLE pools ADD COLUMN IF NOT EXISTS overcommit jsonb NOT NULL DEFAULT '{"
  AND jsonb_typeof(overcommit->'cpu')='number' AND (overcommit->>'cpu')::numeric BETWEEN 1 AND 16
  AND jsonb_typeof(overcommit->'memory')='number' AND (overcommit->>'memory')::numeric BETWEEN 1 AND 4
  AND jsonb_typeof(overcommit->'disk')='number' AND (overcommit->>'disk')::numeric BETWEEN 1 AND 4);
--- 内置池由持有节点租约的 Worker 确定执行后端，普通 API 或 Exporter 重启不得切换执行集群。
+-- 内置池由持有节点租约的 Worker 确定执行后端，普通 API 或 Exporter 重启不得修改资源池归属。
 INSERT INTO pools(id,name,kind,config,created) VALUES('pool-local','本机 gVisor','gvisor',
  '{}',extract(epoch FROM now())) ON CONFLICT DO NOTHING;
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS pool text NOT NULL DEFAULT 'pool-local' REFERENCES pools(id);

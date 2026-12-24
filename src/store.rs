@@ -207,7 +207,7 @@ impl Store {
             instance: random(12),
         }));
         if stateless_api() {
-            // 集群由 Worker 迁移，API 角色只需业务读写权限。迁移未完成时拒绝接流量。
+            // 数据库结构由 Worker 迁移，API 角色只需业务读写权限。迁移未完成时拒绝接流量。
             sqlx::raw_sql(
                 "SELECT data FROM settings LIMIT 0;
                  SELECT quota FROM teams LIMIT 0;
