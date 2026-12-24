@@ -195,7 +195,9 @@ impl Worker {
             ..Default::default()
         };
         let mut tx = self.st.db.begin().await?;
-        quota::resource(&mut tx, &s.account, "snapshot", 0).await?;
+        // 按可恢复的逻辑容量预留，压缩、去重和并发创建均不改变租户的配额成本。
+        let reserved = s.cfg.shape.disk + if memory { s.cfg.shape.memory } else { 0 };
+        quota::resource(&mut tx, &s.account, "snapshot", reserved).await?;
         let taken: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM objects WHERE team=$1 AND kind='template'
             AND name IN ($2,split_part($2,':',1)))",
@@ -212,7 +214,7 @@ impl Worker {
             json!({"source":s.id,"template":s.cfg.template,"node":s.node,"anonymous":anonymous,
             "visibility":if s.cfg.exclusive.is_empty(){"workspace"}else{"private"},
             "edition":s.cfg.edition,"status":"creating","generation":s.generation,"_cfg":s.cfg,
-            "mode":if memory{"full"}else{"filesystem"},"memory":memory,"metadata":metadata,
+            "sizeMB":reserved,"mode":if memory{"full"}else{"filesystem"},"memory":memory,"metadata":metadata,
             "build":s.cfg.build,"image":s.cfg.image,"volumePolicy":"reference","volumeMounts":s.cfg.mounts,
             "retentionSeconds":retention,"expiresAt":now()+retention as f64,"encryption":"AES-256-GCM"}),
         );
@@ -394,7 +396,7 @@ impl Worker {
 
     pub async fn flush(&self) -> Result<()> {
         let _lock = self.storage.lock().await;
-        for entry in fs::read_dir(self.e.root.join("volumes"))? {
+        for entry in fs::read_dir(&self.e.volumes)? {
             let root = entry?.path();
             discard_partial(&root)?;
             let p = root.join("disk");

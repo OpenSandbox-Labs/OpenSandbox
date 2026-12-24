@@ -100,11 +100,20 @@ fn client() {
     let _ = stdout.write_all(b"\n");
 }
 
+mod oci;
+
 fn main() {
     // 解释器是 PID 1 创建的沙箱内部子进程，客户端只负责转发 RPC。
     match std::env::args().nth(1).as_deref() {
-        Some("kernel") => kernel::serve(),
+        Some("kernel") => {
+            oci::start().expect("镜像入口启动失败");
+            kernel::serve()
+        }
+
         Some("interpreter") => {
+            if std::path::Path::new("/.opensandbox/launch.json").is_file() {
+                std::env::set_var("PYTHONHOME", "/.opensandbox");
+            }
             if interpreter::serve(&std::env::args().nth(2).unwrap_or_default()).is_err() {
                 std::process::exit(1);
             }

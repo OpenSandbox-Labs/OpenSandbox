@@ -1,0 +1,99 @@
+//! 保留原始 OCI 层和配置，只在最上层加入 guest 和启动说明。
+use super::sha;
+use crate::store::home;
+use anyhow::{ensure, Context, Result};
+use serde_json::Value;
+use std::{fs, path::Path, process::Command};
+
+pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
+    let blobs = layout.join("blobs/sha256");
+    let manifest: Value = serde_json::from_slice(&fs::read(blobs.join(id))?)?;
+    let config = sha(manifest["config"]["digest"].as_str().context("缺少配置")?)?;
+    let cfg: Value = serde_json::from_slice(&fs::read(blobs.join(config))?)?;
+    let image = format!("{}:runtime", layout.display());
+    let bundle = tmp.join("check");
+    ensure!(
+        Command::new("umoci")
+            .args(["unpack", "--rootless", "--image", &image])
+            .arg(&bundle)
+            .status()?
+            .success(),
+        "无法检查镜像布局"
+    );
+    let root = bundle.join("rootfs");
+    ensure!(
+        root.join(".opensandbox").symlink_metadata().is_err(),
+        "镜像占用保留目录"
+    );
+    // Debian usrmerge 的 /bin 是相对链接。只接受已知布局，不沿镜像链接访问宿主。
+    let bin = match fs::read_link(root.join("bin")) {
+        Ok(p) => {
+            ensure!(
+                p == Path::new("usr/bin") || p == Path::new("/usr/bin"),
+                "不支持的 /bin 链接"
+            );
+            ensure!(root.join("usr").symlink_metadata()?.is_dir(), "无效 usr");
+            "usr/bin"
+        }
+        Err(_) => "bin",
+    };
+    ensure!(
+        root.join(bin).symlink_metadata()?.is_dir(),
+        "镜像必须包含 bin 目录"
+    );
+    let cache = home().join(".cache");
+    let base = fs::read_to_string(cache.join("image"))?;
+    let base = cache
+        .join("images")
+        .join(sha(&format!("sha256:{}", base.trim()))?);
+    let tree = tmp.join("guest");
+    ensure!(
+        Command::new("bash")
+            .arg(home().join("deploy/template-runtime.sh"))
+            .arg(base)
+            .arg(&tree)
+            .arg(bin)
+            .status()?
+            .success(),
+        "无法打包 guest，请检查 patchelf 和基础镜像"
+    );
+    let launch = tree.join(".opensandbox/launch.json");
+    fs::write(&launch, serde_json::to_vec(&cfg["config"])?)?;
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(launch, fs::Permissions::from_mode(0o644))?;
+    let tar = tmp.join("runtime.tar");
+    ensure!(
+        Command::new("tar")
+            .args(["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "-C"])
+            .arg(tree)
+            .arg("-cf")
+            .arg(&tar)
+            // scratch 通常不带根目录条目。显式写入 0755 的根，避免解包继承宿主 0077 umask。
+            .args([
+                "--no-recursion",
+                ".",
+                "--recursion",
+                ".opensandbox",
+                &format!("{bin}/opensandbox-guest")
+            ])
+            .status()?
+            .success(),
+        "guest 打包失败"
+    );
+    ensure!(
+        Command::new("umoci")
+            .args([
+                "raw",
+                "add-layer",
+                "--history.created",
+                "1970-01-01T00:00:00Z",
+                "--image",
+                &image
+            ])
+            .arg(tar)
+            .status()?
+            .success(),
+        "guest 层写入失败"
+    );
+    Ok(())
+}

@@ -1,5 +1,6 @@
 //! 数据域协议代理。只有 Worker 可以打开 gVisor 端口，API 在交付每批数据时复验访问授权。
 mod tunnel;
+pub(crate) use tunnel::connect as connect_private;
 use crate::{
     auth::{header, verify},
     domains::Binding,

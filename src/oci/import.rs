@@ -82,6 +82,8 @@ fn validate(root: &Path, arch: &str) -> Result<String> {
 
 pub fn template_import(args: &[String]) -> Result<()> {
     ensure!(unsafe { libc::geteuid() } == 0, "仅本机管理员可导入模板");
+    let rootfs = args.first().is_some_and(|v| v == "--rootfs");
+    let args = &args[usize::from(rootfs)..];
     let (raw, name, arch) = match args {
         [raw, name] => (raw, name, layout::architecture()),
         [raw, name, platform] => (
@@ -89,7 +91,7 @@ pub fn template_import(args: &[String]) -> Result<()> {
             name,
             platform.strip_prefix("linux/").context("仅支持 Linux")?,
         ),
-        _ => bail!("template-import SOURCE NAME [linux/amd64|linux/arm64]"),
+        _ => bail!("template-import [--rootfs] SOURCE NAME [linux/amd64|linux/arm64]"),
     };
     ensure!(matches!(arch, "amd64" | "arm64"), "不支持的平台");
     ensure!(
@@ -125,9 +127,34 @@ pub fn template_import(args: &[String]) -> Result<()> {
         "镜像复制失败"
     );
     let upstream = validate(&path, arch)?;
-    let path = wrap(tmp.path(), &path, arch)?;
+    let path = if rootfs {
+        ensure!(
+            arch == layout::architecture(),
+            "所选平台与本机 guest 不匹配"
+        );
+        super::rootfs::inject(tmp.path(), &path, &upstream)?;
+        path
+    } else {
+        wrap(tmp.path(), &path, arch)?
+    };
     let id = validate(&path, arch)?;
     let dest = cache.join(&id);
+    if std::env::var("OPENSANDBOX_ATTEST").as_deref() == Ok("1") {
+        let evidence = tmp.path().join("evidence");
+        ensure!(
+            Command::new("bash")
+                .arg(home().join("deploy/template-attest.sh"))
+                .arg(&path)
+                .arg(&id)
+                .arg(&evidence)
+                .status()?
+                .success(),
+            "模板扫描或签名验证失败"
+        );
+        let attestations = home().join(".cache/attestations").join(&id);
+        fs::create_dir_all(&attestations)?;
+        fs::rename(evidence, attestations.join(crate::model::id("scan")))?;
+    }
     let lock = File::open(&cache)?;
     lock.lock()?;
     if dest.exists() {
@@ -137,13 +164,16 @@ pub fn template_import(args: &[String]) -> Result<()> {
     }
     drop(lock);
     image::install(&id)?;
-    let aliases = home().join(".cache/imports");
-    fs::create_dir_all(&aliases)?;
-    fs::write(tmp.path().join("alias"), format!("{id}\n"))?;
-    fs::rename(tmp.path().join("alias"), aliases.join(name))?;
+    // 在线构建只在所属工作区登记摘要，绝不能进入节点公共别名。
+    if std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() != Ok("1") {
+        let aliases = home().join(".cache/imports");
+        fs::create_dir_all(&aliases)?;
+        fs::write(tmp.path().join("alias"), format!("{id}\n"))?;
+        fs::rename(tmp.path().join("alias"), aliases.join(name))?;
+    }
     println!(
         "{}",
-        json!({"source":src,"sourceManifest":format!("sha256:{upstream}"),"mount":"/opt/imported","name":name,"image":id,"digest":format!("sha256:{id}"),"platform":format!("linux/{arch}")})
+        json!({"source":src,"sourceManifest":format!("sha256:{upstream}"),"mount":if rootfs { "/" } else { "/opt/imported" },"name":name,"image":id,"digest":format!("sha256:{id}"),"platform":format!("linux/{arch}")})
     );
     Ok(())
 }
@@ -191,7 +221,10 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
     fs::create_dir_all(tree.join("opt"))?;
     fs::rename(bundle.join("rootfs"), tree.join("opt/imported"))?;
     // scratch 镜像没有根目录元数据，解包器会沿用宿主 umask。仅开放挂载入口，保留镜像内部权限。
-    fs::set_permissions(tree.join("opt/imported"), <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755))?;
+    fs::set_permissions(
+        tree.join("opt/imported"),
+        <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+    )?;
     for entry in walkdir::WalkDir::new(&tree) {
         let ty = entry?.file_type();
         ensure!(

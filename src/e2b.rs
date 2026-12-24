@@ -166,7 +166,12 @@ pub async fn dispatch(c: &Call, p: &[&str]) -> Result<Response> {
             Ok(ok(c.job(sid, "resize", c.body()?).route(st).await?))
         }
         ("GET", ["sandboxes", sid, "network"]) => {
-            Ok(ok(crate::outbound::meter::diagnostics(st, u, sid).await?))
+            let mut report = crate::outbound::meter::diagnostics(st, u, sid).await?;
+            if report["state"] == "running" && report["nativePolicy"].is_object() {
+                // 实际计数只在执行节点上，控制副本不能读取本机同名网卡。
+                report["nativeCounters"] = c.job(sid, "native_counters", V::Null).route(st).await?;
+            }
+            Ok(ok(report))
         }
         ("PUT", ["sandboxes", sid, "network"]) => {
             let body = c.body()?;

@@ -66,6 +66,7 @@ fn memfd(data: &[u8]) -> Result<File> {
 #[derive(Clone)]
 pub struct Engine {
     pub root: PathBuf,
+    pub(crate) volumes: PathBuf,
     cache: PathBuf,
     pub image: String,
     pub image_bytes: u64,
@@ -80,7 +81,43 @@ impl Engine {
         }
         let root = run_root().join("worker").join(node);
         let cache = home().join(".cache");
-        for p in ["runsc", "snapshots", "volumes"] {
+        // 仅将持久卷置于预挂载的 JuiceFS。卷租约仍归原逻辑节点，替换 Worker 时须沿用节点 ID。
+        let volumes = if let Some(path) = std::env::var_os("OPENSANDBOX_JUICEFS_ROOT") {
+            let mount = PathBuf::from(path);
+            let namespace = crate::store::scope();
+            if !mount.is_absolute()
+                || !safe_id(&namespace)
+                || !fs::read_to_string("/proc/self/mountinfo")?
+                    .lines()
+                    .any(|line| {
+                        line.split_whitespace().nth(4) == mount.to_str()
+                            && line.contains(" - fuse.juicefs ")
+                    })
+            {
+                return Err(Fault::worker("JuiceFS 未挂载，拒绝使用空目录"));
+            }
+            if root.join("volumes").is_dir() && fs::read_dir(root.join("volumes"))?.next().is_some()
+            {
+                return Err(Fault::worker("请先迁移本地卷至 JuiceFS"));
+            }
+            mount.join(namespace).join(node).join("volumes")
+        } else {
+            root.join("volumes")
+        };
+        let marker = root.join("juicefs-root");
+        if marker.try_exists()?
+            && serde_json::from_slice::<PathBuf>(&fs::read(&marker)?)? != volumes
+        {
+            return Err(Fault::worker(
+                "持久卷挂载路径发生变化，请先核对原 JuiceFS 数据",
+            ));
+        }
+        fs::create_dir_all(&volumes)?;
+        if volumes != root.join("volumes") && !marker.try_exists()? {
+            fs::create_dir_all(&root)?;
+            disk::atomic(&marker, &json!(volumes))?;
+        }
+        for p in ["runsc", "snapshots"] {
             fs::create_dir_all(root.join(p))?
         }
         let image = fs::read_to_string(cache.join("image"))?.trim().to_owned();
@@ -100,6 +137,7 @@ impl Engine {
         };
         Ok(Self {
             root,
+            volumes,
             cache,
             image,
             image_bytes,
@@ -118,7 +156,7 @@ impl Engine {
         self.root.join("snapshots").join(id)
     }
     pub fn volume(&self, id: &str) -> PathBuf {
-        self.root.join("volumes").join(id)
+        self.volumes.join(id)
     }
     pub fn runtime_available(&self) -> bool {
         use std::os::unix::fs::PermissionsExt;

@@ -13,6 +13,7 @@ use sha2::Sha256;
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
+    os::fd::AsRawFd,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
     process::{Command, Stdio},
@@ -343,8 +344,24 @@ impl<'a> Checkpoint<'a> {
             }
             let name = format!("{part}.enc");
             let mut target = File::create_new(dest.join(&name))?;
+            let input = regular(&source.join(&name))?;
+            // 同密钥才允许共享密文盘块。验证独立目标，避免克隆绕过逐块认证或密钥轮换。
+            if old.id == current.id
+                && old.root == current.root
+                && unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE, input.as_raw_fd()) } == 0
+            {
+                crypt(
+                    regular(&dest.join(&name))?,
+                    io::sink(),
+                    &self.identity(part),
+                    Some(&old),
+                    None,
+                )?;
+                target.sync_all()?;
+                continue;
+            }
             crypt(
-                regular(&source.join(name))?,
+                input,
                 &mut target,
                 &self.identity(part),
                 Some(&old),

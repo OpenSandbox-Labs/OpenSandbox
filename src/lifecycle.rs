@@ -93,6 +93,23 @@ impl Worker {
         if s.cfg.warm.is_some() && j.op != "start" {
             return Err(Fault::absent());
         }
+        if j.admin && j.op == "checkpoint" && s.deadline > now() {
+            self.capture_point(&mut s, rid).await?;
+            return Ok(s.detail(true));
+        }
+        if j.admin && j.op == "pitr" && s.state == "paused" && s.expires > now() {
+            let prior = s.generation;
+            s.select_point(
+                args["at"]
+                    .as_f64()
+                    .ok_or_else(|| Fault::bad("缺少恢复时间"))?,
+            )?;
+            if !s.points.iter().any(|p| p.generation == prior) {
+                s.checkpoint_gc = Some(prior);
+            }
+            self.connect(&mut s, None, false, rid).await?;
+            return Ok(s.detail(true));
+        }
         if j.op == "reconcile" {
             self.reconcile(&mut s, rid).await?;
             return Ok(s.detail(true));
@@ -203,7 +220,14 @@ impl Worker {
                 s.deadline = now() + int(&args["timeout"], 300, 1, 604800)? as f64;
                 self.st.save(&mut s, "running", "renew", rid, 0).await?;
             }
+            "native_counters"
+                if s.state == "running" && s.cfg.network.get("transparent").is_some() =>
+            {
+                let sid = s.id.clone();
+                return self.io(move |e| e.native_counters(&sid)).await;
+            }
             "update" => {
+                let old_native = s.cfg.network["transparent"].clone();
                 if !matches!(&*s.state, "running" | "paused") {
                     return Err(Fault::conflict("当前状态不可修改"));
                 }
@@ -269,7 +293,28 @@ impl Worker {
                     return Err(Fault::bad("不能改变已创建实例的绝对寿命"));
                 }
                 let current = s.state.clone();
-                self.st.save(&mut s, &current, "update", rid, 0).await?;
+                let native_changed = old_native != s.cfg.network["transparent"];
+                if native_changed {
+                    if current != "running" {
+                        return Err(Fault::conflict("仅运行中可更新原生出口"));
+                    }
+                    let sid = s.id.clone();
+                    let policy = s.cfg.network["transparent"].clone();
+                    self.io(move |e| e.native_update(&sid, &policy)).await?;
+                }
+                // 实例锁内串行修改，两端无法共享事务，持久化失败时恢复旧的内核白名单。
+                let action = if native_changed {
+                    "native_policy_update"
+                } else {
+                    "update"
+                };
+                if let Err(error) = self.st.save(&mut s, &current, action, rid, 0).await {
+                    if native_changed {
+                        let sid = s.id.clone();
+                        self.io(move |e| e.native_update(&sid, &old_native)).await?;
+                    }
+                    return Err(error);
+                }
                 if args.get("outbound").is_some()
                     && s.cfg.network["_lateProxy"] == true
                     && s.state == "running"
@@ -418,14 +463,21 @@ impl Worker {
             self.kill(s, "create_cancelled", rid).await?;
             return Err(Fault::conflict("已取消创建"));
         }
-        s.checkpoint_gc = (!s.checkpoint_hashes.is_null()).then_some(s.generation);
+        let retained = s.points.iter().any(|p| p.generation == s.generation);
+        if !retained && !s.checkpoint_hashes.is_null() {
+            s.checkpoint_gc = Some(s.generation);
+        }
         s.checkpoint_hashes = V::Null;
-        s.generation += 1;
+        s.generation = s.generation.max(s.generation_floor) + 1;
         crate::trace::running(s.generation, action, elapsed(start));
         s.disk_paused = false;
         s.light_sleep = false;
-        s.last = now();
-        s.deadline = s.last + timeout.unwrap_or(s.cfg.timeout) as f64;
+        // 后台定期捕获不能续租或改变空闲计时。
+        if action != "checkpoint_resume" {
+            s.last = now();
+            s.deadline = s.last + timeout.unwrap_or(s.cfg.timeout) as f64;
+        }
+        s.generation_floor = 0;
         s.expires = 0.;
         s.size = 0;
         crate::store::Store::transition(&mut tx, s, "running", action, rid, elapsed(start)).await?;

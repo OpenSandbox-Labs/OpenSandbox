@@ -33,3 +33,5 @@ node tests/worker-takeover.mjs restore "$tmp"
 b shared worker-down
 a worker-up
 node tests/worker-takeover.mjs return "$tmp"
+b shared worker-up
+node tests/recovery-points.mjs

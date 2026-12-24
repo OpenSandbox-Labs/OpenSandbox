@@ -164,7 +164,10 @@ fn plan(
 async fn delete_if_match(key: &str, etag: &str) -> Result<()> {
     // 部分 MinIO 版本会忽略 DELETE 的 If-Match。离线独占锁内先核对当前 ETag。
     let head = request(Method::HEAD, key, &digest([]))?.send().await?;
-    ensure!(head.status() == 200 && head.headers().get("etag").is_some_and(|v| v == etag), "制品已变化，停止回收");
+    ensure!(
+        head.status() == 200 && head.headers().get("etag").is_some_and(|v| v == etag),
+        "制品已变化，停止回收"
+    );
     let res = request(Method::DELETE, key, &digest([]))?
         .header("if-match", etag)
         .send()
@@ -174,10 +177,12 @@ async fn delete_if_match(key: &str, etag: &str) -> Result<()> {
 }
 
 pub(super) async fn run(args: &[String]) -> Result<()> {
+    let online = args.first().is_some_and(|s| s == "--online");
+    let args = if online { &args[1..] } else { args };
     let apply = match args {
         [] => None,
         [flag, sha] if flag == "--apply" => Some(sha),
-        _ => anyhow::bail!("artifact gc [--apply PLAN_SHA256]"),
+        _ => anyhow::bail!("artifact gc [--online] [--apply PLAN_SHA256]"),
     };
     let ns = store::scope();
     let bucket = store::env_or("OPENSANDBOX_ARTIFACT_BUCKET", "opensandbox");
@@ -195,58 +200,85 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
     );
     let mut db = PgConnection::connect(&env::var("OPENSANDBOX_DATABASE_URL")?).await?;
     let mut tx = db.begin().await?;
-    // GC 期间禁止新发布与节点注册。活跃 Worker 可能已开始上传尚未提交的索引。
+    // 只允许读取已确认的主库状态，避免副本延迟把在用快照误判为孤儿。
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(&format!("SET LOCAL search_path TO {ns}"))
         .execute(&mut *tx)
         .await?;
-    sqlx::query("LOCK TABLE nodes,sessions,objects IN ACCESS EXCLUSIVE MODE NOWAIT")
-        .execute(&mut *tx)
-        .await?;
-    let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes WHERE heartbeat>extract(epoch from clock_timestamp())-120) OR EXISTS(SELECT 1 FROM objects WHERE kind='snapshot' AND data->>'status'='creating')").fetch_one(&mut *tx).await?;
-    ensure!(!busy, "存在活跃节点或正在发布的快照");
     let mut live = BTreeSet::new();
-    let mut local_only = BTreeSet::new();
-    let rows: Vec<(String, V)> = sqlx::query_as("SELECT id,doc FROM sessions")
-        .fetch_all(&mut *tx)
-        .await?;
-    for (id, doc) in rows {
-        ensure!(safe_id(&id) && doc["id"] == id, "会话记录异常");
-        let generation = doc["generation"]
-            .as_u64()
-            .ok_or_else(|| anyhow::anyhow!("缺少会话代次"))?;
-        if doc["checkpoint_hashes"].is_null() {
-            local_only.insert(format!("checkpoints/{id}/{generation}"));
-        }
-        protect(
-            &format!("checkpoints/{id}/{generation}"),
-            &doc["checkpoint_hashes"],
-            &mut live,
-        )
-        .await?;
-    }
-    let rows: Vec<(String, V)> =
-        sqlx::query_as("SELECT id,data FROM objects WHERE kind='snapshot'")
+    let mut items = BTreeMap::new();
+    if online {
+        // 先列举再读主库。快照 ID 在上传前已提交且永不复用，创建中、删除中也一律保护。
+        // 检查点代次与内容寻址块会复用，在线模式绝不扫描或删除它们。
+        list("snapshots/", &mut items).await?;
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM objects WHERE kind='snapshot'")
             .fetch_all(&mut *tx)
             .await?;
-    for (id, data) in rows {
-        ensure!(safe_id(&id), "快照记录异常");
-        if data["_hashes"].is_null() {
-            local_only.insert(format!("snapshots/{id}"));
+        let ids = ids.into_iter().collect::<BTreeSet<_>>();
+        items.retain(|key, _| {
+            key.strip_prefix("snapshots/")
+                .and_then(|s| s.split_once('/'))
+                .is_some_and(|(id, _)| !ids.contains(id))
+        });
+    } else {
+        sqlx::query("LOCK TABLE nodes,sessions,objects IN ACCESS EXCLUSIVE MODE NOWAIT")
+            .execute(&mut *tx)
+            .await?;
+        let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes WHERE heartbeat>extract(epoch from clock_timestamp())-120) OR EXISTS(SELECT 1 FROM objects WHERE kind='snapshot' AND data->>'status'='creating')").fetch_one(&mut *tx).await?;
+        ensure!(!busy, "存在活跃节点或正在发布的快照");
+        let mut local_only = BTreeSet::new();
+        let rows: Vec<(String, V)> = sqlx::query_as("SELECT id,doc FROM sessions")
+            .fetch_all(&mut *tx)
+            .await?;
+        for (id, doc) in rows {
+            ensure!(safe_id(&id) && doc["id"] == id, "会话记录异常");
+            let generation = doc["generation"]
+                .as_u64()
+                .ok_or_else(|| anyhow::anyhow!("缺少会话代次"))?;
+            if let Some(points) = doc["points"].as_array() {
+                for p in points {
+                    let g = p["generation"]
+                        .as_u64()
+                        .ok_or_else(|| anyhow::anyhow!("缺少恢复点代次"))?;
+                    protect(&format!("checkpoints/{id}/{g}"), &p["hashes"], &mut live).await?;
+                }
+            }
+            if doc["checkpoint_hashes"].is_null() {
+                local_only.insert(format!("checkpoints/{id}/{generation}"));
+            }
+            protect(
+                &format!("checkpoints/{id}/{generation}"),
+                &doc["checkpoint_hashes"],
+                &mut live,
+            )
+            .await?;
         }
-        protect(&format!("snapshots/{id}"), &data["_hashes"], &mut live).await?;
+        let rows: Vec<(String, V)> =
+            sqlx::query_as("SELECT id,data FROM objects WHERE kind='snapshot'")
+                .fetch_all(&mut *tx)
+                .await?;
+        for (id, data) in rows {
+            ensure!(safe_id(&id), "快照记录异常");
+            if data["_hashes"].is_null() {
+                local_only.insert(format!("snapshots/{id}"));
+            }
+            protect(&format!("snapshots/{id}"), &data["_hashes"], &mut live).await?;
+        }
+        for prefix in ["blocks/v1/", "snapshots/", "checkpoints/"] {
+            list(prefix, &mut items).await?
+        }
+        ensure!(
+            !items.keys().any(|k| k
+                .rsplit_once('/')
+                .is_some_and(|(prefix, _)| local_only.contains(prefix))),
+            "数据库缺少对应远端摘要，停止回收"
+        );
     }
-    let mut items = BTreeMap::new();
-    for prefix in ["blocks/v1/", "snapshots/", "checkpoints/"] {
-        list(prefix, &mut items).await?
-    }
-    ensure!(
-        !items.keys().any(|k| k
-            .rsplit_once('/')
-            .is_some_and(|(prefix, _)| local_only.contains(prefix))),
-        "数据库缺少对应远端摘要，停止回收"
-    );
     let candidates = plan(&items, &live, chrono::Utc::now().timestamp() - 86400)?;
     let token = digest(serde_json::to_vec(&(
+        online,
         &ns,
         &bucket,
         env::var(ENDPOINT)?,
@@ -263,7 +295,7 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
     tx.commit().await?;
     println!(
         "{}",
-        json!({"applied":apply.is_some(),"plan":token,"live":live.len(),"count":candidates.len(),"bytes":candidates.values().map(|v|v.0).sum::<u64>(),"objects":candidates.keys().collect::<Vec<_>>()})
+        json!({"online":online,"applied":apply.is_some(),"plan":token,"live":live.len(),"count":candidates.len(),"bytes":candidates.values().map(|v|v.0).sum::<u64>(),"objects":candidates.keys().collect::<Vec<_>>()})
     );
     Ok(())
 }

@@ -7,6 +7,9 @@ import { assert, client, save, sleep, until } from './runtime.mjs'
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.notEqual(process.env.OPENSANDBOX_EXECUTOR,'kubernetes')
 const user=await client()
+const admin=await client('admin')
+const savings=async()=> (await admin.ui('pools')).find(p=>p.id==='pool-local').settledSavings
+const initialSavings=await savings()
 assert.equal((await user.ui('me')).autoscalingEngine,'local-cgroup')
 const before=await user.ui('quota')
 const overrides=q=>q.teams.find(t=>t.id==='demo').overrides
@@ -137,6 +140,11 @@ try{
   await write('pressure',String(resumeTarget))
   await checkpoint(true)
   report.resumeHigh=await observe('resume-load',max)
+  // 至少一个低规格运行段已在扩容时结算，暂停期间不计入 CPU、内存节省。
+  const settled=await savings()
+  assert.ok(settled.cpuHours>(initialSavings?.cpuHours??0))
+  assert.ok(settled.memoryGiBHours>(initialSavings?.memoryGiBHours??0))
+  report.settledSavings=settled
   report.pauseReleasedCompute=true
   completed=true
 }finally{

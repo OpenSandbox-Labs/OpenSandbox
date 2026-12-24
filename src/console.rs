@@ -33,6 +33,7 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
                 entries.retain(|t| t["id"] != "desktop");
             }
             for t in &mut entries {
+                t["visibility"] = json!("official");
                 crate::builds::runtime(t);
             }
             json!(entries)
@@ -42,6 +43,11 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         ("POST", ["templates"]) => resources::build(c, None).await?,
         ("PATCH", ["templates", uid]) | ("POST", ["templates", uid, "build"]) => {
             resources::build(c, Some(uid)).await?
+        }
+        ("GET" | "POST", ["templates", "dockerfile"]) => crate::builds::online::api(c).await?,
+        ("GET", ["templates", "community"]) => crate::builds::community(c).await?,
+        ("POST" | "DELETE", ["templates", uid, mode @ ("community" | "canary")]) => {
+            crate::builds::rollout(c, uid, *mode == "community").await?
         }
         ("GET", ["templates", uid, "versions"]) => crate::builds::versions(c, uid).await?,
         ("POST", ["templates", uid, "aliases"]) => crate::builds::point(c, uid, true, None).await?,

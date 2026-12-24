@@ -19,7 +19,7 @@ pub fn profile() -> V {
         "kvm":false,"nestedDocker":false,"privileged":false,"desktop":false})
 }
 
-fn pressure(resource: &str) -> Option<f64> {
+pub(crate) fn pressure(resource: &str) -> Option<f64> {
     // Linux PSI 的 some.avg10 为十秒内至少有一个任务等待该资源的时间百分比。没有接口时保留未知。
     fs::read_to_string(format!("/proc/pressure/{resource}"))
         .ok()?

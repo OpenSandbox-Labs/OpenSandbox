@@ -1,7 +1,7 @@
 //! 规则只在可信 Worker 解密，客体通过隔离回环配对，不授予 Pod 或宿主网络。
 mod m2m;
 pub(crate) mod meter;
-mod policy;
+pub(crate) mod policy;
 mod proxy;
 mod resign;
 mod tls;
@@ -40,24 +40,48 @@ pub async fn configure(
     };
     let enable = body
         .get("allow_internet_access")
-        .or_else(|| body.get("allowInternetAccess"));
-    let specified = enable.is_some()
+        .or_else(|| body.get("allowInternetAccess"))
+        .or_else(|| net.get("allowInternetAccess"));
+    if let Some(flag) = net.get("workspaceServices") {
+        if !create || !flag.is_boolean() {
+            return Err(Fault::bad("workspaceServices 仅创建时支持布尔值"));
+        }
+        out["workspaceServices"] = flag.clone();
+    }
+    let specified = net["workspaceServices"] == true
+        || enable.is_some()
         || ["allowOut", "denyOut", "rules", meter::UP, meter::DOWN]
             .iter()
             .any(|k| net.get(k).is_some());
-    // 透明网络由执行节点在启动时装配，禁止运行中更改或与代理规则混用。
-    if !create && (old.get("transparent").is_some() || net.get("transparent").is_some()) {
-        return Err(Fault::bad("透明网络仅允许创建时配置"));
+    // 热更新只替换 TCP/UDP 白名单，不允许绕过创建时的代理、DNS 或限流边界。
+    if !create && let Some(patch) = net.get("transparent") {
+        if old.get("transparent").is_none()
+            || specified
+            || !patch.as_object().is_some_and(|m| {
+                !m.is_empty() && m.keys().all(|k| matches!(k.as_str(), "tcp" | "udp"))
+            })
+        {
+            return Err(Fault::bad("请单独更新已有透明网络的 tcp 或 udp 目标"));
+        }
+        for proto in ["tcp", "udp"] {
+            if let Some(items) = patch.get(proto) {
+                out["transparent"][proto] = items.clone();
+            }
+        }
+        policy::transparent(&out["transparent"]).map_err(Fault::bad)?;
+        return Ok(out);
+    }
+    if !create && old.get("transparent").is_some() && old["_proxy"] != true {
+        return Err(Fault::bad("原生网络未启用代理"));
     }
     if let Some(raw) = net.get("transparent") {
-        if specified || net.get("allowInternetAccess").is_some() {
+        if specified && raw["proxy"] != true {
             return Err(Fault::bad("透明网络不能与代理配置并用"));
         }
         policy::transparent(raw).map_err(Fault::bad)?;
         out["transparent"] = raw.clone();
-        return Ok(out);
     }
-    if !specified {
+    if !specified && net["transparent"]["proxy"] != true {
         return Ok(out);
     }
     if !create && old["_proxy"] != true {

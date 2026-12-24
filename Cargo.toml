@@ -20,6 +20,7 @@ lettre = { version = "0.11.26", default-features = false, features = ["builder",
 openssl = "0.10"
 quick-xml = { version = "0.41", features = ["serialize"] }
 rand = "0.8"
+roaring = "0.11"
 redis = { version = "0.32", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "http2", "stream"] }
 tokio-openssl = "0.6"
@@ -30,7 +31,7 @@ serde = { version = "1", features = ["derive"] }
 # 同一计量边界分别存入 float8 与 JSONB。解析时须保留所有有效位，避免相邻账段重叠或缺口。
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
-sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json"] }
+sqlx = { version = "0.8.6", default-features = false, features = ["tls-rustls-ring-webpki", "runtime-tokio", "postgres", "chrono", "json"] }
 subtle = "2.6"
 tar = { version = "0.4.45", default-features = false }
 tempfile = "3"

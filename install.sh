@@ -27,7 +27,7 @@ case ${1:-} in
   *) echo "用法 sudo bash install.sh [local|compose-worker|single|ack]"; exit 2 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
-packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 gzip tar unzip jq umoci skopeo)
+packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 nftables dnsmasq-base gzip tar unzip jq umoci skopeo patchelf)
 if [[ ${1:-} == single ]]; then packages+=(apparmor); fi
 if [[ "${OPENSANDBOX_BROWSER:-1}" = 1 && "$(uname -m)" = x86_64 ]];then
   packages+=(fonts-dejavu-core fonts-wqy-zenhei libasound2t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libx11-6 libxext6)

@@ -79,14 +79,6 @@ ALTER TABLE admissions ADD COLUMN IF NOT EXISTS team text REFERENCES teams(id);
 -- 只给执行中的 CPU 扩容做临时标记，确认失败后可精确退回本次增量。
 ALTER TABLE admissions ADD COLUMN IF NOT EXISTS resize_sid text;
 CREATE INDEX IF NOT EXISTS rate_window ON admissions(account,ts);
-CREATE TABLE IF NOT EXISTS events (
- seq bigserial PRIMARY KEY, ts float8 NOT NULL, team text NOT NULL, sid text NOT NULL,
- template text NOT NULL, action text NOT NULL, state text NOT NULL, ms int NOT NULL,
- rid text NOT NULL, detail text NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS event_time ON events(team,ts DESC);
-CREATE INDEX IF NOT EXISTS event_request ON events(rid) WHERE rid <> '';
-CREATE INDEX IF NOT EXISTS event_sandbox ON events(sid,ts DESC);
 CREATE TABLE IF NOT EXISTS audit (
  seq bigserial PRIMARY KEY, ts float8 NOT NULL, team text NOT NULL, actor text NOT NULL,
  action text NOT NULL, target text NOT NULL, detail text NOT NULL, rid text NOT NULL
@@ -215,9 +207,16 @@ CREATE TABLE IF NOT EXISTS image_blobs(
 ALTER TABLE image_blobs ADD COLUMN IF NOT EXISTS archive_sha text;
 CREATE TABLE IF NOT EXISTS image_cache_rules(
  template text PRIMARY KEY REFERENCES objects(id) ON DELETE CASCADE,
- mode text NOT NULL CHECK(mode IN ('all','replicas','smart')), replicas int NOT NULL, pool text,
+ mode text NOT NULL CHECK(mode IN ('all','replicas','smart','predict')), replicas int NOT NULL, pool text,
  revision text NOT NULL
 );
+-- 兼容已有策略，仅首次升级扩展模式约束。
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='image_cache_rules'::regclass AND conname='image_cache_rules_mode_check' AND pg_get_constraintdef(oid) NOT LIKE '%predict%') THEN
+ ALTER TABLE image_cache_rules DROP CONSTRAINT image_cache_rules_mode_check,
+ ADD CONSTRAINT image_cache_rules_mode_check CHECK(mode IN ('all','replicas','smart','predict'));
+ END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS image_cache_entries(
  template text NOT NULL REFERENCES image_cache_rules(template) ON DELETE CASCADE,
  node text NOT NULL REFERENCES nodes(id) ON DELETE CASCADE, team text NOT NULL,
@@ -232,7 +231,15 @@ CREATE OR REPLACE VIEW image_targets AS
 WITH rules AS (
  SELECT r.*,o.team,o.account,o.data->>'build' AS build,o.data->>'_image' AS base,
  o.data->>'artifactDigest' AS digest,
- CASE r.mode WHEN 'all' THEN 2147483647 WHEN 'replicas' THEN r.replicas ELSE
+ CASE r.mode WHEN 'all' THEN 2147483647 WHEN 'replicas' THEN r.replicas
+ -- 预测下一分钟：当前窗口加上相对前一分钟的增长量，下降时不超前缩容。
+ WHEN 'predict' THEN least(r.replicas,(SELECT recent + greatest(0,recent-previous) FROM (
+ SELECT count(*) FILTER(WHERE s.created>extract(epoch FROM now())::float8-60) AS recent,
+ count(*) FILTER(WHERE s.created<=extract(epoch FROM now())::float8-60) AS previous
+ FROM sessions s WHERE s.team=o.team AND s.template=o.id
+ AND s.created>extract(epoch FROM now())::float8-120 AND s.doc->'cfg'->>'build'=o.data->>'build'
+ AND s.doc->'cfg'->>'warm' IS NULL AND s.doc->'cfg'->>'trial'='false') demand))
+ ELSE
  least(r.replicas,(SELECT count(*) FROM sessions s WHERE s.team=o.team AND s.template=o.id
  AND s.created>extract(epoch FROM now())::float8-60 AND s.doc->'cfg'->>'build'=o.data->>'build'
  AND s.doc->'cfg'->>'warm' IS NULL AND s.doc->'cfg'->>'trial'='false')) END AS goal
@@ -253,3 +260,16 @@ SELECT ranked.*,online AND row_number() OVER (PARTITION BY template ORDER BY onl
 CREATE TABLE IF NOT EXISTS egress_blocks (
  sid text PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, ts float8 NOT NULL
 );
+
+-- 存量租户沿用原配额，新维度按快照可恢复的逻辑容量计量。
+UPDATE settings SET data=data||'{"snapshotMB":8192}'::jsonb WHERE name='quotas' AND NOT data ? 'snapshotMB';
+UPDATE accounts SET limits=limits||'{"snapshotMB":8192}'::jsonb WHERE NOT limits ? 'snapshotMB';
+UPDATE objects SET data=data||jsonb_build_object('sizeMB',(data->>'diskSizeMB')::int+
+ CASE WHEN data->>'memory'='true' THEN (data->>'memoryMB')::int ELSE 0 END)
+ WHERE kind='snapshot' AND NOT data ? 'sizeMB';
+
+CREATE TABLE IF NOT EXISTS worker_scale_requests (
+ pool text PRIMARY KEY REFERENCES pools(id) ON DELETE CASCADE, ts float8 NOT NULL
+);
+-- 仅保留最近一次扩缩请求的脱敏摘要，提供方回执不能代表节点已上线或释放。
+ALTER TABLE worker_scale_requests ADD COLUMN IF NOT EXISTS operation jsonb;

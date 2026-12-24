@@ -369,3 +369,6 @@ fn legacy_checkpoint_can_be_restored_and_resealed() -> Result<()> {
     assert_eq!(fs::read(engine.work(sid).join("keep"))?, b"legacy");
     Ok(())
 }
+
+#[path = "juicefs.rs"]
+mod juicefs;

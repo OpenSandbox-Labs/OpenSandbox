@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# 独立命名空间和节点目录，共用测试数据库与制品桶。只给源节点开启定时检查点。
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ ${COMPOSE_PROJECT_NAME:-} == osci* && $OPENSANDBOX_ARTIFACT_ENDPOINT == http://127.0.0.1:* ]]
+[[ ${OPENSANDBOX_EXECUTOR:-} != kubernetes ]]
+tmp=$(mktemp -d "$PWD/.cache/auto-takeover.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+bash deploy/worker-pack.sh | tar -C "$tmp" -xz
+export OPENSANDBOX_STATE=$(realpath "${OPENSANDBOX_STATE:-.state}")
+export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+export OPENSANDBOX_NODE=node-a OPENSANDBOX_TLS_PORT=0
+unset OPENSANDBOX_POOL_ID OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS
+read -r OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT second < <(node --input-type=module <<'JS'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
+const sockets=[]
+while(sockets.length<3){
+  const s=createServer().listen(0,'127.0.0.1')
+  await once(s,'listening')
+  if(s.address().port>=60000) s.close()
+  else sockets.push(s)
+}
+console.log(sockets.map(s=>s.address().port).join(' '))
+for(const s of sockets)s.close()
+JS
+)
+export OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
+bin=target/debug/opensandbox
+mkdir -p "$OPENSANDBOX_STATE/runs"
+mkdir "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
+openssl rand -hex 32 > "$tmp/shared.key"
+export OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/shared.key"
+a(){ OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=30 "$bin" "$@"; }
+b(){ (cd "$tmp"; OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT="$second" "$bin" "$@"); }
+cleanup(){
+  local ret=$?
+  trap - EXIT
+  # 异常退出也按 PID 启动时间、命名空间和可执行文件验证后解除测试进程暂停。
+  if [[ -f $tmp/stopped ]]; then node tests/auto-takeover.mjs resume "$tmp" || ret=1; fi
+  "$bin" api-down || ret=1
+  a worker-down || ret=1
+  b worker-down || ret=1
+  if [[ -f $tmp/session.json ]]; then node tests/auto-takeover.mjs cleanup "$tmp" || ret=1; fi
+  if "$bin" clean-test; then rm -rf -- "$tmp"; else ret=1; fi
+  exit "$ret"
+}
+trap cleanup EXIT
+a worker-up
+"$bin" api-up
+node tests/auto-takeover.mjs create "$tmp"
+b worker-up
+node tests/auto-takeover.mjs failover "$tmp"
+a worker-up
+node tests/auto-takeover.mjs verify "$tmp"

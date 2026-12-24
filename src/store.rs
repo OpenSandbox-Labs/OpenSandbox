@@ -238,6 +238,12 @@ impl Store {
         sqlx::raw_sql(include_str!("schema.sql"))
             .execute(&mut *tx)
             .await?;
+        sqlx::raw_sql(include_str!("builds/online.sql"))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(include_str!("event_shards.sql"))
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(crate::runtime_logs::SCHEMA)
             .execute(&mut *tx)
             .await?;
@@ -394,9 +400,12 @@ impl Store {
                     "paused" | "deleted" | "failed" | "resizing" | "starting"
                 ))
         {
-            sqlx::query("INSERT INTO usage_intervals(team,sid,since,until,cpu,memory_mb,disk_mb,template,phase,rid)
+            sqlx::query("INSERT INTO usage_intervals(team,sid,since,until,cpu,memory_mb,disk_mb,template,phase,rid,scale_pool,ceiling_cpu,ceiling_memory_mb)
                 SELECT $1,$2,$3,$4,(doc#>>'{cfg,shape,cpuCount}')::float8,(doc#>>'{cfg,shape,memoryMB}')::bigint,
-                (doc#>>'{cfg,shape,diskSizeMB}')::bigint,template,billing_phase(doc),$5 FROM sessions WHERE team=$1 AND id=$2")
+                (doc#>>'{cfg,shape,diskSizeMB}')::bigint,template,billing_phase(doc),$5,
+                CASE WHEN doc->'cfg' ? 'autoscaling' THEN (SELECT pool FROM nodes WHERE id=sessions.node) END,
+                (doc#>>'{cfg,autoscaling,max,cpuCount}')::float8,(doc#>>'{cfg,autoscaling,max,memoryMB}')::bigint
+                FROM sessions WHERE team=$1 AND id=$2")
                 .bind(&s.team)
                 .bind(&s.id)
                 .bind(s.metered)

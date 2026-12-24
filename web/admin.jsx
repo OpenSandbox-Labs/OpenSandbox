@@ -236,6 +236,23 @@ function NodeTable({rows,pools}){
   ]}/>
 }
 
+const scaleAction={expand:"扩容",consolidate:"合并负载",hold:"维持"}
+const scaleStatus={pending:"等待回执",accepted:"提供方已接收",unconfirmed:"未确认"}
+function Elasticity({row:r}){
+  const {forecast:f,lastScaleRequest:op,settledSavings:s}=r
+  const capacity=v=>[v.cpuCount==null?"—":fmt(v.cpuCount,2)+" 核",mb(v.memoryMB),mb(v.diskSizeMB)].join(" / ")
+  return <>
+    {f&&<><h3 className="font-medium">未来 5 分钟容量预测</h3>
+      <Facts entries={{建议:scaleAction[f.action]+" · "+r.onlineNodes+" → "+f.desiredWorkers+" 个等规格进程",
+        采样:f.samples+" 个历史水位",预计峰值:capacity(f.projected),当前闲置预留:capacity(f.unusedReservation)}}/></>}
+    {r.execution==="local"&&<Facts entries={{最近扩缩请求:op?date(op.requestedAt)+" · "+scaleAction[op.action]+"至 "+op.desiredWorkers+" 个进程":"暂无记录",
+      释放候选:op?.releaseCandidate||undefined,提供方回执:op?scaleStatus[op.status]:undefined}}/>}
+    <h3 className="font-medium">相对弹性上限的累计节省</h3>
+    {s?<Facts entries={{已结算运行段:s.intervals+" 段 · "+date(s.since)+" 至 "+date(s.until),
+      CPU:fmt(s.cpuHours,5)+" 核时",内存:fmt(s.memoryGiBHours,5)+" GiB·时"}}/>:<p className={desc}>暂无包含弹性上限的已结算运行段</p>}
+  </>
+}
+
 function PoolInfo({row:r,close}){
   const src=useData("pools/"+r.id+"/history",20)
   const probe=r.probe||{}
@@ -246,8 +263,10 @@ function PoolInfo({row:r,close}){
       实际消耗:r.actual?[fmt(r.actual.cpuCount,2)+" 核",bytes(r.actual.memoryBytes),bytes(r.actual.diskBytes)].join(" / "):"无采样"}}/>
     <ExecutionInfo profile={r.profile}/>
     {r.execution!=="probe_only"&&r.overcommit&&<Facts entries={{超卖比:ratios.map(([k,label])=>label+" "+r.overcommit[k]+"×").join(" · "),
+      生效超卖比:r.effectiveOvercommit&&ratios.map(([k,label])=>label+" "+fmt(r.effectiveOvercommit[k],2)+"×").join(" · "),
       原始容量:r.baseCapacity&&[fmt(r.baseCapacity.cpuCount,2)+" 核",mb(r.baseCapacity.memoryMB),mb(r.baseCapacity.diskSizeMB)].join(" / ")}}/>}
     <h3 className="font-medium">已分配 / 调度容量</h3><Capacity row={r} threshold={r.threshold}/>
+    {r.execution!=="probe_only"&&<Elasticity row={r}/>}
     {r.execution==="probe_only"&&<><h3 className="font-medium">{poolKind(r)}</h3>
     {probe.connected?<Facts entries={{引擎版本:probe.version,存储驱动:probe.driver,在运行的容器:probe.containers,
       就绪节点:probe.nodes!=null?probe.ready+" / "+probe.nodes:undefined,Pod:probe.pods,

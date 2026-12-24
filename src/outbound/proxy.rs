@@ -1,5 +1,5 @@
 //! 每条客体连接单独鉴权，上游连接按沙箱和已核准地址复用。CONNECT 在网关终止 TLS，绝不直接透传 TCP。
-use super::policy::{allowed, transform};
+use super::policy::{allowed_port, transform};
 use crate::{
     model::{id, now},
     store::Store,
@@ -21,6 +21,9 @@ use std::{
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
+
+#[path = "private.rs"]
+mod private;
 
 struct Target {
     host: String,
@@ -96,7 +99,7 @@ async fn resolve(req: &Request<Incoming>, net: &Value) -> Option<Target> {
     }
     // 一次解析后固定连接地址，保留原域名用于上游 TLS 和 Host。
     let addr = tokio::net::lookup_host((host.as_str(),port)).await.ok()?.find(|addr| {
-        matches!(addr,SocketAddr::V4(a) if public(*a.ip()) && allowed(net,&host,*a.ip()))
+        matches!(addr,SocketAddr::V4(a) if public(*a.ip()) && allowed_port(net,&host,*a.ip(),port))
     })?;
     Some(Target { host, port, addr })
 }
@@ -428,6 +431,24 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     let tunnel = Mutex::new(None);
     let ws = Mutex::new(None);
     let service = service_fn(|mut req: Request<Incoming>| async {
+        // 保留内网名字永远不进入公网解析或凭证替换，即使调用者配置了全网放行。
+        if let Some(a) = req.uri().authority()
+            && a.host()
+                .trim_end_matches('.')
+                .to_ascii_lowercase()
+                .ends_with(".sandbox.internal")
+        {
+            let Some((host, port)) = authority(a, 80) else {
+                return Ok::<_, Infallible>(status(403));
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(15),
+                private::request(&session, &net, req, &host, port),
+            )
+            .await
+            .unwrap_or(Err(504));
+            return Ok(audited(&session, Some((&host, port)), result).await);
+        }
         let Some(target) = resolve(&req, &net).await else {
             // 非法 authority 可能含 userinfo，禁止回退到原始请求文本。
             let default = if req.method() == Method::CONNECT {

@@ -1,4 +1,6 @@
 //! Worker 默认只监听回环。独立 API 通过管理员配置的私网服务地址调度，不需要持有工作盘。
+mod archive;
+pub(crate) mod mtls;
 mod routes;
 use crate::{disk, engine::Engine, lifecycle::due, model::*, observe, scheduler, store::*};
 use axum::{
@@ -39,14 +41,22 @@ impl Endpoint {
         st: &Store,
         route: &'static str,
         body: Vec<u8>,
-    ) -> reqwest::RequestBuilder {
-        st.http
-            .post(format!("{}/internal/{route}", self.origin))
+    ) -> Result<reqwest::RequestBuilder> {
+        let tls = mtls::client().map_err(|_| Fault::worker("执行节点证书不可用"))?;
+        let origin = if tls.is_some() {
+            self.origin.replacen("http://", "https://", 1)
+        } else {
+            self.origin.clone()
+        };
+        Ok(tls
+            .as_ref()
+            .unwrap_or(&st.http)
+            .post(format!("{origin}/internal/{route}"))
             .header(
                 "x-opensandbox-worker",
                 signature(st, &self.instance, route, &body),
             )
-            .body(body)
+            .body(body))
     }
 }
 
@@ -81,7 +91,7 @@ impl Job {
     pub async fn send(&self, st: &Store, target: Endpoint) -> Result<V> {
         let body = serde_json::to_vec(self)?;
         let reply = target
-            .post(st, "job", body)
+            .post(st, "job", body)?
             .header("content-type", "application/json")
             .header(
                 "traceparent",
@@ -213,6 +223,30 @@ impl Worker {
             if !sessions.iter().any(|s| s.id == sid) {
                 self.io(move |e| e.delete(&sid)).await?;
             }
+        }
+        // 客体退出后节点可能在卸载前失联。接管后重启只清理本节点遗留的挂载，
+        // 不按全局会话 ID 删除其他节点正在使用的 cgroup 或共享检查点。
+        if !crate::ack::enabled() {
+            let owned: std::collections::HashSet<_> =
+                sessions.iter().map(|s| s.id.clone()).collect();
+            self.io(move |e| {
+                for entry in fs::read_dir(&e.root)? {
+                    let entry = entry?;
+                    let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    if entry.file_type()?.is_dir()
+                        && id.strip_prefix("rl-").is_some_and(|v| {
+                            v.len() == 20 && v.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                        && !owned.contains(&id)
+                    {
+                        e.detach(&id)?;
+                    }
+                }
+                Ok(())
+            })
+            .await?;
         }
         self.reconcile_storage().await?;
         for mut s in sessions {
@@ -347,6 +381,14 @@ impl Worker {
     }
 
     async fn sweep(self: &Arc<Self>, tick: u64) -> Result<()> {
+        if tick.is_multiple_of(5) && crate::builds::image::remote() {
+            let worker = self.clone();
+            tokio::spawn(async move {
+                if let Err(err) = crate::recovery::recover_offline(&worker.st).await {
+                    tracing::warn!(reason = err.reason, "offline recovery deferred");
+                }
+            });
+        }
         // 休眠期间只按到期时间唤起控制面回收，避免每秒读回整批休眠会话。
         let rows: Vec<V> = sqlx::query_scalar(
             "SELECT doc FROM sessions WHERE node=$1 AND state<>'deleted'
@@ -386,7 +428,9 @@ impl Worker {
             let sample_vpa = (!crate::ack::enabled() || tick.is_multiple_of(5))
                 && item.state == "running"
                 && item.cfg.autoscaling.is_some();
-            if !sample_vpa
+            let capture = tick.is_multiple_of(5) && item.checkpoint_due();
+            if !capture
+                && !sample_vpa
                 && !due(item)
                 && !lost
                 && !unstable
@@ -405,10 +449,16 @@ impl Worker {
                 let Ok(mut s) = w.st.get(&team, &sid).await else {
                     return;
                 };
+                // 已迁走的会话不能再由原节点的过期扫描任务操作。
+                if s.node != w.st.node {
+                    return;
+                }
                 let result = if due(&s) && !s.inflight && !lost {
                     w.expire(&mut s, "timer").await
                 } else if unstable || s.inflight || lost {
                     w.reconcile(&mut s, "reaper").await
+                } else if capture && s.checkpoint_due() {
+                    w.capture_point(&mut s, "timer").await
                 } else if crate::builds::due(&s) {
                     // 本机压力探测每轮都可执行，优先让到期任务获得调度机会。
                     crate::builds::periodic(&w, &mut s).await
@@ -581,6 +631,22 @@ pub async fn serve() -> anyhow::Result<()> {
             tokio::time::sleep(Duration::from_secs(3)).await;
         }
     });
+    if crate::artifact::enabled()
+        && let Some(age) = std::env::var("OPENSANDBOX_ARCHIVE_AFTER_SECONDS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|v| *v > 0)
+    {
+        let archiver = w.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                if let Err(e) = archiver.archive_idle(age).await {
+                    tracing::warn!(reason = e.reason, "archive deferred");
+                }
+            }
+        });
+    }
     let serve = w.clone();
     let reaper = tokio::spawn(async move {
         let mut i = 0_u64;
@@ -598,7 +664,7 @@ pub async fn serve() -> anyhow::Result<()> {
         .route("/readyz", get(ready))
         .layer(DefaultBodyLimit::max(MAX_BODY * 2))
         .with_state(w.clone());
-    let serving = axum::serve(listener, app).with_graceful_shutdown(shutdown());
+    let serving = mtls::serve(listener, app);
     // 如果持锁连接失效，立刻结束进程，不再写数据库、排空或接管沙箱。下一任只从持久意图恢复。
     tokio::select! {
         served=serving=>served?,

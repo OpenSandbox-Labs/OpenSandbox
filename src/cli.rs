@@ -137,8 +137,17 @@ fn preflight() -> anyhow::Result<()> {
 }
 
 async fn start(role: &str, port: u16) -> anyhow::Result<()> {
-    let client = http();
-    let address = url(port);
+    let tls = if role == "worker" {
+        crate::worker::mtls::client()?
+    } else {
+        None
+    };
+    let address = if tls.is_some() {
+        url(port).replacen("http://", "https://", 1)
+    } else {
+        url(port)
+    };
+    let client = tls.unwrap_or_else(http);
     if running(role).is_some() {
         let reply = client
             .get(format!("{address}/readyz"))
@@ -269,6 +278,9 @@ async fn link(role: &str) -> anyhow::Result<()> {
     Ok(())
 }
 pub async fn manage(command: &str) -> anyhow::Result<()> {
+    if command == "template-builder" {
+        return crate::builds::online::worker().await;
+    }
     if command == "template-import" {
         let args = std::env::args().skip(2).collect::<Vec<_>>();
         return tokio::task::spawn_blocking(move || crate::oci::template_import(&args)).await?;
