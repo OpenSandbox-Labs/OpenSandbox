@@ -1,0 +1,278 @@
+{
+  "environment": "Single Linux host, gVisor, two local API processes, concurrent regression traffic",
+  "startup": {
+    "method": "12 serial rounds, nearest rank, SDK create start to resolve and first nonempty stdout callback; prepared image, one-shot warm or filesystem snapshot",
+    "summary": {
+      "image": {
+        "createMs": {
+          "p50": 255.4,
+          "p95": 297.4
+        },
+        "stdoutMs": {
+          "p50": 339.2,
+          "p95": 364.6
+        }
+      },
+      "warm": {
+        "createMs": {
+          "p50": 30.9,
+          "p95": 44.3
+        },
+        "stdoutMs": {
+          "p50": 90,
+          "p95": 104.7
+        }
+      },
+      "snapshot": {
+        "createMs": {
+          "p50": 255.6,
+          "p95": 279.6
+        },
+        "stdoutMs": {
+          "p50": 325.1,
+          "p95": 363.1
+        }
+      }
+    },
+    "samples": [
+      {
+        "round": 1,
+        "layer": "image",
+        "createMs": 217.1,
+        "stdoutMs": 291.5
+      },
+      {
+        "round": 1,
+        "layer": "warm",
+        "createMs": 31,
+        "stdoutMs": 92.6
+      },
+      {
+        "round": 1,
+        "layer": "snapshot",
+        "createMs": 268.3,
+        "stdoutMs": 354.6
+      },
+      {
+        "round": 2,
+        "layer": "image",
+        "createMs": 282.1,
+        "stdoutMs": 340.3
+      },
+      {
+        "round": 2,
+        "layer": "warm",
+        "createMs": 40.5,
+        "stdoutMs": 102.5
+      },
+      {
+        "round": 2,
+        "layer": "snapshot",
+        "createMs": 261.1,
+        "stdoutMs": 322.4
+      },
+      {
+        "round": 3,
+        "layer": "image",
+        "createMs": 255.4,
+        "stdoutMs": 346.7
+      },
+      {
+        "round": 3,
+        "layer": "warm",
+        "createMs": 29.7,
+        "stdoutMs": 87.9
+      },
+      {
+        "round": 3,
+        "layer": "snapshot",
+        "createMs": 259.7,
+        "stdoutMs": 339.8
+      },
+      {
+        "round": 4,
+        "layer": "image",
+        "createMs": 208.3,
+        "stdoutMs": 285.2
+      },
+      {
+        "round": 4,
+        "layer": "warm",
+        "createMs": 31.1,
+        "stdoutMs": 104.7
+      },
+      {
+        "round": 4,
+        "layer": "snapshot",
+        "createMs": 279.6,
+        "stdoutMs": 363.1
+      },
+      {
+        "round": 5,
+        "layer": "image",
+        "createMs": 273.4,
+        "stdoutMs": 364.2
+      },
+      {
+        "round": 5,
+        "layer": "warm",
+        "createMs": 30.9,
+        "stdoutMs": 81.3
+      },
+      {
+        "round": 5,
+        "layer": "snapshot",
+        "createMs": 251.4,
+        "stdoutMs": 294.9
+      },
+      {
+        "round": 6,
+        "layer": "image",
+        "createMs": 192.9,
+        "stdoutMs": 293.8
+      },
+      {
+        "round": 6,
+        "layer": "warm",
+        "createMs": 37.9,
+        "stdoutMs": 90.7
+      },
+      {
+        "round": 6,
+        "layer": "snapshot",
+        "createMs": 253.7,
+        "stdoutMs": 301.9
+      },
+      {
+        "round": 7,
+        "layer": "image",
+        "createMs": 259.2,
+        "stdoutMs": 306.2
+      },
+      {
+        "round": 7,
+        "layer": "warm",
+        "createMs": 26.4,
+        "stdoutMs": 78.3
+      },
+      {
+        "round": 7,
+        "layer": "snapshot",
+        "createMs": 161.6,
+        "stdoutMs": 268.5
+      },
+      {
+        "round": 8,
+        "layer": "image",
+        "createMs": 270.8,
+        "stdoutMs": 354.2
+      },
+      {
+        "round": 8,
+        "layer": "warm",
+        "createMs": 32.9,
+        "stdoutMs": 90
+      },
+      {
+        "round": 8,
+        "layer": "snapshot",
+        "createMs": 274,
+        "stdoutMs": 359.7
+      },
+      {
+        "round": 9,
+        "layer": "image",
+        "createMs": 226.7,
+        "stdoutMs": 278.2
+      },
+      {
+        "round": 9,
+        "layer": "warm",
+        "createMs": 28.4,
+        "stdoutMs": 90
+      },
+      {
+        "round": 9,
+        "layer": "snapshot",
+        "createMs": 255.6,
+        "stdoutMs": 346.6
+      },
+      {
+        "round": 10,
+        "layer": "image",
+        "createMs": 297.4,
+        "stdoutMs": 339.2
+      },
+      {
+        "round": 10,
+        "layer": "warm",
+        "createMs": 30.6,
+        "stdoutMs": 83.5
+      },
+      {
+        "round": 10,
+        "layer": "snapshot",
+        "createMs": 241.9,
+        "stdoutMs": 320
+      },
+      {
+        "round": 11,
+        "layer": "image",
+        "createMs": 267,
+        "stdoutMs": 354
+      },
+      {
+        "round": 11,
+        "layer": "warm",
+        "createMs": 44.3,
+        "stdoutMs": 98.6
+      },
+      {
+        "round": 11,
+        "layer": "snapshot",
+        "createMs": 262,
+        "stdoutMs": 347.6
+      },
+      {
+        "round": 12,
+        "layer": "image",
+        "createMs": 242.9,
+        "stdoutMs": 364.6
+      },
+      {
+        "round": 12,
+        "layer": "warm",
+        "createMs": 28.2,
+        "stdoutMs": 85.1
+      },
+      {
+        "round": 12,
+        "layer": "snapshot",
+        "createMs": 254.1,
+        "stdoutMs": 325.1
+      }
+    ]
+  },
+  "controlPlane": {
+    "seconds": 120,
+    "complete": true,
+    "passed": true,
+    "metrics": {
+      "requests": 7655,
+      "outcomes": {
+        "ok": 7655
+      },
+      "availability": 1,
+      "p50Ms": 5,
+      "p95Ms": 16,
+      "p99Ms": 28,
+      "maxMs": 121
+    },
+    "clients": 8,
+    "intervalMs": 120,
+    "operations": [
+      "GET /readyz",
+      "GET /v2/sandboxes"
+    ]
+  }
+}

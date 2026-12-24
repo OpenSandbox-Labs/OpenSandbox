@@ -45,3 +45,9 @@ bash tests/template-isolated.sh
 Grype 未匹配到 High 或 Critical，匹配 Medium 28 条、Low 2 条、Negligible 2 条。扫描器提示 Ubuntu 发行版信息不完整，漏洞数据可能缺失。没有使用豁免规则。
 
 排查时同时核对 guest 携带的运行库和用户镜像。优先更新依赖、复核发行版修复信息，再重建基础镜像并复测。不要为通过测试降低漏洞门禁。
+
+## 在线构建脚本与 gVisor 联测
+
+在已配置专用工具、签名密钥和漏洞数据库的测试工程中，将 OPENSANDBOX_BUILD_BASE 指向按 SHA-256 固定的受信镜像。镜像需提供 /bin/sh、/bin/bash 和 grep。执行 `bash tests/template-gvisor.sh`。脚本对接在线任务使用的 deploy/template-online.sh，按私有构建导入，不生成全局别名。测试为 runsc 创建独立状态目录，退出时删除客体和目录。测试主机需有 .cache/runsc 和基础 guest。计算资源由测试主机提供，该脚本不验证 cgroup 限额。
+
+2026-12-25 实测通过。BuildKit 从专用网络命名空间内的临时 Registry 按摘要拉取镜像，执行 COPY、WORKDIR 和断网 RUN。最终镜像 `sha256:191ff0a46821f223ea497efb54ec44905c469c7975bd43dd1a67568f4768ccd5` 通过扫描与本地公钥验签，并以只读根在 runsc release-20260810.0 的 systrap 模式启动。UID 1000 通过 grep 校验 /app/hello.txt，guest RPC 成功执行 Python 3.12.16 并导入 ssl 和 sqlite3。此项未验证私库凭据、远程缓存或 ACK，控制面排队和工作区隔离由 tests/template-online.mjs 另测。

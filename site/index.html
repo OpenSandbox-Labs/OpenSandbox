@@ -24,7 +24,7 @@
 <figure><img src="runtime.svg" alt="An isolated execution environment above the gVisor and Linux host layers."></figure>
 </section>
 <section id="runtime"><div class="label">01 / RUNTIME</div><h2>From warm start to resume.</h2>
-<div class="measure"><strong>30.9 ms</strong><div><b>Median warm start</b><p>In 12 serial rounds on one gVisor host, warm creation took 44.3 ms at P95. Median time from SDK create to first output was 90 ms. Timings exclude pool preparation. <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/local-startup.mjs">Reproduce the test ↗</a></p></div></div>
+<div class="measure"><strong>30.9 ms</strong><div><b>Median warm start</b><p>In 12 serial rounds on one gVisor host, warm creation took 44.3 ms at P95. Median time from SDK create to first output was 90 ms. Timings exclude pool preparation. <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/local-startup.mjs">Reproduce the test ↗</a> · <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json">Raw samples ↗</a></p></div></div>
 <div class="features">
 <article><svg viewBox="0 0 32 32"><path d="m4 10 12-6 12 6-12 6zM4 16l12 6 12-6M4 22l12 6 12-6"/></svg><h3>OCI templates</h3><p>Import an OCI root filesystem, share a recipe and roll out a new version to a fraction of sessions.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M5 26V15m7 11V6m7 20V12m7 14V3"/></svg><h3>Serverless scaling</h3><p>Set CPU and memory bounds. Workers react to local pressure while the console tracks pool capacity and resource savings.</p></article>
@@ -33,7 +33,7 @@
 <article><svg viewBox="0 0 32 32"><path d="M4 9h24v18H4zM8 5h16M10 15l4 4-4 4m8 0h5"/></svg><h3>E2B-compatible APIs</h3><p>Use the E2B SDK or native Python, TypeScript, Go and Rust clients to run commands and transfer files.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M4 12a13 13 0 1 1 1 11M4 4v8h8m2 0v9m5-9v9"/></svg><h3>Pause and resume</h3><p>Keep encrypted recovery points in object storage. Restore a compatible session on another worker during maintenance.</p></article>
 </div></section>
-<section id="start"><div><div class="label">02 / QUICKSTART</div><h2>Run it locally.</h2><p>Start the control plane with Docker Compose on Ubuntu 24.04 x86-64. In a second terminal, start a gVisor worker from the same checkout.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/compose.md">Deployment guide ↗</a></div>
+<section id="start"><div><div class="label">02 / QUICKSTART</div><h2>Run it locally.</h2><p>Start the control plane with Docker Compose on Ubuntu 24.04 x86-64. In a second terminal, start a gVisor worker from the same checkout.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/compose.md">Deployment guide ↗</a> · <a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md#run-the-sdk-example">Create an API key ↗</a></div>
 <div class="terminal"><div class="tabs"><button aria-pressed="true">Control plane</button><button aria-pressed="false">Worker</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
 <pre><code>git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
@@ -41,7 +41,7 @@ docker compose up -d --build --wait
 docker compose exec api opensandbox link</code></pre>
 <pre hidden><code># In the OpenSandbox directory
 sudo bash install.sh compose-worker</code></pre>
-<pre hidden><code># Set E2B_API_KEY to a workspace API key first
+<pre hidden><code># Set E2B_API_KEY first. Expected output: count=3
 npm ci --prefix tests --ignore-scripts
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 node tests/quickstart.mjs</code></pre></div>

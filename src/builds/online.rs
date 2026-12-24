@@ -104,7 +104,7 @@ pub async fn api(c: &Call) -> Result<V> {
     Ok(json!({"id":uid,"status":"queued"}))
 }
 
-async fn execute(input: &V, base: &str, uid: &str) -> anyhow::Result<String> {
+async fn execute(st: &Store, input: &V, base: &str, uid: &str) -> anyhow::Result<String> {
     let dockerfile =
         validate(input, base).map_err(|_| anyhow::anyhow!("基础镜像或构建输入已变更"))?;
     let dir = tempfile::tempdir()?;
@@ -144,6 +144,25 @@ async fn execute(input: &V, base: &str, uid: &str) -> anyhow::Result<String> {
         image.len() == 64 && image.bytes().all(|c| c.is_ascii_hexdigit()),
         "无效镜像摘要"
     );
+    // 本地镜像安装与心跳上报之间存在窗口，等调度器能看到镜像后再允许创建模板。
+    if !super::image::remote() {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let available:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON n.pool=p.id
+                JOIN template_jobs j ON j.id=$1 JOIN teams t ON t.id=j.team
+                WHERE n.heartbeat>$2 AND n.mode='ready' AND p.mode='ready'
+                AND (p.accounts='[]'::jsonb OR p.accounts ? t.account) AND (n.health#>'{placement,images}') ? $3)")
+                .bind(uid).bind(now()-15.).bind(image).fetch_one(&st.db).await?;
+            if available {
+                break;
+            }
+            anyhow::ensure!(
+                tokio::time::Instant::now() < deadline,
+                "没有执行节点上报新镜像"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
     Ok(image.to_owned())
 }
 
@@ -156,7 +175,7 @@ pub async fn worker() -> anyhow::Result<()> {
         sqlx::query("UPDATE template_jobs SET status='failed',payload=NULL WHERE (status='building' AND started<$1) OR (status='queued' AND created<$2)").bind(now()-960.).bind(now()-86400.).execute(&st.db).await?;
         let job:Option<(String,V)>=sqlx::query_as("WITH next AS (SELECT j.id,j.payload FROM template_jobs j JOIN teams t ON t.id=j.team JOIN accounts a ON a.id=t.account WHERE j.status='queued' AND t.enabled AND a.enabled AND NOT a.blocked ORDER BY j.created LIMIT 1 FOR UPDATE OF j SKIP LOCKED) UPDATE template_jobs j SET status='building',started=$1,payload=NULL FROM next WHERE j.id=next.id RETURNING j.id,next.payload").bind(now()).fetch_optional(&st.db).await?;
         if let Some((uid, input)) = job {
-            let image = execute(&input, &base, &uid).await.ok();
+            let image = execute(&st, &input, &base, &uid).await.ok();
             sqlx::query("UPDATE template_jobs SET status=CASE WHEN $2::text IS NULL THEN 'failed' ELSE 'ready' END,image=$2 WHERE id=$1 AND status='building'").bind(uid).bind(image).execute(&st.db).await?;
         } else {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;

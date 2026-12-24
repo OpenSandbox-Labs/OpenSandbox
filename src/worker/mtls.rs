@@ -8,7 +8,7 @@ use std::{
 };
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::mpsc,
+    task::JoinSet,
 };
 use tokio_openssl::SslStream;
 
@@ -53,8 +53,7 @@ type Stream = SslStream<TcpStream>;
 struct Listener {
     socket: TcpListener,
     path: PathBuf,
-    tx: mpsc::Sender<(Stream, SocketAddr)>,
-    rx: mpsc::Receiver<(Stream, SocketAddr)>,
+    pending: JoinSet<Option<(Stream, SocketAddr)>>,
 }
 impl axum::serve::Listener for Listener {
     type Io = Stream;
@@ -65,16 +64,26 @@ impl axum::serve::Listener for Listener {
     async fn accept(&mut self) -> (Stream, SocketAddr) {
         loop {
             tokio::select! {
-                Some(done)=self.rx.recv()=>return done,
-                conn=self.socket.accept(), if self.tx.capacity()>0=>{
-                    let Ok((socket,addr))=conn else {tokio::time::sleep(Duration::from_millis(100)).await;continue};
-                    // 握手并发受队列许可限制，慢客户端不能阻塞其他节点。
-                    let Ok(slot)=self.tx.clone().try_reserve_owned() else {continue};
-                    let path=self.path.clone();
-                    tokio::spawn(async move {
-                        let Ok(Ok(tls))=tokio::task::spawn_blocking(move||acceptor(&path)).await else {tracing::error!("worker certificate unavailable");return};
-                        let Ok(mut stream)=Ssl::new(tls.context()).and_then(|s|SslStream::new(s,socket)) else {return};
-                        if matches!(tokio::time::timeout(Duration::from_secs(4),std::pin::Pin::new(&mut stream).accept()).await,Ok(Ok(()))){slot.send((stream,addr));}
+                Some(done) = self.pending.join_next(), if !self.pending.is_empty() => {
+                    if let Ok(Some(connection)) = done {return connection;}
+                }
+                conn = self.socket.accept(), if self.pending.len() < 64 => {
+                    let Ok((socket,addr)) = conn else {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    };
+                    // 失败或超时的握手也唤醒接收循环，防止全部并发槽位同时失效后停止接单。
+                    let path = self.path.clone();
+                    self.pending.spawn(async move {
+                        let Ok(Ok(tls)) = tokio::task::spawn_blocking(move || acceptor(&path)).await else {
+                            tracing::error!("worker certificate unavailable");
+                            return None;
+                        };
+                        let ssl = Ssl::new(tls.context()).ok()?;
+                        let mut stream = SslStream::new(ssl,socket).ok()?;
+                        let handshake = std::pin::Pin::new(&mut stream).accept();
+                        tokio::time::timeout(Duration::from_secs(4),handshake).await.ok()?.ok()?;
+                        Some((stream,addr))
                     });
                 }
             }
@@ -84,13 +93,11 @@ impl axum::serve::Listener for Listener {
 pub(super) async fn serve(socket: TcpListener, app: axum::Router) -> anyhow::Result<()> {
     if let Some(path) = dir() {
         acceptor(&path)?;
-        let (tx, rx) = mpsc::channel(64);
         axum::serve(
             Listener {
                 socket,
                 path,
-                tx,
-                rx,
+                pending: JoinSet::new(),
             },
             app,
         )

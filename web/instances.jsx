@@ -167,7 +167,7 @@ function Creation({ source, close, networkOpen }) {
   const custom=useData("templates")
   const snaps=useData("snapshots")
   const choices=[...(custom.data||[]),...(builtin.data||[]),...(snaps.data||[])].filter(t=>t.status==="ready"&&!t.protected&&(t.kind!=="snapshot"||(!t.restricted&&t.expiresAt>Date.now()/1000)))
-  const chosen=t=>({...shape(t),headers:undefined,allowOut:"",denyOut:"",ports:(t.network?.allowedPorts||[]).join(", "),templateID:t.id,templateVersion:t.templateVersion||"",volumeMounts:t.volumeMounts||[],originalMounts:t.volumeMounts||[],snapshot:t.kind==="snapshot",cold:t.memory===false,visibility:t.visibility||"workspace",locked:t.visibility==="private"})
+  const chosen=t=>({...shape(t),headers:undefined,allowOut:"",denyOut:"",ports:(t.network?.allowedPorts||[]).join(", "),templateID:t.id,templateVersion:t.templateVersion||"",volumeMounts:t.volumeMounts||[],originalMounts:t.volumeMounts||[],snapshot:t.kind==="snapshot",cold:t.memory===false,visibility:t.kind==="snapshot"&&t.visibility==="private"?"private":"workspace",locked:t.kind==="snapshot"&&t.visibility==="private"})
   const [idempotency]=useState(()=>crypto.randomUUID())
   const initial={name:"",timeout:1800,idleSeconds:60,pausedRetentionSeconds:86400,autoPause:true,autoResume:true,protectBackground:true,poolID:"",...chosen(source||{id:"base",cpuCount:1,memoryMB:256,diskSizeMB:64})}
   async function save(v) {

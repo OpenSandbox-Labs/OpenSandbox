@@ -13,6 +13,8 @@ case $(uname -m) in
   *) exit 2 ;;
 esac
 # 在线任务不传递宿主凭据、缓存、代理或签名变量。只将两个临时目录作为构建输入。
+# 上层临时目录仍为 0700，镜像里的普通文件需要允许沙箱 UID 1000 读取。
+chmod -R u=rwX,go=rX "$work/context"
 mkdir "$work/frontend" "$work/home"
 mv "$work/Dockerfile" "$work/frontend/"
 env -i PATH="$PATH" HOME="$work/home" DOCKER_CONFIG="$work/home" buildctl --addr "$addr" build \

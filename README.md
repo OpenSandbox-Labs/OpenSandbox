@@ -19,7 +19,7 @@ Start with one Ubuntu machine. The default installer runs gVisor locally and use
 | **E2B compatibility** | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. |
 | **Storage and operations** | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
 
-[Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results.
+[Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results. [See all 36 observations](docs/benchmarks/local.json).
 
 [Native SDKs](sdk/README.md) · [Fleet operations](docs/platform.md) · [Networking](docs/networking.md) · [Template builds](docs/template-builds.md)
 
@@ -101,7 +101,7 @@ E2B SDK / CLI / console
      read-only root + private workspace
 ```
 
-The worker starts each sandbox with external networking disabled. Configured HTTP(S) clients can reach permitted destinations through the proxy. The default work disk uses tmpfs. Save important outputs to durable storage before deleting a sandbox.
+By default, HTTP(S) clients reach permitted destinations through the proxy. Optional [native networking](docs/networking.md) allows direct TCP and UDP traffic. Direct connections bypass proxy credential injection. The default work disk uses tmpfs. Save important outputs to durable storage before deleting a sandbox.
 
 ## Development
 

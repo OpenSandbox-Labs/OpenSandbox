@@ -19,7 +19,7 @@ OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 
 | **E2B 兼容** | 使用 E2B SDK 执行命令、读写文件、运行代码并重连会话。 |
 | **存储与运维** | Compose 自带 MinIO，存储模板与快照。通过控制台管理节点、工作区和配额，通过 Prometheus 与 Grafana 观测运行状态。 |
 
-[启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。
+[启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。[查看 36 次采样](docs/benchmarks/local.json)。
 
 [原生 SDK](sdk/README.md) · [运行与部署](docs/platform.md) · [网络策略](docs/networking.md) · [模板构建](docs/template-builds.md)
 
@@ -101,7 +101,7 @@ E2B SDK / CLI / 控制台
       只读根目录 + 独立工作盘
 ```
 
-Worker 启动沙箱时关闭直连外网的能力。支持代理的 HTTP(S) 客户端可通过代理访问获准的目标。默认工作盘采用 tmpfs，删除沙箱前请将需要长期保存的结果写入持久化存储。
+默认通过 HTTP(S) 代理访问获准的目标。启用[原生网络](docs/networking.md)后，可按规则直连 TCP 和 UDP 服务。直连流量不经过凭证注入代理。默认工作盘采用 tmpfs，删除沙箱前请将需要长期保存的结果写入持久化存储。
 
 ## 开发与测试
 
