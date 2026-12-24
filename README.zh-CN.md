@@ -70,9 +70,9 @@ unset E2B_API_KEY
 - [x] Serverless CPU 与内存自动伸缩、闲时暂停与按需唤醒
 - [x] HTTP(S) 出站规则、凭证注入和端口授权预览
 - [x] Worker 纳管、工作区配额、事件审计、Prometheus 与 Grafana
-- [ ] **v0.2** 透明出网、TCP/UDP 策略与 DNS 管控
-- [ ] **v0.2** 连接池、HTTP/2、WebSocket、长连接 SSE 和流式上传
-- [ ] **v0.2** 带宽限制、流量计量与单会话网络诊断
+- [x] **v0.2** 透明出网、TCP/UDP 策略与 DNS 管控
+- [x] **v0.2** 连接池、HTTP/2、WebSocket、长连接 SSE 和流式上传
+- [x] **v0.2** 带宽限制、流量计量与单会话网络诊断
 - [ ] **v0.3** 支持 Dockerfile 构建，从 Docker Hub 和 OCI Registry 导入镜像
 - [ ] **v0.4** 跨节点恢复会话，节点故障时自动接管
 - [ ] **v0.5** 镜像按需加载、增量检查点与块级去重

@@ -33,6 +33,16 @@ enum Command {
     },
     /// 查看详情，不唤醒
     Info { sid: String },
+    /// 只读查看进程、资源和网络，每次采样输出一行 JSON
+    Diagnostics {
+        sid: String,
+        /// 连续采样次数
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        count: u32,
+        /// 两次采样之间的等待秒数
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        interval: u64,
+    },
     /// 连接并执行程序，-- 后的内容按原始参数传递
     Exec {
         sid: String,
@@ -91,6 +101,19 @@ async fn run(command: Command) -> Result<u8> {
         ),
         Command::List { limit, next_token } => json!(c.list(limit, next_token.as_deref()).await?),
         Command::Info { sid } => json!(c.info(&sid).await?),
+        Command::Diagnostics {
+            sid,
+            count,
+            interval,
+        } => {
+            for i in 0..count {
+                if i > 0 {
+                    tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+                }
+                println!("{}", json!(c.diagnostics(&sid).await?));
+            }
+            return Ok(0);
+        }
         Command::Connect { sid } => json!(c.connect(&sid).await?),
         Command::Exec {
             sid,

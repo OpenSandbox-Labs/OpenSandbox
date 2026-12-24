@@ -70,7 +70,7 @@ for suite in $suites; do
     stage "$suite" bash tests/accept.sh "$suite"
   fi
 done
-for suite in network-sdk late-network sts-guide m2m-guide network-web official-cli team-guide template-api snapshot-guide file-guide interpreter-guide volume-guide logs-guide metrics-guide logs-web manual-web manual-api manual-operations; do
+for suite in network-sdk network-meter late-network sts-guide m2m-guide network-web official-cli team-guide template-api snapshot-guide file-guide interpreter-guide volume-guide logs-guide metrics-guide logs-web manual-web manual-api manual-operations; do
   stage "$suite" bash tests/accept.sh "$suite"
 done
 stage manual-reader node tests/manual-reader.mjs

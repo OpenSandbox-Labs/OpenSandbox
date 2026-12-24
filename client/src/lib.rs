@@ -261,6 +261,38 @@ impl Client {
     pub async fn info(&self, sid: &str) -> Result<Reply> {
         json_request(self.instance(Method::GET, sid, "")?).await
     }
+    /// 只读采样，不连接或唤醒沙箱。先检查网络诊断权限再读取其余会话数据。
+    pub async fn diagnostics(&self, sid: &str) -> Result<Reply> {
+        let network = json_request(self.instance(Method::GET, sid, "/network")?).await?;
+        let active = network.data["state"] == "running" && network.data["sleepMode"] != "light";
+        let (processes, resources) = if active {
+            let commands = json_request(self.instance(Method::GET, sid, "/commands")?).await?;
+            // 进程参数和环境变量可能携带凭据，只选取诊断必需的状态字段。
+            let processes = commands.data["processes"].as_array().ok_or_else(protocol)?
+                .iter().map(|p|json!({
+                    "pid":p["pid"],"running":p["running"],"pty":p["pty"],
+                    "exitCode":p["exitCode"],"stdoutBytes":p["stdoutBytes"],"stderrBytes":p["stderrBytes"]
+                })).collect();
+            let metrics =
+                json_request(self.instance(Method::GET, sid, "/metrics?range=15")?).await?;
+            let latest = metrics
+                .data
+                .as_array()
+                .ok_or_else(protocol)?
+                .last()
+                .cloned()
+                .unwrap_or_default();
+            (Value::Array(processes), latest)
+        } else {
+            (Value::Null, Value::Null)
+        };
+        network.map(|net| {
+            Ok(json!({
+                "sandboxID":sid,"state":net["state"],"sleepMode":net["sleepMode"],
+                "processes":processes,"resources":resources,"network":net
+            }))
+        })
+    }
     pub async fn renew(&self, sid: &str, lease_secs: u64) -> Result<Reply> {
         json_request(
             self.instance(Method::POST, sid, "/timeout")?

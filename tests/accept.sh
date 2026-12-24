@@ -75,12 +75,12 @@ case "$1" in
   official-cli)
     npm install --prefix .cache/officialcli --ignore-scripts --no-fund --no-audit @e2b/cli@2.20.0
     node tests/official-cli.mjs ;;
-  sts-guide|m2m-guide|late-network|template-api|metrics-guide|logs-guide|logs-web|volume-guide|team-guide|snapshot-guide|file-guide|interpreter-guide|network-sdk|network-web) node "tests/$1.mjs" ;;
+  sts-guide|m2m-guide|transparent|network-meter|late-network|template-api|metrics-guide|logs-guide|logs-web|volume-guide|team-guide|snapshot-guide|file-guide|interpreter-guide|network-sdk|network-web) node "tests/$1.mjs" ;;
   manual-api) node tests/manual-api.mjs ;;
   manual-web) node tests/manual-web.mjs ;;
   manual) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
   sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/e2b.mjs ;;
-  cli) bash tests/cli.sh ;;
+  cli) bash tests/cli.sh; node tests/diagnostics.mjs ;;
   onboarding)
     cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin opensandboxctl
     node tests/onboarding.mjs ;;

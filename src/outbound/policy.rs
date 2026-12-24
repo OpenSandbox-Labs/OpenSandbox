@@ -138,6 +138,14 @@ fn parse_rule(raw: &Value) -> Result<Rule, String> {
 }
 
 pub fn validate(net: &Value) -> Result<(), String> {
+    for key in [super::meter::UP, super::meter::DOWN] {
+        if net
+            .get(key)
+            .is_some_and(|v| !matches!(v.as_u64(), Some(0..=1_000_000_000)))
+        {
+            return Err("出网速率应为 0 至 1000000000 字节每秒".into());
+        }
+    }
     if !net.is_object()
         || net
             .get("allowInternetAccess")
@@ -295,10 +303,64 @@ pub fn transform(
     Ok(rule.skip)
 }
 
+// 只接受字面地址，避免解析结果变化使执行节点访问未授权网段。
+pub(super) fn transparent(raw: &Value) -> Result<(), &'static str> {
+    const INVALID: &str = "透明网络仅支持最多 64 个公网 IPv4 目标";
+    let public = super::public_ipv4;
+    let mut count = 0;
+    for (protocol, targets) in raw.as_object().ok_or(INVALID)? {
+        match protocol.as_str() {
+            "tcp" | "udp" => {
+                for entry in targets.as_array().ok_or(INVALID)? {
+                    let addr = entry
+                        .as_str()
+                        .ok_or(INVALID)?
+                        .parse::<std::net::SocketAddrV4>()
+                        .map_err(|_| INVALID)?;
+                    if matches!(addr.port(), 0 | 53) || !public(*addr.ip()) {
+                        return Err(INVALID);
+                    }
+                    count += 1;
+                }
+            }
+            "dns" => {
+                if !targets
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .is_some_and(public)
+                {
+                    return Err(INVALID);
+                }
+                count += 1;
+            }
+            _ => return Err(INVALID),
+        }
+    }
+    if !(1..=64).contains(&count) {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn transparent_public_targets_only() {
+        assert!(transparent(&json!({"tcp":["1.1.1.1:443"],"dns":"8.8.8.8"})).is_ok());
+        for raw in [
+            json!({}),
+            json!({"tcp":["127.0.0.1:443"]}),
+            json!({"udp":["1.1.1.1:53"]}),
+            json!({"dns":"169.254.169.254"}),
+            json!({"tcp":["example.org:443"]}),
+            json!({"udp":vec!["1.1.1.1:123";65]}),
+        ] {
+            assert!(transparent(&raw).is_err());
+        }
+    }
 
     #[test]
     fn allow_list_precedes_deny_and_denies_unlisted_hosts() {

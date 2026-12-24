@@ -181,7 +181,9 @@ pub fn authorize(c: &Call) -> Result<()> {
     let allowed = match (c.method.as_str(), p.as_slice()) {
         ("GET", ["capabilities"]) => u.allows(Read),
         ("GET" | "DELETE", ["operations", _]) => u.allows(Lifecycle),
-        ("GET", ["sandboxes"] | ["sandboxes", _] | ["sandboxes", _, "metrics"]) => u.allows(Read),
+        ("GET", ["sandboxes"] | ["sandboxes", _] | ["sandboxes", _, "metrics" | "network"]) => {
+            u.allows(Read)
+        }
         ("GET", ["sandboxes", _, "commands"] | ["sandboxes", _, "commands", _, "logs"]) => {
             u.allows(Execute)
         }

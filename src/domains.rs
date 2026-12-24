@@ -277,6 +277,15 @@ pub async fn listen(st: Store) -> anyhow::Result<()> {
                             {
                                 return Ok(Fault::denied().into_response());
                             }
+                            // HTTP/2 通常只发 :authority。完成 SNI 一致性检查后再供文件域名路由使用。
+                            if h2 && supplied.is_none() {
+                                let Some(value) = req.uri().authority()
+                                    .and_then(|a| a.as_str().parse::<hyper::header::HeaderValue>().ok())
+                                else {
+                                    return Ok(Fault::denied().into_response());
+                                };
+                                req.headers_mut().insert(hyper::header::HOST, value);
+                            }
                             req.extensions_mut().insert(live);
                             req.extensions_mut().insert(srv.binding.clone());
                             Ok(crate::gateway::handle(st, peer, req).await)

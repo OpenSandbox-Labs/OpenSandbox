@@ -1,4 +1,4 @@
-//! 一条连接只转发一次。CONNECT 在网关终止 TLS，绝不直接透传 TCP。
+//! 每条客体连接单独鉴权，上游连接按沙箱和已核准地址复用。CONNECT 在网关终止 TLS，绝不直接透传 TCP。
 use super::policy::{allowed, transform};
 use crate::{
     model::{id, now},
@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::body::Body;
 use axum::http::uri::Authority;
-use futures_util::TryStreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use http_body_util::{BodyExt, Limited};
 use hyper::{
     HeaderMap, Method, Request, Response, Version, body::Incoming, header, server::conn::http1,
@@ -17,7 +17,7 @@ use serde_json::Value;
 use std::{
     convert::Infallible,
     net::{Ipv4Addr, SocketAddr},
-    sync::Mutex,
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -135,13 +135,107 @@ fn status(code: u16) -> Response<Body> {
         .unwrap()
 }
 
+type Upgrade = Mutex<Option<(hyper::upgrade::OnUpgrade, reqwest::Response)>>;
+type PoolKey = (String, String, String, SocketAddr, bool, bool, bool);
+static CLIENTS: LazyLock<Mutex<std::collections::VecDeque<(PoolKey, reqwest::Client)>>> =
+    LazyLock::new(Default::default);
+
+fn client(
+    team: &str,
+    sid: &str,
+    target: &Target,
+    tls: bool,
+    skip: bool,
+    ws: bool,
+) -> reqwest::Result<reqwest::Client> {
+    // 逐请求重新解析和授权，禁止跨租户、实例、IP 或证书策略复用连接。
+    let key = (
+        team.to_owned(),
+        sid.to_owned(),
+        target.host.clone(),
+        target.addr,
+        tls,
+        skip,
+        ws,
+    );
+    let mut clients = CLIENTS.lock().unwrap();
+    if let Some(i) = clients.iter().position(|(k, _)| k == &key) {
+        let entry = clients.remove(i).unwrap();
+        clients.push_front(entry);
+        return Ok(clients[0].1.clone());
+    }
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(&target.host, target.addr)
+        .danger_accept_invalid_certs(skip)
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(150))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .pool_max_idle_per_host(4);
+    // 普通 HTTPS 通过 ALPN 协商 h2，WebSocket 仅允许 HTTP/1.1 握手。
+    if ws {
+        builder = builder.http1_only();
+    }
+    let client = builder.build()?;
+    clients.push_front((key, client.clone()));
+    clients.truncate(128);
+    Ok(client)
+}
+
+fn websocket(h: &HeaderMap) -> bool {
+    h.get_all(header::UPGRADE).iter().count() == 1
+        && h.get(header::UPGRADE)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        && h.get_all(header::CONNECTION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .any(|v| v.trim().eq_ignore_ascii_case("upgrade"))
+}
+
+fn upgrade_headers(h: &mut HeaderMap) {
+    h.insert(
+        header::CONNECTION,
+        header::HeaderValue::from_static("Upgrade"),
+    );
+    h.insert(
+        header::UPGRADE,
+        header::HeaderValue::from_static("websocket"),
+    );
+}
+
+async fn pipe(
+    mut r: impl AsyncRead + Unpin,
+    mut w: impl AsyncWrite + Unpin,
+    session: &Session,
+    net: &Value,
+    upload: bool,
+) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = vec![0; 32768];
+    loop {
+        let n = r.read(&mut buf).await?;
+        if n == 0 {
+            w.shutdown().await?;
+            return Ok(());
+        }
+        super::meter::charge(session, net, upload, n)
+            .await
+            .map_err(|_| anyhow::anyhow!("出网额度不足"))?;
+        w.write_all(&buf[..n]).await?;
+    }
+}
+
 async fn forward(
-    req: Request<Incoming>,
+    session: &Session,
+    upgrade: &Upgrade,
+    mut req: Request<Incoming>,
     net: &Value,
     target: &Target,
     tls: bool,
 ) -> Result<Response<Body>, u16> {
-    let Target { host, port, addr } = target;
+    let Target { host, port, .. } = target;
     if req.version() != Version::HTTP_11
         || matches!(*req.method(), Method::CONNECT | Method::TRACE)
         || (tls
@@ -151,6 +245,11 @@ async fn forward(
     {
         return Err(403);
     }
+    let ws = websocket(req.headers());
+    if ws && (req.method() != Method::GET || !hyper::body::Body::is_end_stream(req.body())) {
+        return Err(400);
+    }
+    let downstream = ws.then(|| hyper::upgrade::on(&mut req));
     let (mut parts, body) = req.into_parts();
     let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
     if !path.starts_with('/') || path.contains('\\') {
@@ -171,9 +270,6 @@ async fn forward(
     let Ok(skip) = transform(net, host, *port, headers) else {
         return Err(403);
     };
-    let Ok(body) = Limited::new(body, 16 * 1024 * 1024).collect().await else {
-        return Err(413);
-    };
     // 托管令牌仅可发往绑定的、校验证书的 HTTPS 上游。
     if (!tls || skip || *port != 443)
         && net["_m2m"].as_object().is_some_and(|r| {
@@ -186,19 +282,57 @@ async fn forward(
     {
         return Err(403);
     }
-    let body = body.to_bytes();
-    super::resign::apply(net, &mut url, &parts.method, headers, &body, tls && !skip)
-        .map_err(|_| 403u16)?;
-    let Ok(client) = reqwest::Client::builder()
-        .no_proxy()
-        .http1_only()
-        .redirect(reqwest::redirect::Policy::none())
-        .resolve(host, *addr)
-        .danger_accept_invalid_certs(skip)
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60))
-        .build()
-    else {
+
+    let accept = if ws {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let key = headers.get("sec-websocket-key").ok_or(400u16)?.as_bytes();
+        if STANDARD.decode(key).map_err(|_| 400u16)?.len() != 16
+            || headers
+                .get("sec-websocket-version")
+                .is_none_or(|v| v != "13")
+        {
+            return Err(400);
+        }
+        let hash = openssl::sha::sha1(&[key, b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"].concat());
+        upgrade_headers(headers);
+        Some(STANDARD.encode(hash))
+    } else {
+        None
+    };
+    let meter = Arc::new((session.clone(), net.clone()));
+    // 重签依赖完整正文摘要，保留 16 MiB 上限。普通上传逐块计量并由上游反压。
+    let body = if net["rules"].get(super::resign::RULE).is_some() {
+        let bytes = Limited::new(body, 16 * 1024 * 1024)
+            .collect()
+            .await
+            .map_err(|_| 413u16)?
+            .to_bytes();
+        super::resign::apply(net, &mut url, &parts.method, headers, &bytes, tls && !skip)
+            .map_err(|_| 403u16)?;
+        super::meter::charge(session, net, true, bytes.len())
+            .await
+            .map_err(|_| 503u16)?;
+        reqwest::Body::from(bytes)
+    } else if hyper::body::Body::is_end_stream(&body) {
+        reqwest::Body::from("")
+    } else {
+        // 只采用 Hyper 校验后的确切长度，避免已知长度的上传被改成分块编码。
+        if let Some(n) = hyper::body::Body::size_hint(&body).exact() {
+            headers.insert(header::CONTENT_LENGTH, n.into());
+        }
+        let m = meter.clone();
+        reqwest::Body::wrap_stream(body.into_data_stream().then(move |chunk| {
+            let m = m.clone();
+            async move {
+                let bytes = chunk.map_err(|_| std::io::Error::other("upload"))?;
+                super::meter::charge(&m.0, &m.1, true, bytes.len())
+                    .await
+                    .map_err(|_| std::io::Error::other("quota"))?;
+                Ok::<_, std::io::Error>(bytes)
+            }
+        }))
+    };
+    let Ok(client) = client(&session.1, &session.2, target, tls, skip, ws) else {
         return Ok(status(502));
     };
     let Ok(mut res) = client
@@ -211,7 +345,24 @@ async fn forward(
         return Ok(status(502));
     };
     if res.status() == 101 {
-        return Ok(status(502));
+        let Some(downstream) = downstream else {
+            return Ok(status(502));
+        };
+        if !websocket(res.headers())
+            || res
+                .headers()
+                .get("sec-websocket-accept")
+                .and_then(|v| v.to_str().ok())
+                != accept.as_deref()
+        {
+            return Ok(status(502));
+        }
+        let mut out = status(101);
+        *out.headers_mut() = res.headers().clone();
+        strip(out.headers_mut());
+        upgrade_headers(out.headers_mut());
+        upgrade.lock().unwrap().replace((downstream, res));
+        return Ok(out);
     }
     strip(res.headers_mut());
     let mut out = Response::new(Body::empty());
@@ -219,7 +370,16 @@ async fn forward(
     *out.headers_mut() = std::mem::take(res.headers_mut());
     *out.body_mut() = Body::from_stream(
         res.bytes_stream()
-            .map_err(|_| std::io::Error::other("upstream")),
+            .map_err(|_| std::io::Error::other("upstream"))
+            .and_then(move |bytes| {
+                let m = meter.clone();
+                async move {
+                    super::meter::charge(&m.0, &m.1, false, bytes.len())
+                        .await
+                        .map_err(|_| std::io::Error::other("quota"))?;
+                    Ok(bytes)
+                }
+            }),
     );
     Ok(out)
 }
@@ -266,6 +426,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     session: Session,
 ) -> anyhow::Result<()> {
     let tunnel = Mutex::new(None);
+    let ws = Mutex::new(None);
     let service = service_fn(|mut req: Request<Incoming>| async {
         let Some(target) = resolve(&req, &net).await else {
             // 非法 authority 可能含 userinfo，禁止回退到原始请求文本。
@@ -291,7 +452,7 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                 .replace((target, hyper::upgrade::on(&mut req)));
             Ok(status(200))
         } else {
-            let result = forward(req, &net, &target, false).await;
+            let result = forward(&session, &ws, req, &net, &target, false).await;
             Ok(audited(&session, Some((&target.host, target.port)), result).await)
         }
     });
@@ -311,10 +472,25 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
             }
         };
         let inner = service_fn(|req| async {
-            let result = forward(req, &net, &target, true).await;
+            let result = forward(&session, &ws, req, &net, &target, true).await;
             Ok::<_, Infallible>(audited(&session, destination, result).await)
         });
-        http.serve_connection(TokioIo::new(tls), inner).await?;
+        http.serve_connection(TokioIo::new(tls), inner)
+            .with_upgrades()
+            .await?;
+    }
+    // 保持在原会话任务内，实例终止或超时会同步关闭双向转发。
+    if let Some((down, up)) = ws.into_inner().unwrap() {
+        let (dr, dw) = tokio::io::split(TokioIo::new(down.await?));
+        let (ur, uw) = tokio::io::split(up.upgrade().await?);
+        tokio::try_join!(
+            pipe(dr, uw, &session, &net, true),
+            pipe(ur, dw, &session, &net, false)
+        )?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/outbound/proxy.rs"]
+mod tests;
