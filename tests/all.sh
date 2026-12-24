@@ -85,6 +85,9 @@ for suite in network-sdk network-meter late-network sts-guide m2m-guide network-
   stage "$suite" bash tests/accept.sh "$suite"
 done
 stage manual-reader node tests/manual-reader.mjs
+stage release-busy bash tests/accept.sh release-busy
+stage identity-decline bash tests/accept.sh identity-decline
+stage ops-gaps bash tests/accept.sh ops-gaps
 stage onboarding bash tests/accept.sh onboarding
 stage creation bash tests/accept.sh creation
 stage agent-sessions bash tests/accept.sh sessions

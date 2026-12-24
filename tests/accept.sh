@@ -70,6 +70,7 @@ case "$1" in
   ack-web) node tests/ack-web.mjs ;;
   ack-ops) node tests/ack-admin.mjs ;;
   ack-scale) node tests/ack-scale.mjs --run ;;
+  identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
   manual-operations) node tests/manual-operations.mjs ;;
   official-cli)

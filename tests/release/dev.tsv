@@ -1,0 +1,279 @@
+E2B SDK	密钥认证	用原版 SDK 验证控制面可访问且密钥可用	sdk	控制面可访问且密钥可用
+E2B SDK	参数化创建	用原版 SDK 验证创建沙盒并携带元数据、超时和生命周期	sdk	创建沙盒并携带元数据、超时和生命周期
+E2B SDK	实例列表	用原版 SDK 验证列表包含当前沙盒	sdk	列表包含当前沙盒
+E2B SDK	租约延期	用原版 SDK 验证setTimeout 延长租约	sdk	setTimeout 延长租约
+E2B SDK	前台执行	用原版 SDK 验证前台命令、环境变量、cwd 与 stderr	sdk	前台命令、环境变量、cwd 与 stderr
+E2B SDK	失败退出	用原版 SDK 验证非零退出码映射	sdk	非零退出码映射
+E2B SDK	后台管理	用原版 SDK 验证后台命令可列出、可终止	sdk	后台命令可列出、可终止
+E2B SDK	流式回执	用原版 SDK 验证后台命令流式输出与结束帧	sdk	后台命令流式输出与结束帧
+E2B SDK	订阅上限	用原版 SDK 验证4 个流占满后仍能输入、续租和终止，不能再启动或订阅	sdk	4 个流占满后仍能输入、续租和终止，不能再启动或订阅
+E2B SDK	标准输入背压	用原版 SDK 验证未消费 stdin 的任务返回背压，仍可终止并继续运行	sdk	未消费 stdin 的任务返回背压，仍可终止并继续运行
+E2B SDK	子进程约束	用原版 SDK 验证组长提前退出后继续约束尚未关闭管道的子进程	sdk	组长提前退出后继续约束尚未关闭管道的子进程
+E2B SDK	大输出尾部	用原版 SDK 验证普通命令越过旧输出上限后保留尾部和真实退出状态	sdk	普通命令越过旧输出上限后保留尾部和真实退出状态
+E2B SDK	PTY重连	用原版 SDK 验证交互终端的尺寸、工作目录和断线重连	sdk	交互终端的尺寸、工作目录和断线重连
+E2B SDK	终端历史	用原版 SDK 验证终端大输出后仍可读新内容，重连保留最近结果	sdk	终端大输出后仍可读新内容，重连保留最近结果
+E2B SDK	多读者续读	用原版 SDK 验证多个读取者独立续读，短观察超时不终止原命令	sdk	多个读取者独立续读，短观察超时不终止原命令
+E2B SDK	断线执行期限	用原版 SDK 验证启动时指定的执行期限在客户端断线后仍生效	sdk	启动时指定的执行期限在客户端断线后仍生效
+E2B SDK	长任务	用原版 SDK 验证超过 90 秒的无期限与显式期限任务均正常完成	sdk	超过 90 秒的无期限与显式期限任务均正常完成
+E2B SDK	Python变量	用原版 SDK 验证Python runCode 持久上下文	sdk	Python runCode 持久上下文
+E2B SDK	JavaScript变量	用原版 SDK 验证JavaScript runCode 持久上下文	sdk	JavaScript runCode 持久上下文
+E2B SDK	上下文枚举	用原版 SDK 验证代码上下文创建、执行与列举	sdk	代码上下文创建、执行与列举
+E2B SDK	上下文重置	用原版 SDK 验证代码上下文重启后命名空间清空	sdk	代码上下文重启后命名空间清空
+E2B SDK	指标时间窗	用原版 SDK 验证资源指标按时间范围返回真实 cgroup 和工作盘样本	sdk	资源指标按时间范围返回真实 cgroup 和工作盘样本
+E2B SDK	快照创建	用原版 SDK 验证创建快照并出现在快照列表	sdk	创建快照并出现在快照列表
+E2B SDK	快照恢复	用原版 SDK 验证从快照还原文件与 Python 内存	sdk	从快照还原文件与 Python 内存
+E2B SDK	快照删除	用原版 SDK 验证删除快照	sdk	删除快照
+E2B SDK	暂停期间轮询	用原版 SDK 验证长命令流的内部轮询不能唤醒已暂停的沙箱	sdk	长命令流的内部轮询不能唤醒已暂停的沙箱
+E2B SDK	重复暂停	用原版 SDK 验证暂停、重复暂停与状态	sdk	暂停、重复暂停与状态
+E2B SDK	连接唤醒	用原版 SDK 验证连接唤醒并保留 Python 上下文	sdk	连接唤醒并保留 Python 上下文
+E2B SDK	销毁后查询	用原版 SDK 验证销毁后查询返回未找到	sdk	销毁后查询返回未找到
+代码解释器	Python首帧	用解释器验证Python 首帧先于结束，stderr 按序，命令读取同一工作盘	cells	Python 首帧先于结束，stderr 按序，命令读取同一工作盘
+代码解释器	JavaScript与TypeScript作用域	用解释器验证JavaScript 执行中输出，TypeScript 独立持久作用域，返回 JSON	cells	JavaScript 执行中输出，TypeScript 独立持久作用域，返回 JSON
+代码解释器	UTF-8文件	用解释器验证Python 默认 UTF-8 与文件 API 双向读写	cells	Python 默认 UTF-8 与文件 API 双向读写
+代码解释器	富结果与配额	用解释器验证富结果、末值、异常栈、输出与结果配额	cells	富结果、末值、异常栈、输出与结果配额
+代码解释器	定向取消	用解释器验证按执行号独立取消，拒绝错上下文、旧请求和仅流量令牌	cells	按执行号独立取消，拒绝错上下文、旧请求和仅流量令牌
+代码解释器	超时后内存	用解释器验证SDK 读超时取消对应单元，服务端墙钟超时后还能使用原内存	cells	SDK 读超时取消对应单元，服务端墙钟超时后还能使用原内存
+代码解释器	并发饱和	用解释器验证四个代码流占满后仍可列出执行号和独立取消	cells	四个代码流占满后仍可列出执行号和独立取消
+代码解释器	撤权中止	用解释器验证撤权切断存量代码流，原工作区仍能继续	cells	撤权切断存量代码流，原工作区仍能继续
+代码解释器	深暂停恢复	用解释器验证连续两次深暂停恢复 Python 文件描述符与多语言变量	cells	连续两次深暂停恢复 Python 文件描述符与多语言变量
+代码解释器	空闲恢复	用解释器验证前台代码阻止误停，空闲后缩零并继续使用原句柄	cells	前台代码阻止误停，空闲后缩零并继续使用原句柄
+代码解释器	无响应隔离	用解释器验证解释器未响应时只中断该上下文，明确重启后恢复服务	cells	解释器未响应时只中断该上下文，明确重启后恢复服务
+代码解释器	离线包复现	用解释器验证离线包经摘要校验后在冷启动实例复现，独立重启清内存并保留文件	cells	离线包经摘要校验后在冷启动实例复现，独立重启清内存并保留文件
+Python SDK	创建	创建实例并取得可操作的句柄	native-sdk	Python lifecycle
+Python SDK	二进制写入	写入含零字节和255的文件并用命令逐字节读回	native-sdk	Python lifecycle
+Python SDK	标准错误	执行命令后独立收到 diagnostic	native-sdk	Python lifecycle
+Python SDK	退出状态	非零退出保留状态码7	native-sdk	Python lifecycle
+Python SDK	暂停恢复	暂停后按实例ID重新连接并读回相同字节	native-sdk	Python lifecycle
+Python SDK	释放	完成操作后调用销毁并正常退出	native-sdk	Python lifecycle
+TypeScript SDK	创建	创建实例并取得可操作的句柄	native-sdk	TypeScript lifecycle
+TypeScript SDK	二进制写入	写入含零字节和255的文件并用命令逐字节读回	native-sdk	TypeScript lifecycle
+TypeScript SDK	标准错误	执行命令后独立收到 diagnostic	native-sdk	TypeScript lifecycle
+TypeScript SDK	退出状态	非零退出保留状态码7	native-sdk	TypeScript lifecycle
+TypeScript SDK	暂停恢复	暂停后按实例ID重新连接并读回相同字节	native-sdk	TypeScript lifecycle
+TypeScript SDK	释放	完成操作后调用销毁并正常退出	native-sdk	TypeScript lifecycle
+Go SDK	创建	创建实例并取得可操作的句柄	native-sdk	Go lifecycle
+Go SDK	二进制写入	写入含零字节和255的文件并用命令逐字节读回	native-sdk	Go lifecycle
+Go SDK	标准错误	执行命令后独立收到 diagnostic	native-sdk	Go lifecycle
+Go SDK	退出状态	非零退出保留状态码7	native-sdk	Go lifecycle
+Go SDK	暂停恢复	暂停后按实例ID重新连接并读回相同字节	native-sdk	Go lifecycle
+Go SDK	释放	完成操作后调用销毁并正常退出	native-sdk	Go lifecycle
+Rust SDK	创建	创建实例并取得可操作的句柄	native-sdk	Rust lifecycle
+Rust SDK	二进制写入	写入含零字节和255的文件并用命令逐字节读回	native-sdk	Rust lifecycle
+Rust SDK	标准错误	执行命令后独立收到 diagnostic	native-sdk	Rust lifecycle
+Rust SDK	退出状态	非零退出保留状态码7	native-sdk	Rust lifecycle
+Rust SDK	暂停恢复	暂停后按实例ID重新连接并读回相同字节	native-sdk	Rust lifecycle
+Rust SDK	释放	完成操作后调用销毁并正常退出	native-sdk	Rust lifecycle
+Rust SDK	请求标识	执行成功返回非空请求ID	native-sdk	Rust lifecycle
+Rust SDK	远端错误	读取缺失文件返回状态码和请求ID	native-sdk	Rust lifecycle
+Rust SDK	超时参数	零期限在本地返回输入错误	native-sdk	Rust lifecycle
+Rust SDK	原句柄恢复	二次暂停后用旧句柄恢复且ID与文件不变	native-sdk	Rust lifecycle
+E2B 官方 CLI	元数据过滤	用密钥列出标签匹配实例并排除其他实例	official-cli	官方 CLI 认证、列表和元数据过滤
+E2B 官方 CLI	工作目录	指定/tmp并打印当前目录应为/tmp	official-cli	官方 CLI 执行命令、环境变量和工作目录
+E2B 官方 CLI	环境变量	传入READY后命令读到yes	official-cli	官方 CLI 执行命令、环境变量和工作目录
+E2B 官方 CLI	管道输入	向cat传入文本并原样输出	official-cli	官方 CLI 标准输入与后台执行
+E2B 官方 CLI	后台执行	后台写文件后前台能读到done	official-cli	官方 CLI 标准输入与后台执行
+E2B 官方 CLI	批量终止	按标签清理后其他标签实例仍在	official-cli	官方 CLI 按标签批量终止且保留其他实例
+E2B 官方 CLI	按ID终止	指定实例终止后从列表消失	official-cli	官方 CLI 按实例终止
+OpenSandbox CLI	普通用户	无特权运行客户端成功	cli	CLI · 无特权运行、拒绝明文外网及不受信证书、显式信任临时根证书
+OpenSandbox CLI	传输限制	拒绝外网明文与不受信证书	cli	CLI · 无特权运行、拒绝明文外网及不受信证书、显式信任临时根证书
+OpenSandbox CLI	证书配置	显式信任测试根证书后连接成功	cli	CLI · 无特权运行、拒绝明文外网及不受信证书、显式信任临时根证书
+OpenSandbox CLI	跨副本重试	重复创建只返回同一实例	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	分页	翻页获取后续实例	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	冲突处理	冲突操作被拒绝	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	权限	越权请求失败	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	输出分离	命令标准输出和错误分别读取	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	退出码	保留17及124	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	超时	请求超时不重放	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	文件传输	二进制往返字节一致	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	变配	修改实例规格并核对	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	续租	更新租期成功	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	缩零	暂停后计算资源归零	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	唤醒	连接后恢复实例	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	快照	创建快照成功	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	释放	删除实例成功	cli	CLI · 双副本幂等、翻页、冲突与越权、分流输出、退出码 17/124、请求超时不重放、二进制传输、变配、续租、缩零、恢复、快照及释放
+OpenSandbox CLI	Rust示例	上传文件并执行命令，恢复后下载核对并清理	cli	Rust 样例 · 上传、命令、暂停恢复、下载核对、清理回读
+OpenSandbox CLI	诊断	连续查询进程和资源并核对网络模式	cli	连续进程和资源诊断
+OpenSandbox CLI	诊断隔离	跨租户诊断失败且不唤醒已暂停实例	cli	连续进程和资源诊断
+MCP	协议协商	HTTP与stdio返回一致的工具定义	mcp	MCP 2025-11-25 无状态 HTTP 与 stdio、传输拒绝、协议错误、权限发现、禁止 Key 绕过和配额
+MCP	参数校验	未知工具及多余参数被拒	mcp	MCP 2025-11-25 无状态 HTTP 与 stdio、传输拒绝、协议错误、权限发现、禁止 Key 绕过和配额
+MCP	工具搜索	受限密钥搜索不可见命令返回空	mcp	MCP 2025-11-25 无状态 HTTP 与 stdio、传输拒绝、协议错误、权限发现、禁止 Key 绕过和配额
+MCP	权限隔离	工具密钥直接调用创建接口返回403	mcp	MCP 2025-11-25 无状态 HTTP 与 stdio、传输拒绝、协议错误、权限发现、禁止 Key 绕过和配额
+MCP	配额	超额创建返回quota	mcp	MCP 2025-11-25 无状态 HTTP 与 stdio、传输拒绝、协议错误、权限发现、禁止 Key 绕过和配额
+MCP	私有列表	其他身份列表不显示私有实例	mcp	MCP 不同身份隔离私享会话，原 Key 跨传输可继续使用
+MCP	私有状态	原密钥经stdio可查私有实例，其他身份返回未找到	mcp	MCP 不同身份隔离私享会话，原 Key 跨传输可继续使用
+MCP	幂等创建	跨副本重试返回同一ID，改参数冲突	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	旧凭证	收窄密钥后旧数据面令牌失效	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	团队隔离	其他团队查状态或执行命令返回未找到	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	续租	重设180秒后仍在运行	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	端口读取	8000返回页面，8888拒绝	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	文件写入	写入含中文的大文本成功	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	分页读取	按字节游标拼接不拆分中文	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	目录列举	工作目录可见新文件	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	文件删除	删除后读取失败	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	代码执行	结果为42，异常返回code_failed	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	命令失败	退出7返回command_failed	mcp	跨副本幂等、跨 Team 隔离、授权 GET、文件分页、代码和非零退出
+MCP	参数数组	argv保留字面值	mcp	MCP argv 字面量、单工具授权、跨读者取消和退出码 124 的真实来源
+MCP	退出来源	区分程序退出124与执行超时	mcp	MCP argv 字面量、单工具授权、跨读者取消和退出码 124 的真实来源
+MCP	单工具权限	仅运行权限无法等待或取消	mcp	MCP argv 字面量、单工具授权、跨读者取消和退出码 124 的真实来源
+MCP	跨读者取消	其他连接取消后等待者收到失败	mcp	MCP argv 字面量、单工具授权、跨读者取消和退出码 124 的真实来源
+MCP	日志游标	分别续读标准输出与错误无丢失	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	后台列表	列出运行中进程且隐藏配置	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	标准输入	写入中文并关闭输入后可等到结果	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	等待超时	零等待超时后任务仍存活	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	满载取消	四个等待者占满仍能终止任务	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	等待撤权	等待期间收窄权限后旧请求失权	mcp	后台任务断开、双游标、输入与等待超时、四读者满载终止、等待期间撤权
+MCP	规格调整	变配后核对生效规格	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	暂停	暂停后查询为paused且计算归零	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	快照创建	创建并在列表找到快照	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	快照克隆	从快照新建后文件内容仍为persist	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	快照删除	删除目标快照成功	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	连接恢复	重新连接后变量仍为42	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	销毁	释放后查询返回未找到	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	密文权限	无授权无法读文件及执行命令	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+MCP	审计	检查记录不泄露敏感值	mcp	生效规格、暂停归零、快照创建与恢复、内存连续性、释放、密文权限和审计脱敏
+VS Code 适配器	服务地址	允许回环HTTP和HTTPS，拒绝外网明文及嵌入凭据	vscode	@exit
+VS Code 适配器	远程路径	允许工作目录中文路径，拒绝越界路径	vscode	@exit
+VS Code 适配器	二进制文件	通过模拟事件接口写入并核对字节及大小	vscode	@exit
+VS Code 适配器	防覆盖	重复新建同名文件返回冲突	vscode	@exit
+VS Code 适配器	重命名	改名后目录只显示新名称	vscode	@exit
+VS Code 适配器	目录保护	非递归删除非空目录被拒	vscode	@exit
+VS Code 适配器	远程终端	调整PTY尺寸后读取远程文件并输出remote为42	vscode	@exit
+VS Code 适配器	清理	删除远程文件和空目录	vscode	@exit
+VS Code	真实扩展宿主	在独立开发宿主激活本地扩展并检查连接、终端和断开三个命令均已注册	vscode-host	@exit
+持久 Bash	会话状态	多次执行保留函数、目录、环境及上次退出码	cells	非 PTY Bash 保留函数、目录、环境和上一轮退出码，单次环境按字面量传递
+持久 Bash	单次环境	特殊字符按字面传递	cells	非 PTY Bash 保留函数、目录、环境和上一轮退出码，单次环境按字面量传递
+持久 Bash	跨副本恢复	两次暂停后继续同一进程	cells	跨副本两次完整暂停恢复同一 Bash 进程，首帧回执和大输出边界
+持久 Bash	输出边界	核对首帧与大输出	cells	跨副本两次完整暂停恢复同一 Bash 进程，首帧回执和大输出边界
+持久 Bash	执行取消	按执行号取消指定命令	cells	按执行号取消、命令超时、显式 exit 后禁止静默重建，保留工作盘和其他上下文
+持久 Bash	命令期限	超时后其他上下文仍可用	cells	按执行号取消、命令超时、显式 exit 后禁止静默重建，保留工作盘和其他上下文
+持久 Bash	显式退出	退出后不静默重建且工作盘保留	cells	按执行号取消、命令超时、显式 exit 后禁止静默重建，保留工作盘和其他上下文
+浏览器	截图	在gVisor内获取960×640的PNG	chromium	gVisor 内 Chromium、回环地址限制、只读画面不续租，960×640 PNG
+浏览器	地址限制	拒绝非允许地址	chromium	gVisor 内 Chromium、回环地址限制、只读画面不续租，960×640 PNG
+浏览器	只读观察	查看画面不续租	chromium	gVisor 内 Chromium、回环地址限制、只读画面不续租，960×640 PNG
+浏览器	人工接管	接管期间自动输入被拒	chromium	人工接管、自动输入互斥、跨登录会话拒绝、主动归还和到期撤权
+浏览器	会话隔离	其他登录会话无法控制	chromium	人工接管、自动输入互斥、跨登录会话拒绝、主动归还和到期撤权
+浏览器	主动归还	归还后恢复自动操作	chromium	人工接管、自动输入互斥、跨登录会话拒绝、主动归还和到期撤权
+浏览器	接管到期	超时撤销控制权	chromium	人工接管、自动输入互斥、跨登录会话拒绝、主动归还和到期撤权
+浏览器	交互	用坐标和键盘操作页面并处理确认弹窗	chromium	坐标及键盘、确认弹窗、浏览器下载、同工作盘 Node.js 计算摘要、脱敏回放、拒绝复制资料
+浏览器	下载	下载到工作盘后用Node.js计算摘要	chromium	坐标及键盘、确认弹窗、浏览器下载、同工作盘 Node.js 计算摘要、脱敏回放、拒绝复制资料
+浏览器	回放	回放隐藏敏感内容	chromium	坐标及键盘、确认弹窗、浏览器下载、同工作盘 Node.js 计算摘要、脱敏回放、拒绝复制资料
+浏览器	资料复制	拒绝复制浏览器资料	chromium	坐标及键盘、确认弹窗、浏览器下载、同工作盘 Node.js 计算摘要、脱敏回放、拒绝复制资料
+浏览器	租户隔离	第二租户不可访问原资料与文件	chromium	第二租户资料与文件隔离、关闭清除临时资料
+浏览器	关闭清理	关闭后清除临时资料	chromium	第二租户资料与文件隔离、关闭清除临时资料
+浏览器会话	视口调整	512MiB实例切换视口后PNG尺寸同步	chromium	512 MiB 实机切换视口，布局 PNG 尺寸校验，修改输入内容后脱敏帧完全相同
+浏览器会话	输入脱敏	改变输入后布局帧相同	chromium	512 MiB 实机切换视口，布局 PNG 尺寸校验，修改输入内容后脱敏帧完全相同
+浏览器会话	录制过滤	密码、查询参数、子文档、私密标记和画布触发跳帧	chromium	密码、查询参数、子文档、私密标记和画布跳帧，归还停止，跨登录访问被拒，主动清除
+浏览器会话	停止录制	归还后不再录制	chromium	密码、查询参数、子文档、私密标记和画布跳帧，归还停止，跨登录访问被拒，主动清除
+浏览器会话	回放隔离	其他登录访问被拒	chromium	密码、查询参数、子文档、私密标记和画布跳帧，归还停止，跨登录访问被拒，主动清除
+浏览器会话	主动清除	清除后记录不可读	chromium	密码、查询参数、子文档、私密标记和画布跳帧，归还停止，跨登录访问被拒，主动清除
+浏览器会话	独立到期	主动采样后按记录期限过期	chromium	布局主动采样和独立到期，换页复用 Cookie 与本地存储，清空资料时拒绝旧版本并回收共享
+浏览器会话	跨页资料	换页保留Cookie及本地存储	chromium	布局主动采样和独立到期，换页复用 Cookie 与本地存储，清空资料时拒绝旧版本并回收共享
+浏览器会话	并发清理	拒绝旧版本清除请求并回收共享	chromium	布局主动采样和独立到期，换页复用 Cookie 与本地存储，清空资料时拒绝旧版本并回收共享
+浏览器会话	Playwright	普通用户运行原生表单操作	chromium	Guest 普通身份运行独立的 Playwright，原生表单、下载和 720×480 截图可由文件接口读取
+浏览器会话	产物读取	文件接口可读下载文件及720×480截图	chromium	Guest 普通身份运行独立的 Playwright，原生表单、下载和 720×480 截图可由文件接口读取
+Linux 桌面	运行身份	专用镜像内以普通用户运行	desktop	桌面专用镜像与普通用户、跨租户和转发拒绝、动作与路径限制
+Linux 桌面	访问隔离	跨租户与转发请求被拒	desktop	桌面专用镜像与普通用户、跨租户和转发拒绝、动作与路径限制
+Linux 桌面	输入校验	拒绝非法动作和路径	desktop	桌面专用镜像与普通用户、跨租户和转发拒绝、动作与路径限制
+Linux 桌面	窗口操作	点击X11窗口并键入，终端可读回	desktop	Linux X11 图形窗口、点击、键入与终端读回
+Linux 桌面	暂停观察	暂停后观察请求被拒	desktop	暂停后拒绝观察请求，恢复同一窗口及未落盘缓冲区
+Linux 桌面	恢复窗口	恢复后同一窗口保留未落盘内容	desktop	暂停后拒绝观察请求，恢复同一窗口及未落盘缓冲区
+Linux 桌面	项目执行	特殊字符路径下从项目目录执行	desktop	项目同目录运行、特殊字符路径、过期版本拒绝执行和提交
+Linux 桌面	版本检查	拒绝过期版本执行与提交	desktop	项目同目录运行、特殊字符路径、过期版本拒绝执行和提交
+Linux 桌面	空闲回收	只读观察不续租，空闲自动暂停	desktop	只读观察不延长实例运行，自动暂停回收计算资源
+网页 IDE	桌面互通	Chromium操作桌面后从同一工作盘读取	desktop	Chromium 操作 Linux 图形桌面，读取同一工作盘
+网页 IDE	项目运行	执行当前项目并核对结果	desktop	IDE 同一项目执行、中文编辑、冲突保留与另存、交互终端工作目录
+网页 IDE	中文编辑	编辑中文后保存	desktop	IDE 同一项目执行、中文编辑、冲突保留与另存、交互终端工作目录
+网页 IDE	冲突另存	发生冲突保留草稿并另存	desktop	IDE 同一项目执行、中文编辑、冲突保留与另存、交互终端工作目录
+网页 IDE	终端目录	交互终端打开项目目录	desktop	IDE 同一项目执行、中文编辑、冲突保留与另存、交互终端工作目录
+网页 IDE	草稿保留	切换工具后草稿仍在	desktop	Linux 桌面、IDE 编辑执行、跨工具保留草稿与离开确认
+网页 IDE	离开确认	带未保存编辑离开时出现确认	desktop	Linux 桌面、IDE 编辑执行、跨工具保留草稿与离开确认
+Agent 样例	编码	执行编码示例并验证程序结果	native-sdk	coding agent
+Agent 样例	模板	构建模板并启动实例	native-sdk	template build and launch
+Agent 样例	浏览器	运行浏览器示例后检查PNG文件头	native-sdk	browser agent PNG
+手册·沙箱操作	创建沙箱	执行原文示例，输出step 1及实例ID	manual-operations	创建沙箱
+手册·沙箱操作	连接沙箱	执行原文示例，读回progress.txt	manual-operations	连接沙箱
+手册·沙箱操作	列出沙箱	执行原文示例，匹配数量为1	manual-operations	列出沙箱
+手册·沙箱操作	终止沙箱	执行原文示例，输出已释放	manual-operations	终止沙箱
+手册·沙箱操作	超时	执行原文示例，输出两个时间点	manual-operations	超时
+手册·沙箱操作	环境变量	执行原文示例，依次输出csv、json、csv	manual-operations	环境变量
+手册·沙箱操作	元数据	执行原文示例，匹配结果为true	manual-operations	元数据
+手册·沙箱操作	Git 集成	执行原文示例，输出Git版本和main分支	manual-operations	Git 集成
+手册·运行工具	运行命令	执行原文示例，输出checked 0	manual-operations	运行命令
+手册·运行工具	命令流式输出	执行原文示例，输出start且退出码0	manual-operations	@exit
+手册·运行工具	后台命令	执行原文示例，行数为2	manual-operations	后台命令
+手册·运行工具	PTY	执行原文示例，输出32行100列	manual-operations	PTY
+手册·运行工具	终止命令	执行原文示例，进程已停止且有ready	manual-operations	终止命令
+手册·运行工具	读写文件	执行原文示例，输出east,west	manual-operations	读写文件
+手册·运行工具	上传和下载文件	执行原文示例，内容一致为true	manual-operations	上传和下载文件
+手册·运行工具	文件元信息	执行原文示例，note.txt大小为6	manual-operations	文件元信息
+手册·运行工具	自定义元数据	执行原文示例，输出demo 1	manual-operations	自定义元数据
+手册·运行工具	监听变化	执行原文示例，先后出现ready和ok	manual-operations	监听变化
+手册·运行工具	运行代码	执行原文示例，页数为5	manual-operations	运行代码
+手册·运行工具	执行上下文	执行原文示例，依次输出4和9	manual-operations	执行上下文
+手册·运行工具	输出结果	执行原文示例，输出56	manual-operations	输出结果
+手册·运行工具	数据分析	执行原文示例，均值为10	manual-operations	数据分析
+手册·运行工具	代码流式输出	执行原文示例，最终值为42	manual-operations	@exit
+手册·运行工具	支持语言	执行原文示例，三种语言均输出42	manual-operations	支持语言
+手册·运行工具	图表与可视化	执行原文示例，生成SVG且三根柱宽为60、140、100	manual-operations	图表与可视化
+手册阅读	主题对照	核对56个对照主题	manual-reader	56 个对照主题
+手册阅读	全文复制	双版本均可复制全文	manual-reader	56 个对照主题
+手册阅读	目录锚点	按目录定位目标章节	manual-reader	56 个对照主题
+手册阅读	全文检索	输入关键词命中目标主题	manual-reader	56 个对照主题
+控制台手册	返回控制台	同标签返回仍保留登录和工作区	manual-web	同标签返回控制台
+控制台手册	标签隔离	新标签不共享原标签状态	manual-web	同标签返回控制台
+控制台手册	目录	核对83篇文章	manual-web	同标签返回控制台
+控制台手册	搜索定位	搜索后跳转锚点并刷新	manual-web	同标签返回控制台
+控制台手册	复制	复制示例与页面内容一致	manual-web	同标签返回控制台
+API 手册	登录	回环邮箱验证可登录	manual-api	回环邮箱登录
+API 手册	工作区	新建并切换工作区	manual-api	回环邮箱登录
+API 手册	配额	查询配额成功	manual-api	回环邮箱登录
+API 手册	密钥	调用密钥接口成功	manual-api	回环邮箱登录
+API 手册	查询示例	执行15项查询成功	manual-api	回环邮箱登录
+API 手册	注销	退出会话成功	manual-api	回环邮箱登录
+API 手册	语法	检查API示例可解析	manual-api	API 示例语法
+控制台接入	js 示例	普通用户在空目录安装并运行控制台原样示例，核对输出	onboarding	js · 以无特权用户
+控制台接入	cli 示例	普通用户在空目录运行控制台原样示例，核对输出	onboarding	cli · 以无特权用户
+控制台接入	mcp 示例	普通用户在空目录安装并运行控制台原样示例，核对输出	onboarding	mcp · 以无特权用户
+E2B 协议	契约清单	核对SDK场景和MCP工具清单	sdk	协议矩阵 ·
+E2B 协议	路由覆盖	实际发出的方法和路径覆盖清单	sdk	SDK 真实请求
+E2B 协议	选项限制	提交不支持的网络、冷启动、只盘暂停或envd选项应被拒	sdk	SDK 拒绝未支持
+E2B 协议	关闭输入	关闭标准输入后命令结束	sdk	SDK 关闭标准输入
+E2B 协议	完整分叉	子实例保留父文件，修改变量不影响父实例	sdk	SDK 关闭标准输入
+E2B 协议	空目录安装	安装基础包与解释器并运行文档示例	sdk	文档示例 ·
+E2B 协议	MCP示例	分别用HTTP和stdio运行文档示例	sdk	文档示例 ·
+解释器指南	目录隔离	不同上下文使用指定目录且互不干扰	interpreter-guide	上下文目录
+解释器指南	重启	重启后重新执行并核对输出	interpreter-guide	上下文目录
+解释器指南	异常	执行错误代码返回异常	interpreter-guide	上下文目录
+解释器指南	图表	下载生成的图表	interpreter-guide	上下文目录
+解释器指南	异步执行	JavaScript等待Promise结果	interpreter-guide	JavaScript Promise
+解释器指南	顶层等待	TypeScript运行顶层await并加载本地模块	interpreter-guide	JavaScript Promise
+解释器指南	Bash	运行Shell示例成功	interpreter-guide	JavaScript Promise
+文件指南	签名直传	限时链接直接传输文件	file-guide	SDK 限时 URL
+文件指南	解压限制	超出解压上限被拒	file-guide	SDK 限时 URL
+文件指南	签名绑定	篡改签名绑定内容被拒	file-guide	SDK 限时 URL
+文件指南	过期	到期后链接失效	file-guide	SDK 限时 URL
+文件指南	撤销	撤销登记链接后请求被拒	file-guide	SDK 限时 URL
+快照指南	名称与标签	按全名与标签查找目标快照	snapshot-guide	SDK 快照全名
+快照指南	分页	翻页列举快照	snapshot-guide	SDK 快照全名
+快照指南	无名快照	不指定名称也能创建	snapshot-guide	SDK 快照全名
+快照指南	独立恢复	销毁源后从快照启动	snapshot-guide	SDK 快照全名
+快照指南	按名删除	通过全名删除快照	snapshot-guide	SDK 快照全名
+E2B 网络 SDK	环境覆盖	创建时覆盖环境变量并核对元数据	network-sdk	创建、环境覆盖、元数据、凭证不回显
+E2B 网络 SDK	凭证保护	响应不回显凭证	network-sdk	创建、环境覆盖、元数据、凭证不回显
+E2B 网络 SDK	Git操作	初始化仓库、配置、提交并检查状态	network-sdk	Git init/config/add/commit/status
+开发指南	团队	调用团队、密钥和配额管理接口成功	team-guide	@exit
+开发指南	命令日志	切换日志开关并验证脱敏、筛选、隔离和删除后检索	logs-guide	@exit
+开发指南	监控	按条件筛选指标并检查资源平均值和峰值	metrics-guide	@exit
+开发指南	模板	创建、查询、修改、删除模板并验证隔离和实例启动	template-api	@exit
+手册原文	快速入门 SDK	运行原文应返回3条记录且第一条为120	manual	SDK
+手册原文	快速入门 CLI	运行原文应打印hello OpenSandbox	manual	CLI
+手册原文	E2B 会话与列表	运行原文应暂停并恢复apple,pear后列举实例	manual	E2B session and list
+手册原文	实践教程续接	运行两轮示例应输出第二轮 batch-07 260	manual	pause and resume
+手册原文	实践教程弹性示例	创建配置弹性上下限的实例并执行连接、监测及释放	manual-scale	PASS VPA
+手册原文	实践教程 MCP	运行工具发现原文应含sandbox_create	manual	MCP
+手册原文	执行工具	执行命令、文件和解释器原文分别检查工作目录、hello及260	manual	commands, files and interpreter
+手册原文	开发参考	运行能力查询、创建和列表原文并找到新实例	manual	capabilities, create and list
+Rust SDK	真实实例	独立 Rust 客户端验证生命周期	rust-sdk	test lifecycle ... ok
+客体进程	晚到读者	单测验证终端最近输出先于退出码返回	guest-test	late_terminal_reader_receives_recent_output_then_exit ... ok
+客体进程	进程表回收	单测验证只回收已排空的进程	guest-test	room_only_evicts_drained_processes ... ok
+客体进程	终端边界	单测校验终端尺寸默认值和边界	guest-test	parses_pty_size_with_defaults_and_bounds ... ok

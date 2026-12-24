@@ -177,6 +177,12 @@ async fn delete_if_match(key: &str, etag: &str) -> Result<()> {
 }
 
 pub(super) async fn run(args: &[String]) -> Result<()> {
+    println!("{}", collect(args, || chrono::Utc::now().timestamp()).await?);
+    Ok(())
+}
+
+// 仅内部传入时钟以验证保留期边界，命令行不提供缩短保留期的入口。
+async fn collect(args: &[String], now: fn() -> i64) -> Result<V> {
     let online = args.first().is_some_and(|s| s == "--online");
     let args = if online { &args[1..] } else { args };
     let apply = match args {
@@ -276,7 +282,7 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
             "数据库缺少对应远端摘要，停止回收"
         );
     }
-    let candidates = plan(&items, &live, chrono::Utc::now().timestamp() - 86400)?;
+    let candidates = plan(&items, &live, now() - 86400)?;
     let token = digest(serde_json::to_vec(&(
         online,
         &ns,
@@ -293,11 +299,7 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
         }
     }
     tx.commit().await?;
-    println!(
-        "{}",
-        json!({"online":online,"applied":apply.is_some(),"plan":token,"live":live.len(),"count":candidates.len(),"bytes":candidates.values().map(|v|v.0).sum::<u64>(),"objects":candidates.keys().collect::<Vec<_>>()})
-    );
-    Ok(())
+    Ok(json!({"online":online,"applied":apply.is_some(),"plan":token,"live":live.len(),"count":candidates.len(),"bytes":candidates.values().map(|v|v.0).sum::<u64>(),"objects":candidates.keys().collect::<Vec<_>>()}))
 }
 
 #[cfg(test)]
