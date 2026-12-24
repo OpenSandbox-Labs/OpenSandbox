@@ -20,12 +20,26 @@ cleanup() {
 trap cleanup EXIT
 cp .state/{pg-user,redis-token,session.key,admin.key,demo.key,other.key,worker.key} "$OPENSANDBOX_STATE/"
 docker compose up -d minio --wait --wait-timeout 90
-docker compose run --rm -T --no-deps init-artifacts
+if [[ ${1:-} == minio-data ]]; then
+  export OPENSANDBOX_ARTIFACT_BUCKET=${OPENSANDBOX_NAMESPACE//_/-}
+fi
+docker compose run --rm -T --no-deps -e BUCKET="$OPENSANDBOX_ARTIFACT_BUCKET" init-artifacts
 for k in artifact-access artifact-secret; do
   docker compose run --rm -T --no-deps --entrypoint cat init-artifacts "/keys/$k" > "$OPENSANDBOX_STATE/$k"
 done
 psql -Xq -v ON_ERROR_STOP=1 -c "CREATE SCHEMA $OPENSANDBOX_NAMESPACE; SET search_path TO $OPENSANDBOX_NAMESPACE" -f src/schema.sql
 export OPENSANDBOX_DATABASE_URL="postgresql://opensandbox:$(cat .state/pg-user)@127.0.0.1:${OPENSANDBOX_PG_PORT:-15432}/opensandbox"
+if [[ ${1:-} == minio-data ]]; then
+  export OPENSANDBOX_INCREMENTAL=1 OPENSANDBOX_GC_EXCLUSIVE="$OPENSANDBOX_ARTIFACT_BUCKET/$OPENSANDBOX_NAMESPACE"
+  psql -Xq -v ON_ERROR_STOP=1 <<SQL
+SET search_path TO $OPENSANDBOX_NAMESPACE;
+INSERT INTO accounts(id,login,title,limits,created) VALUES ('a','a','a','{}',0);
+INSERT INTO teams(id,account,name,plan,created) VALUES ('t','a','t','test',0);
+INSERT INTO objects(id,account,team,kind,name,data,created,updated) VALUES ('probe2','a','t','snapshot','live','{}',0,0);
+SQL
+  cargo test --locked --bin opensandbox minio_data -- --ignored --nocapture
+  exit 0
+fi
 cargo test --locked --bin opensandbox gc_live_object -- --ignored
 gc(){ "$bin" artifact gc "$@"; }
 if gc; then exit 1; fi

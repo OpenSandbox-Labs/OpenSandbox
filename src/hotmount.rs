@@ -149,19 +149,33 @@ pub fn unbind(e: &Engine, sid: &str, m: &Mount) -> Result<()> {
     release(&endpoint(e, sid, m)?)
 }
 
+// 实例退出后，gofer 可能仍短暂持有挂载引用。仅退出清理重试，在线撤卷仍立即拒绝占用。
+// 超过约一秒仍返回原错误，由回收任务接管，绝不强制卸载或提前归还配额。
+fn release_after_stop(target: &Path) -> Result<()> {
+    for delay in [10, 20, 40, 80, 160, 320, 400] {
+        match release(target) {
+            Err(err) if err.reason == "volume_busy" => {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    release(target)
+}
+
 pub fn detach(e: &Engine, sid: &str) -> Result<()> {
     let root = e.bundle(sid).join("hot");
     let stage = e.bundle(sid).join("hot-pending");
     if stage.try_exists()? {
-        release(&stage)?;
+        release_after_stop(&stage)?;
     }
     if root.try_exists()? {
         if disk::mounted(&root) {
             for entry in fs::read_dir(&root)? {
-                release(&entry?.path())?;
+                release_after_stop(&entry?.path())?;
             }
         }
-        release(&root)?;
+        release_after_stop(&root)?;
     }
     Ok(())
 }
