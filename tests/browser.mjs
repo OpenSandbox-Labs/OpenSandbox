@@ -94,7 +94,7 @@ async function checkPools(admin){
   await nav(admin,'告警与值班')
   await checkRegion(admin)
   await nav(admin,'资源池与节点')
-  await text(admin,'本机 gVisor 执行池 · pool-local')
+  await text(admin,'gVisor 执行池 · pool-local')
   // 固定操作列可能覆盖数值，DOM 仍然能读到全文。按实际渲染边界验证两项读数均可见。
   const memory = admin.getByRole('columnheader',{name:'内存分配 / 实耗',exact:true})
   await memory.waitFor()

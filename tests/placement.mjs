@@ -57,7 +57,7 @@ async function inspectBrowser(node,pool){
 
     await page.goto(root+'/admin/pools?tab=pools&q='+pool.id)
     await button(pool.name).click()
-    await details.getByText('本机 gVisor · systrap',{exact:true}).waitFor()
+    await details.getByText('gVisor · '+node.health.placement.profile.platform,{exact:true}).waitFor()
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=window.innerWidth))
     assert.deepEqual(faults,[])
   } finally {
