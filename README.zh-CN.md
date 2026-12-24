@@ -2,11 +2,24 @@
 
 # OpenSandbox
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json)
+[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [Roadmap](#roadmap)
 
 OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 gVisor 中执行命令和代码，拥有独立工作目录。智能体可以暂停沙箱，稍后通过同一个沙箱 ID 接着工作。管控服务和 Worker 均使用 Rust 编写。
 
 一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM 或 Kubernetes 集群。
+
+## 核心特性
+
+| 能力 | 工作方式 |
+| --- | --- |
+| **毫秒级预热启动** | 提前分发 OCI 模板，预热空白实例。两次命中预热池的创建请求均低于 **250 ms**。 |
+| **Serverless 弹性** | 设定 CPU 和内存上下限，Worker 根据本机负载自动调整资源。空闲时可暂停，下一次访问时唤醒。 |
+| **暂停与恢复** | 浅暂停冻结进程，深暂停将内存和工作盘保存为加密检查点并释放计算资源。通过原沙箱 ID 恢复会话。 |
+| **隔离与凭证注入** | gVisor 隔离执行环境，无需 KVM。Worker 仅向匹配规则的 HTTP(S) 请求注入凭证，沙箱代码无需持有密钥。 |
+| **E2B 兼容** | 使用 E2B SDK 执行命令、读写文件、运行代码并重连会话。 |
+| **存储与运维** | Compose 自带 MinIO，存储模板与快照。通过控制台管理节点、工作区和配额，通过 Prometheus 与 Grafana 观测运行状态。 |
+
+[启动实测](tests/builds.mjs)在同一台 Linux 主机上对比了两次运行。启用 MinIO 时，按需创建为 **406 ms**，命中预热池为 **109 ms**。使用本地存储时分别为 **675 ms** 和 **238 ms**。计时从客户端发起创建请求到收到响应，不含预热准备和首条命令。每种配置各测一次，仅供参考。
 
 ## Docker Compose
 
@@ -48,15 +61,22 @@ unset E2B_API_KEY
 
 预期输出为 `count=3`。[示例脚本](tests/quickstart.mjs) 会在 `finally` 中释放沙箱。具体支持范围和限制请查阅 [E2B 兼容性矩阵](protocol-support.json)。
 
-## 功能
+## Roadmap
 
-| 模块 | 能力 |
-| --- | --- |
-| 任务执行 | 执行命令、使用终端、读写文件，在同一解释器上下文中多次运行代码。 |
-| 会话管理 | 设置超时、暂停与重连、创建快照、挂载存储卷。 |
-| 计算资源 | 提前分发模板制品，预热空白实例，在配置范围内调整 CPU 和内存。 |
-| 网络访问 | 控制 HTTP(S) 出站目标，在 Worker 代理注入请求头，按授权预览沙箱服务端口。 |
-| 平台运维 | 管理工作区密钥和配额、纳管节点、查询事件，通过 Prometheus 和 Grafana 监控服务。 |
+勾选项已合入 `main`。版本号为后续规划，已发布版本请查看 [Releases](https://github.com/OpenSandbox-Labs/OpenSandbox/releases)。
+
+- [x] E2B SDK、CLI、gVisor 隔离、终端、文件操作与有状态代码解释器
+- [x] OCI 模板、节点缓存、实例预热池与 MinIO 加密检查点
+- [x] Serverless CPU 与内存自动伸缩、闲时暂停与按需唤醒
+- [x] HTTP(S) 出站规则、凭证注入和端口授权预览
+- [x] Worker 纳管、工作区配额、事件审计、Prometheus 与 Grafana
+- [ ] **v0.2** 透明出网、TCP/UDP 策略与 DNS 管控
+- [ ] **v0.2** 连接池、HTTP/2、WebSocket、长连接 SSE 和流式上传
+- [ ] **v0.2** 带宽限制、流量计量与单会话网络诊断
+- [ ] **v0.3** 支持 Dockerfile 构建，从 Docker Hub 和 OCI Registry 导入镜像
+- [ ] **v0.4** 跨节点恢复会话，节点故障时自动接管
+- [ ] **v0.5** 镜像按需加载、增量检查点与块级去重
+- [ ] **v1.0** 分片调度、管控面和数据库故障切换、持续负载验证
 
 ## 系统架构
 

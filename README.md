@@ -2,11 +2,24 @@
 
 # OpenSandbox
 
-English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json)
+English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json) · [Roadmap](#roadmap)
 
 OpenSandbox is a self-hosted sandbox runtime for AI agents. It runs commands and code in gVisor, gives each session a private workspace, and lets an agent reconnect after a pause. The control plane and worker are written in Rust.
 
 Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires neither KVM nor a Kubernetes cluster.
+
+## Core features
+
+| Capability | How it works |
+| --- | --- |
+| **Millisecond warm starts** | Distribute OCI templates ahead of time and keep blank sandboxes ready. Both measured warm-pool creates completed in **under 250 ms**. |
+| **Serverless scaling** | Set CPU and memory limits. The worker adjusts resources to local demand, pauses idle sessions and wakes them on access. |
+| **Pause and resume** | Freeze processes for short waits. For longer pauses, encrypt memory and workspace data, release compute and reconnect with the same sandbox ID. |
+| **Isolation and credentials** | Run behind gVisor without KVM. The worker injects credentials into matching HTTP(S) requests so agent code can call services without holding the key. |
+| **E2B compatibility** | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. |
+| **Storage and operations** | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
+
+[Startup measurements](tests/builds.mjs) on one Linux host took **406 ms on demand and 109 ms warm** with MinIO, and **675 ms on demand and 238 ms warm** with local storage. Each pair is a single run timed from the client’s create request to its response. Timing excludes pool preparation and the first command.
 
 ## Docker Compose
 
@@ -48,15 +61,22 @@ unset E2B_API_KEY
 
 Expected output is `count=3`. The [runnable example](tests/quickstart.mjs) releases its sandbox in a `finally` block. See the [compatibility matrix](protocol-support.json) for supported E2B operations and limitations.
 
-## What you can do
+## Roadmap
 
-| Area | Capabilities |
-| --- | --- |
-| Execution | Run commands, use a terminal, read and write files, and execute code in a persistent interpreter context. |
-| Sessions | Set timeouts, pause and reconnect, take snapshots, and attach storage volumes. |
-| Compute | Pre-distribute template artifacts, reserve warm instances, and adjust CPU and memory within configured limits. |
-| Networking | Allow selected HTTP(S) destinations, inject headers at the worker proxy, and preview authorized service ports. |
-| Operations | Manage workspace keys and quotas, register workers, review events, and monitor the service with Prometheus and Grafana. |
+Checked items are available on `main`. Version targets are tentative. See [Releases](https://github.com/OpenSandbox-Labs/OpenSandbox/releases) for published builds.
+
+- [x] E2B SDK, CLI, gVisor isolation, terminal, files and persistent interpreters
+- [x] OCI templates, worker cache, warm pools and encrypted checkpoints in MinIO
+- [x] Serverless CPU and memory scaling, idle pause and automatic wake-up
+- [x] HTTP(S) egress rules, credential injection and authorized port previews
+- [x] Worker enrollment, workspace quotas, audit events, Prometheus and Grafana
+- [ ] **v0.2** Transparent egress, TCP/UDP policies and DNS controls
+- [ ] **v0.2** Connection pooling, HTTP/2, WebSocket, long-lived SSE and streaming uploads
+- [ ] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
+- [ ] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
+- [ ] **v0.4** Restore sessions on another worker and automate failover after node loss
+- [ ] **v0.5** Lazy image loading, incremental checkpoints and block deduplication
+- [ ] **v1.0** Sharded scheduling, control plane and database failover, sustained load tests
 
 ## How it works
 
