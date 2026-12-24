@@ -16,7 +16,7 @@ docker compose exec api opensandbox link
 docker compose exec api opensandbox admin
 ```
 
-The default image is `opensandboxlabs/opensandbox:v0.1.0`. To try unreleased changes, [build from source](docs/compose.md#build-from-source). To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
+The default image is `opensandboxlabs/opensandbox:v0.1`. To try unreleased changes, [build from source](docs/compose.md#build-from-source). To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
 
 ## Quickstart
 
