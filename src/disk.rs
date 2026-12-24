@@ -1,4 +1,5 @@
 //! 节点专属工作盘和 cgroup v2。路径只由服务生成的 ID 组成。
+pub(crate) mod reclaim;
 use crate::model::*;
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};

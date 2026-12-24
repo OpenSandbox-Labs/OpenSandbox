@@ -1,4 +1,9 @@
 //! 只接收调度器已授权的清单摘要。镜像由 umoci 构建和解包，租户命令不进入宿主 shell。
+#[path = "incremental.rs"]
+mod incremental;
+#[path = "lazy.rs"]
+mod lazy;
+
 use crate::{
     artifact,
     model::{Config, Fault},
@@ -74,13 +79,13 @@ fn publish(layout: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn pull(layout: &Path, id: &str) -> Result<()> {
+fn pull(cache: &Path, layout: &Path, id: &str) -> Result<()> {
     let blobs = layout.join("blobs/sha256");
     fs::create_dir_all(&blobs)?;
     let path = blobs.join(id);
-    artifact::get(&key(id), &path, id)?;
+    incremental::fetch(cache, &blobs, id)?;
     for hash in children(&read(&path)?)? {
-        artifact::get(&key(hash), &blobs.join(hash), hash)?;
+        incremental::fetch(cache, &blobs, hash)?;
     }
     // 索引只指向已验证的指定清单，不能让桶内可变标签决定实际执行的版本。
     fs::write(
@@ -130,7 +135,7 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     sha(id)?;
     let layouts = cache.join("oci");
     let roots = cache.join("images");
-    if build.is_none() && roots.join(id).is_dir() {
+    if build.is_none() && lazy::ready(&roots.join(id)) {
         return Ok(id.into());
     }
     fs::create_dir_all(&layouts)?;
@@ -139,12 +144,24 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     // 同一主机的多个 Worker 可能并发回填；临时目录与目标同盘，发布时只做 rename。
     let lock = fs::File::open(&layouts)?;
     lock.lock()?;
+    if build.is_none() {
+        if lazy::ready(&roots.join(id)) {
+            return Ok(id.into());
+        }
+        if remote() {
+            match lazy::mount(cache, id) {
+                Ok(true) => return Ok(id.into()),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(image = id, error = %e, "按需挂载失败，回退 OCI"),
+            }
+        }
+    }
     let base = layouts.join(id);
     let tmp = tempfile::tempdir_in(cache)?;
     let layout = tmp.path().join("layout");
     if !base.exists() {
         ensure!(remote(), "缺少本地 OCI 镜像");
-        pull(&layout, id)?;
+        pull(cache, &layout, id)?;
         fs::rename(&layout, &base)?;
     }
     let target = if let Some(rev) = build {
@@ -191,9 +208,12 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     } else {
         id.to_owned()
     };
-    if !roots.join(&target).exists() {
+    if !lazy::ready(&roots.join(&target)) {
         let bundle = tmp.path().join("bundle");
-        if build.is_some() && roots.join(id).exists() {
+        if build.is_some()
+            && lazy::ready(&roots.join(id))
+            && !cache.join("lazy-pins").join(id).exists()
+        {
             // 仅标签变化，文件树完全相同。复用只读 inode，避免每个模板重复解压整个基础层。
             ensure!(
                 Command::new("cp")

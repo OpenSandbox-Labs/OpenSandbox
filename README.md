@@ -75,9 +75,11 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
 - [x] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
 - [x] **v0.3** [Rust SDK](docs/sdk.md), CLI and [VS Code remote development](docs/vscode.md)
-- [x] **v0.4** Restore sessions on another worker and automate failover after node loss
-- [ ] **v0.5** Lazy image loading, incremental checkpoints and block deduplication
-- [ ] **v1.0** Sharded scheduling, control plane and database failover, sustained load tests
+- [x] **v0.4** On-demand takeover of paused remote checkpoints within a pool after worker loss
+- [x] **v0.4** [Pool overcommit, shard selection and packing](docs/scheduling.md), [replicated APIs and database failover](docs/ha.md)
+- [x] **v0.5** [Lazy mounts and layer reuse](docs/lazy.md), [incremental checkpoints, block deduplication and offline GC](docs/incremental.md)
+- [x] **v0.5** [Cold page reclamation and scaling cooldown](docs/memory-reclaim.md)
+- [ ] **v1.0** Sustained load and cross-host fault exercises
 
 ## How it works
 

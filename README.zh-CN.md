@@ -75,9 +75,11 @@ unset E2B_API_KEY
 - [x] **v0.2** 带宽限制、流量计量与单会话网络诊断
 - [x] **v0.3** 支持 Dockerfile 构建，从 Docker Hub 和 OCI Registry 导入镜像
 - [x] **v0.3** [Rust SDK](docs/sdk.md)、CLI 和 [VS Code 远程开发](docs/vscode.md)
-- [x] **v0.4** 跨节点恢复会话，节点故障时自动接管
-- [ ] **v0.5** 镜像按需加载、增量检查点与块级去重
-- [ ] **v1.0** 分片调度、管控面和数据库故障切换、持续负载验证
+- [x] **v0.4** 同池 Worker 失联后按需接管已暂停的远端检查点
+- [x] **v0.4** [资源池独立超卖、分片调度与压实](docs/scheduling.md)，[多副本控制面和数据库切换](docs/ha.md)
+- [x] **v0.5** [按需挂载与增量分发](docs/lazy.md)、[增量快照、块级去重与离线回收](docs/incremental.md)
+- [x] **v0.5** [冷页主动回收与弹性冷却](docs/memory-reclaim.md)
+- [ ] **v1.0** 持续负载与跨主机故障演练
 
 ## 系统架构
 
