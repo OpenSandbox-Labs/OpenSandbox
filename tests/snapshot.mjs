@@ -17,18 +17,12 @@ const js = async (box, code) => (await box.runCode(code, { language: 'javascript
 const fails = (promise, status) => assert.rejects(promise, e => e.status === status)
 const volume = await u.ui('volumes', { name: 'shared-' + suffix, sizeMB: 32 })
 const mount = { name: volume.id, path: '/mnt/data', subPath: 'reports/today', readOnly: true }
-const onCluster = process.env.OPENSANDBOX_EXECUTOR === 'kubernetes'
 const seed = await Sandbox.create({ ...u.opts, volumeMounts: { '/mnt/shared': volume.id } })
 await seed.commands.run('mkdir -p /mnt/shared/reports/today; echo first >/mnt/shared/reports/today/note; echo parent >/mnt/shared/reports/other; ln -s reports /mnt/shared/alias')
 for (const subPath of ['/tmp', 'reports/..', '../x', 'reports//today']) {
   await fails(u.api('/sandboxes', { volumeMounts: [{ ...mount, subPath }] }), 400)
 }
 await fails(outsider.api('/sandboxes', { volumeMounts: [mount] }), 404)
-if (onCluster) {
-  // ACK 各 Pod 有自己的挂载。写者先交回最新副本，读者才可以取走它。
-  await fails(u.api('/sandboxes', { volumeMounts: [mount] }), 409)
-  assert.ok(await seed.pause({requestTimeoutMs:200000}))
-}
 await fails(u.api('/sandboxes', { metadata: { name: 'symlink-' + suffix }, volumeMounts: [{ ...mount, subPath: 'alias/today' }] }), 409)
 assert.ok(!(await u.ui('sandboxes')).some(r => r.metadata?.name === 'symlink-' + suffix))
 
@@ -40,10 +34,7 @@ const background = await u.ui('sandboxes/' + sid + '/tool', { type: 'background'
 assert.equal(await js(source, 'let memoryValue = 42; memoryValue'), '42')
 await source.commands.run('set -eu; test ! -e /mnt/data/../other; test "$(cat /mnt/data/note)" = first; printf %s "$TEST_TOKEN" >proof; ln proof hardlink; ln -s proof symlink; touch /tmp/volatile')
 await assert.rejects(source.commands.run('echo forbidden > /mnt/data/note'))
-if (onCluster) {
-  assert.equal((await source.commands.run('cat /mnt/data/note')).stdout, 'first\n')
-  await fails(u.api('/sandboxes/'+seed.sandboxId+'/resume', {}), 409)
-} else assert.equal((await seed.commands.run('cat /mnt/shared/reports/today/note')).stdout, 'first\n')
+assert.equal((await seed.commands.run('cat /mnt/shared/reports/today/note')).stdout, 'first\n')
 console.log('PASS 持久卷子目录只读交接，拒绝穿越、软链接替换和跨工作区挂载')
 
 const cold = await source.createSnapshot({ name: 'cold-' + suffix + ':v1', mode: 'filesystem' })
@@ -94,7 +85,6 @@ console.log('PASS 受保护快照目录脱敏、未授权修改和恢复被拒�
 await source.commands.run('echo changed >proof')
 assert.equal(await source.pause({requestTimeoutMs:200000}), true)
 // 快照中的挂载引用必须在下一次恢复时读取最新版本，而非沿用暂停时的副本。
-if (onCluster) await u.api('/sandboxes/'+seed.sandboxId+'/resume', {})
 await seed.commands.run('echo second >/mnt/shared/reports/today/note')
 await seed.kill()
 const parked = join(dir, sid, 'snapshot')

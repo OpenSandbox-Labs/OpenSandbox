@@ -1,53 +1,55 @@
-# 资源池、分片和多副本调度
+# Pools, shards and scheduling across API replicas
 
-管理员可将多个独立 gVisor Worker 加入同一个资源池。进入内部值班台查看节点在线状态和资源池探测结果。也可通过管理员会话调用以下接口。
+[Home](../README.md) · [简体中文](scheduling.zh-CN.md)
 
-| 操作 | 接口 | 参数 |
+Administrators can group independent gVisor workers in one pool. Inspect node status and pool connectivity in the operations console or use these endpoints with an administrator session.
+
+| Operation | Endpoint | Parameters |
 | --- | --- | --- |
-| 建池 | POST /admin/api/pools | `{"name":"构建池","kind":"gvisor"}` |
-| 查询节点版本 | GET /admin/api/pools | 从目标节点读取 `revision`、`limits`、`mode` |
-| 加入池并设置策略 | PATCH /admin/api/nodes/{node} | `{"revision":3,"reason":"加入构建池","pool":"<池 ID>","limits":{"shard":1,"reservePercent":20}}` |
-| 检查连通性 | POST /admin/api/pools/{pool}/check | `{}` |
-| 选择资源池 | POST /sandboxes | 使用租户凭据，传 `{"poolID":"<池 ID>","timeout":300}` |
-| 排空 | POST /admin/api/nodes/{node}/drain | `{"revision":4,"confirm":"<节点 ID>","reason":"主机维护"}` |
-| 恢复接单 | PATCH /admin/api/nodes/{node} | `{"revision":5,"mode":"ready","reason":"维护完成"}` |
+| Create pool | POST /admin/api/pools | `{"name":"Build pool","kind":"gvisor"}` |
+| Read revision | GET /admin/api/pools | Read the node's `revision`, `limits` and `mode` |
+| Assign and configure | PATCH /admin/api/nodes/{node} | `{"revision":3,"reason":"Join build pool","pool":"<pool ID>","limits":{"shard":1,"reservePercent":20}}` |
+| Probe | POST /admin/api/pools/{pool}/check | `{}` |
+| Select pool | POST /sandboxes | Use tenant credentials with `{"poolID":"<pool ID>","timeout":300}` |
+| Drain | POST /admin/api/nodes/{node}/drain | `{"revision":4,"confirm":"<node ID>","reason":"Maintenance"}` |
+| Resume admissions | PATCH /admin/api/nodes/{node} | `{"revision":5,"mode":"ready","reason":"Maintenance complete"}` |
 
-示例版本号应替换为查询到的当前值。改池和设置资源限制需要内部管理员权限。节点仍关联实例、卷或快照时拒绝改池。排空先停止新分配，再暂停空闲实例，包括后台任务在内的忙碌实例需要稍后重试。检查返回的 paused、skipped 和 failed 三组 ID 后再决定是否下线。
+Replace example revisions with current values. Pool changes and limits require internal administrator access. Nodes with instances, volumes or snapshots cannot change pools. Drain stops admissions before pausing idle instances. Retry busy instances including those with background jobs. Review paused, skipped and failed IDs before taking a node offline.
 
-## 一次创建如何选节点
+## How placement works
 
-1. 账号与工作区配额先在 PostgreSQL 中核验。显式 poolID 限定授权池，容量不足时不会借用其他池。省略时允许从所有授权可用池中挑选，最终池写入实例。卷、快照和本地制品的节点亲和约束保持有效。
-2. 每个节点可配置整数 shard，范围 0 到 255，默认 0。工作区 ID 与分片号经 PostgreSQL 哈希排序，分数高的分片优先。同一工作区在多个 API 副本上使用相同排序。分片是选址偏好，故障、锁竞争或容量不足时可转到其他合格分片，租户隔离仍由授权与配额保证。
-3. 片内优先选择有当前版本镜像缓存的节点，随后按活跃实例数降序填充，节点 ID 用来打破平局。这样可以保留空闲节点供后续排空。策略只影响之后的分配，不会主动搬迁正在运行的进程。
-4. reservePercent 是节点为扩容和恢复保留的百分比，整数 0 到 90，默认 0。新建和预热时，CPU、内存、磁盘分别按池级超卖折算后的调度容量再乘以剩余比例。已有实例唤醒与在线扩容可使用保留量。并发槽位、物理剩余内存和存储检查仍独立生效。
-5. 不同账号可并发调度。同账号的总配额变更由账号行锁串行化。首轮跳过被锁定的候选，其他节点都不可用时再等待并重新核验。候选不合适会回滚保存点并释放行锁。成功后节点锁持续到实例和准入记录一同提交，启动客体时已释放数据库锁。多个 API 实例共用这一套数据库状态。
+1. PostgreSQL checks account and workspace quotas. Explicit poolID restricts placement to that authorized pool even at capacity. Otherwise any available authorized pool is eligible. The instance records the selected pool. Volume, snapshot and local artifact affinity still apply.
+2. Node shard is an integer from 0 to 255, default 0. PostgreSQL hashes workspace ID and shard number to rank shards consistently across API replicas, highest first. Failure, lock contention or insufficient capacity can shift placement to another eligible shard. Authorization and quotas enforce tenant isolation.
+3. Within a shard, prefer nodes caching the current image version, then pack by descending active instance count with node ID as tiebreaker. This leaves idle nodes available for draining. Existing processes stay in place.
+4. reservePercent reserves 0–90% for growth and recovery, default 0. Creation and prewarming apply the remaining fraction to each pool-adjusted CPU, memory and disk capacity. Wake and live expansion can use reserves. Concurrent slots, free physical memory and storage checks still apply independently.
+5. Accounts schedule concurrently. Account row locks serialize total quota changes. The first pass skips locked candidates, waiting and rechecking only when alternatives fail. Rolling back a savepoint releases an unsuitable candidate's lock. The selected node remains locked until the instance and admission record commit together. Locks are released before guest startup. All API replicas share database state.
 
-## 故障边界与验证
+## Failure boundaries and verification
 
-正常暂停仍在原节点恢复。失联后，只有已暂停并持有完整远端检查点的实例才能在连接或允许自动唤醒的调用时改选同池、同恢复密钥域的 Worker。心跳超时且原节点 PostgreSQL 任期锁已释放才允许切换。已发送但结果未知的写请求不会重放。绑定卷、快照源、子任务输入或 OCI 应用挂载的实例保留原归属。
+Paused instances normally resume on their original node. After contact loss, only paused instances with complete remote checkpoints can move on connect or an auto-wake call. The replacement must share the pool and recovery key domain. The original heartbeat must expire and its PostgreSQL ownership lock must be released. Writes with unknown results are never replayed. Volume, snapshot source, child input and OCI application mount bindings preserve ownership.
 
-在 Linux 测试机准备好调试二进制、gVisor 镜像、PostgreSQL 和 Redis 后，从仓库根执行以下脚本。每组使用独立测试命名空间。
+Prepare debug binaries, gVisor images, PostgreSQL and Redis on a Linux test host. Run from the repository root. Each group uses a separate test namespace.
 
 ```bash
 bash tests/fleet.sh scheduling
 bash tests/fleet.sh
-# 已配置共享 S3 制品存储和镜像后
+# After configuring shared S3 artifact storage and images
 bash tests/fleet.sh failover
 ```
 
-第一组验证同池压实、余量、分片互换、排空回退、跨账号并发与双副本幂等。第二组验证池授权、在途操作与维护。第三组使用 SIGSTOP 和 SIGKILL 区分心跳丢失与任期终止。均为同机多进程验收，不能据此判断跨宿主性能或生产容量。
+The first group checks packing, reserves, shard changes, drain fallback, cross-account concurrency and dual-replica idempotency. The second checks pool authorization, in-flight operations and maintenance. The third distinguishes heartbeat loss from ownership termination with SIGSTOP and SIGKILL. These single-host process tests cannot establish cross-host performance or production capacity.
 
-## 设置节点池超卖比
+## Configure pool overcommit
 
-在管理员控制台打开资源池，新建或编辑 gVisor 池。CPU 可设 1 至 16 倍，内存、磁盘可设 1 至 4 倍，支持小数，默认均为 1。三个值一起提交。示例请求使用管理员会话。
+Create or edit a gVisor pool in the administrator console. Submit all three multipliers together. CPU accepts 1–16 and memory and disk accept 1–4. Fractions are supported and defaults are 1. The example requires an administrator session.
 
 ```http
 PATCH /admin/api/pools/pool-local
 Content-Type: application/json
 
-{"overcommit":{"cpu":2,"memory":1.25,"disk":1.5},"reason":"批处理池容量调整"}
+{"overcommit":{"cpu":2,"memory":1.25,"disk":1.5},"reason":"Adjust batch pool capacity"}
 ```
 
-例如一台节点登记 8 核、32 GiB 内存、200 GiB 磁盘，折算后最多承诺 16 核、40 GiB、300 GiB。如果节点预留 20%，新建准入分别按 12.8 核、32 GiB、240 GiB 检查。并发槽位和租户配额不变。调低比例后保留已有会话，容量恢复前拒绝超过新上限的分配。指定 poolID 时仅在该池内选址。
+For a node with 8 cores, 32 GiB RAM and 200 GiB disk, these settings permit commitments of 16 cores, 40 GiB and 300 GiB. Reserving 20% leaves 12.8 cores, 32 GiB and 240 GiB for new admissions. Slots and tenant quotas stay unchanged. Lowering ratios preserves sessions and blocks excess admissions until capacity returns. Explicit poolID restricts placement to that pool.
 
-超卖不会增加物理资源。按工作负载的峰值相关性分池，先以 1 倍运行，观察实际内存压力、磁盘余量和分配水位后逐步调整。不要让同一批会同步冲高的作业耗尽宿主机。
+Physical capacity stays fixed. Separate workloads with correlated peaks. Start at 1× and monitor memory pressure, free disk and allocation levels before gradually increasing ratios. Avoid synchronous bursts that could exhaust the host.

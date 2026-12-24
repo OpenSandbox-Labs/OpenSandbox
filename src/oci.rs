@@ -173,14 +173,13 @@ pub async fn pin(
         return Err(Fault::conflict("模板应用层与发布记录不一致"));
     }
     // 旧版导入只有源节点可用。共享归档存在后才解除硬绑定，卷与快照依旧锁定原节点。
-    if !crate::ack::enabled()
-        && sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM image_blobs WHERE team=$1 AND digest=$2)",
-        )
-        .bind(team)
-        .bind(digest)
-        .fetch_one(&mut **tx)
-        .await?
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM image_blobs WHERE team=$1 AND digest=$2)",
+    )
+    .bind(team)
+    .bind(digest)
+    .fetch_one(&mut **tx)
+    .await?
     {
         return Ok(None);
     }

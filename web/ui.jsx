@@ -1,3 +1,4 @@
+import errors from "./errors.en.json"
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@openai/apps-sdk-ui/components/Button"
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox"
@@ -54,7 +55,10 @@ export async function api(path, body, method = body == null ? "GET" : "POST", he
     location.replace("/sandbox/instances")
   }
   if (!res.ok) {
-    const e = new Error(data?.message || "请求失败，HTTP " + res.status)
+    // 只翻译服务错误，不改写租户内容、用户输入和命令输出。
+    const message = data?.message
+    const detail = document.documentElement.lang==="en" && /[一-龥]/u.test(message) ? errors[message] : message
+    const e = new Error(detail || "请求失败，HTTP " + res.status)
     e.requestID = res.headers.get("x-request-id")
     e.status = res.status
     throw e
@@ -104,7 +108,7 @@ export function useData(path, seconds = 0) {
 }
 
 export const now = () => Date.now() / 1000
-export const fmt = (v, decimals = 1) => v == null || !Number.isFinite(+v) ? "—" : Number(v).toLocaleString("zh-CN", { maximumFractionDigits: decimals })
+export const fmt = (v, decimals = 1) => v == null || !Number.isFinite(+v) ? "—" : Number(v).toLocaleString(document.documentElement.lang, { maximumFractionDigits: decimals })
 export const pct = v => v == null ? "—" : fmt(v * 100) + "%"
 export const mb = v => v == null ? "—" : v >= 1024 ? fmt(v / 1024, 2) + " GiB" : fmt(v) + " MiB"
 export const bytes = v => v == null ? "—" : v < 1024 ? v + " B" : v < 1048576 ? fmt(v / 1024) + " KiB" : mb(v / 1048576)
@@ -262,7 +266,7 @@ export function Table({ rows, columns, empty, rowKey, size = 12, fixedLast = fal
   const orderBy = sort && cols[sort.col]?.[2]
   const data = orderBy ? [...rows].sort((a,b) => {
     const x = orderBy(a), y = orderBy(b)
-    return sort.dir * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "zh-CN", {numeric: true}))
+    return sort.dir * (typeof x === "number" ? x - y : String(x).localeCompare(String(y), document.documentElement.lang, {numeric: true}))
   }) : rows
   const sticky = i => fixedLast && i === cols.length - 1 ? " md:sticky md:right-0 md:bg-surface" : ""
   return <div className="min-w-0">

@@ -291,25 +291,8 @@ async function outage(){
   console.log('PASS 重试使用相同事件键，恢复 Worker 和采集器后各收到一次恢复，待重试数归零')
 }
 
-async function verifyDashboardMigration(){
-  // 只切换临时监控的看板配置，沿用同一个 Grafana 数据库，执行器和采集器不访问集群。
-  const check=async status=>{
-    monitorPid('grafana')
-    const headers={authorization:'Basic '+Buffer.from('opensandbox-admin:'+local('grafana.key')).toString('base64')}
-    const res=await fetch(grafana+'/api/dashboards/uid/opensandbox-ack',{headers,redirect:'error',signal:AbortSignal.timeout(8000)})
-    assert.equal(res.status,status)
-  }
-  await check(404)
-  run('env','OPENSANDBOX_EXECUTOR=kubernetes','bash','deploy/monitor.sh','restart')
-  await check(200)
-  run('bash','deploy/monitor.sh','restart')
-  await check(404)
-  console.log('PASS 本机新装无 ACK 看板，启用后可读，切回本机后旧看板已移除')
-}
-
 let sid
 try{
-  await verifyDashboardMigration()
   await verifyTargets()
   const box=await tenant.api('/sandboxes',{timeout:300,metadata:{note:'private-monitor-fixture'}})
   sid=box.sandboxID

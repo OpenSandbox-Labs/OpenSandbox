@@ -383,7 +383,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
             if let Some(pool) = config.pool.as_deref() {
                 crate::placement::affinity(pool, origin.pool.as_deref())?;
             }
-            // VPA 实际 CPU 可能精确到毫核，恢复时只比对显式覆盖，不按新建规格步长复验。
+            // 实际 CPU 可能精确到毫核，恢复时只比对显式覆盖，不按新建规格步长复验。
             if b.get("cpuCount")
                 .is_some_and(|v| v.as_f64() != Some(origin.shape.cpu))
                 || b.get("memoryMB")

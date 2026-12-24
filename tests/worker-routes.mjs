@@ -1,4 +1,4 @@
-// 复用隔离测试库和 Guest 镜像，脚本自行启动并关闭专属服务。不同回环地址模拟不同 Pod。
+// 复用隔离测试库和 Guest 镜像，脚本自行启动并关闭专属服务。不同回环地址模拟不同进程。
 import assert from 'node:assert/strict'
 import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {createServer} from 'node:net'
@@ -103,7 +103,7 @@ try{
   await launch('worker',{OPENSANDBOX_WORKER_BIND:worker},'http://'+worker+':'+port)
   const routes=JSON.stringify({[node]:worker})
   await launch('serve',{OPENSANDBOX_PORT:env.OPENSANDBOX_PORT,OPENSANDBOX_WORKER_ROUTES:routes},env.OPENSANDBOX_URL)
-  // 第三个进程模拟独立 API Pod，只读取当前隔离环境的测试密钥与共享数据库，不接触 Worker 工作盘。
+  // 第三个进程模拟独立 API 副本，只读取当前隔离环境的测试密钥与共享数据库，不接触 Worker 工作盘。
   const key=file=>encodeURIComponent(readFileSync(state+'/'+file,'utf8').trim())
   const origin='http://'+loop+':'+independent
   await launch('serve',{OPENSANDBOX_PORT:String(independent),OPENSANDBOX_TLS_PORT:String(tls),OPENSANDBOX_STATELESS_API:'1',

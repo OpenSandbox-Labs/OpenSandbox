@@ -2,7 +2,6 @@
 mod blocks;
 mod keys;
 pub mod remote;
-mod stream;
 use crate::{disk, model::*};
 use hmac::{Hmac, Mac};
 pub use keys::{command, domain, prepare_worker};
@@ -107,7 +106,6 @@ fn tar(dir: &Path) -> Command {
     archive(cmd, dir)
 }
 
-// 单机与 Pod 采用相同的归档参数和块格式，控制器仅对管道中的字节流做认证和密封。
 fn archive(mut cmd: Command, dir: &Path) -> Command {
     cmd.args(["-k", "5s", "90s", "/usr/bin/tar", "--numeric-owner", "-C"])
         .arg(dir)

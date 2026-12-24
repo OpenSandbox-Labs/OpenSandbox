@@ -14,7 +14,7 @@ prefix=opensandbox-test-$suffix
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$suffix"
 run="$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
 units=("$prefix-worker.service" "$prefix-exporter.service" "$prefix-api.service")
-# 共享部署机可能正运行独立的 ACK 专项。跳过已占用的端口组，绝不干预现有监听者。
+# 跳过已占用的端口组，绝不干预现有监听者。
 start=$((RANDOM % 25))
 for ((offset=0; offset<25; offset++)); do
   base=$((21900 + (start + offset) % 25 * 4))
@@ -116,7 +116,7 @@ echo "验收空间 $OPENSANDBOX_NAMESPACE，端口 $base 到 $OPENSANDBOX_TLS_PO
 # 相同端口不得安装。伪造的旧 PID 记录指向本脚本，安装时只能按启动时刻和进程身份判为失效。
 denied env OPENSANDBOX_WORKER_PORT="$OPENSANDBOX_PORT" ./opensandbox systemd install
 # 私有配置写入中途失败也必须回滚，不能留下阻断手动模式的标记。
-denied env OPENSANDBOX_CLUSTER_ENDPOINTS="bad'entry" ./opensandbox systemd install
+denied env OPENSANDBOX_REGION="bad'entry" ./opensandbox systemd install
 [[ ! -e $run/systemd ]]
 absent
 printf '%s 1\n' "$$" > "$run/serve-$OPENSANDBOX_PORT.pid"

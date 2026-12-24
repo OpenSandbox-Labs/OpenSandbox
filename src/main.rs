@@ -1,7 +1,5 @@
 #[path = "../tests/acceptance/mod.rs"]
 mod acceptance;
-mod ack;
-mod ack_ops;
 mod admin;
 mod artifact;
 mod auth;
@@ -69,23 +67,16 @@ async fn main() -> anyhow::Result<()> {
     unsafe {
         libc::umask(0o077);
     }
-    // 无状态副本只能前台提供 API。必须在 Pod、后台管理和离线命令分流前拦截，避免意外落盘。
+    // 无状态副本只能前台提供 API，避免意外落盘。
     if store::stateless_api() {
         anyhow::ensure!(
-            !ack::inside() && std::env::args_os().skip(1).eq(["serve"]),
+            std::env::args_os().skip(1).eq(["serve"]),
             "OPENSANDBOX_STATELESS_API=1 仅支持 opensandbox serve"
         );
     }
-    // 配置拼错时禁止把集群作业送到控制器宿主机。
+    // 拒绝过期配置，避免在错误的宿主机执行。
     if let Ok(backend) = std::env::var("OPENSANDBOX_EXECUTOR") {
-        anyhow::ensure!(
-            matches!(backend.as_str(), "kubernetes" | "local"),
-            "未知的执行后端"
-        );
-    }
-    // Pod 的管理通道不连接数据库，标准输出只承载这一条请求或字节流。
-    if ack::inside() {
-        return ack::pod_main().await;
+        anyhow::ensure!(backend == "local", "未知的执行后端");
     }
     if std::env::args().nth(1).as_deref() == Some("artifact") {
         return artifact::command(&std::env::args().skip(2).collect::<Vec<_>>()).await;
@@ -119,9 +110,6 @@ async fn main() -> anyhow::Result<()> {
     }
     if std::env::args().nth(1).as_deref() == Some("clean-test") {
         return acceptance::clean().await;
-    }
-    if std::env::args().nth(1).as_deref() == Some("kube-test") {
-        return acceptance::kube_test().await;
     }
     if std::env::args().nth(1).as_deref() == Some("drill-test") {
         return acceptance::recovery::run().await;

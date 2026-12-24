@@ -81,3 +81,4 @@ nav details[open]>summary:has(~ a[aria-current]){font-weight:600}
 #toc a{overflow-wrap:anywhere}
 @media(min-width:1051px) and (max-width:1250px){main{grid-template-columns:252px minmax(0,1fr) 186px}article{padding-inline:30px}}
 @media print{figure pre[hidden]{display:block!important}}
+header #language{margin-left:auto;background:none;border:0;font:inherit;color:var(--blue)}header #back{margin-left:12px}html[lang=en] nav a,html[lang=en] summary{overflow-wrap:anywhere}

@@ -2,6 +2,8 @@
 
 [Home](../README.md) · [简体中文](quickstart.zh-CN.md)
 
+The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
+
 Run a sandbox on your own Ubuntu host, then control it from your laptop with the E2B JavaScript SDK. The server and the client can also run on the same machine.
 
 ## Runtime capabilities

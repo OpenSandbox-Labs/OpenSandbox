@@ -5,6 +5,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 esbuild console.jsx --bundle --jsx=automatic --minify --target=es2022 --loader:.css=local-css \
   --metafile="$work/meta.json" --outdir="$work"
+node build-en.cjs "$work"
+cp "$work/console.en.js" console.en.js
 tailwindcss -i tokens.css -o "$work/base.css" --minify
 cat "$work/base.css" "$work/console.css" > console.css
 cp "$work/console.js" console.js
@@ -21,3 +23,4 @@ for (const name of [...new Set([...deps, "tailwindcss"])].sort()) {
   if (license) console.log(fs.readFileSync(dir + "/" + license, "utf8").trimEnd())
 }
 JS
+node build-manual.cjs

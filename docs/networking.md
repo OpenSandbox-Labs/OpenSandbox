@@ -1,5 +1,7 @@
 # Sandbox networking
 
+[Home](../README.md) · [简体中文](networking.zh-CN.md)
+
 By default the guest can only access loopback. Choose one egress mode when creating the sandbox.
 
 ## HTTP proxy
@@ -18,7 +20,7 @@ POST /sandboxes with the following network policy.
 {"network":{"transparent":{"tcp":["1.1.1.1:443"],"udp":["1.1.1.1:123"],"dns":"1.1.1.1"}}}
 ```
 
-Native TCP and UDP entries accept public IPv4 addresses or aligned /24 through /32 blocks and one port per entry. Only the configured DNS resolver can use TCP/UDP 53. Without dnsZones, DNS query names are unrestricted. Set `"dns":"1.1.1.1","dnsZones":["example.org"]` in transparent to forward only listed DNS zones (apex and descendants, up to 32). This requires dnsmasq on the worker. Each sandbox has a private listener and 256-entry cache capped at 300 seconds. Reserve port 10553 on the per-sandbox gateway addresses. The DNS filter does not inspect encrypted DNS over an otherwise authorized application channel. DNS answers do not automatically authorize native IP destinations. Memory restore and ACK workers do not support this path.
+Native TCP and UDP entries accept public IPv4 addresses or aligned /24 through /32 blocks and one port per entry. Only the configured DNS resolver can use TCP/UDP 53. Without dnsZones, DNS query names are unrestricted. Set `"dns":"1.1.1.1","dnsZones":["example.org"]` in transparent to forward only listed DNS zones (apex and descendants, up to 32). This requires dnsmasq on the worker. Each sandbox has a private listener and 256-entry cache capped at 300 seconds. Reserve port 10553 on the per-sandbox gateway addresses. The DNS filter does not inspect encrypted DNS over an otherwise authorized application channel. DNS answers do not automatically authorize native IP destinations. Memory restore does not support this path.
 
 ## Hybrid egress
 

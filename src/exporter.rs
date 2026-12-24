@@ -220,8 +220,6 @@ async fn collect(st: &Store, out: &mut String) -> Result<()> {
 
 async fn metrics(State(st): State<Store>) -> String {
     let mut out = String::new();
-    // ACK 故障不能侵占 Prometheus 的四秒抓取预算，读取后台预先生成的汇总。
-    crate::ack_ops::append_metrics(&mut out).await;
     let pg = tokio::time::timeout(
         Duration::from_millis(600),
         sqlx::query("SELECT 1").execute(&st.db),
@@ -300,10 +298,8 @@ async fn metrics(State(st): State<Store>) -> String {
 pub async fn serve() -> anyhow::Result<()> {
     let st = Store::connect(false).await?;
     let listener =
-        tokio::net::TcpListener::bind(("127.0.0.1", port("OPENSANDBOX_EXPORTER_PORT", 19101))).await?;
-    if crate::ack::enabled() {
-        tokio::spawn(crate::ack_ops::refresh_metrics());
-    }
+        tokio::net::TcpListener::bind(("127.0.0.1", port("OPENSANDBOX_EXPORTER_PORT", 19101)))
+            .await?;
     let background = st.clone();
     tokio::spawn(async move {
         loop {

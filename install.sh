@@ -14,21 +14,12 @@ case "$(uname -m)" in
 esac
 export HOME=/root PATH=/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 case ${1:-} in
-  single)
-    [[ $(uname -m) == x86_64 && -d /run/systemd/system ]] || { echo "单机 Kubernetes 需要 x86_64 和 systemd"; exit 1; }
-    export OPENSANDBOX_STATE="$PWD/.state"
-    if [[ ! -f $OPENSANDBOX_STATE/single-node ]] && [[ -e $OPENSANDBOX_STATE/ack || -e $OPENSANDBOX_STATE/runs || -e /etc/kubernetes || -e /etc/rancher/k3s || -e /var/lib/rancher/k3s || -e /etc/systemd/system/k3s.service ]] ; then
-      echo "检测到已有部署，请使用全新的 Ubuntu 服务器"; exit 1
-    fi ;;
   local|compose-worker|"")
-    [[ ! -e ${OPENSANDBOX_STATE:-$PWD/.state}/ack/runtime ]] || { echo "已有集群执行池，请先完成停机迁移，或使用原安装方式"; exit 2; }
     export OPENSANDBOX_EXECUTOR=local ;;
-  ack) ;;
-  *) echo "用法 sudo bash install.sh [local|compose-worker|single|ack]"; exit 2 ;;
+  *) echo "用法 sudo bash install.sh [local|compose-worker]"; exit 2 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
 packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 nftables dnsmasq-base gzip tar unzip jq umoci skopeo patchelf)
-if [[ ${1:-} == single ]]; then packages+=(apparmor); fi
 if [[ "${OPENSANDBOX_BROWSER:-1}" = 1 && "$(uname -m)" = x86_64 ]];then
   packages+=(fonts-dejavu-core fonts-wqy-zenhei libasound2t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libx11-6 libxext6)
 fi
@@ -61,8 +52,6 @@ fi
 if ! rustup run 1.99.1 rustc --version 2>/dev/null; then
   rustup toolchain install 1.99.1 --profile minimal --no-self-update
 fi
-if [[ ${1:-} == single ]]; then exec bash deploy/single.sh; fi
-if [[ ${1:-} == ack ]]; then exec bash deploy/ack/install.sh; fi
 if [[ ${1:-} == compose-worker ]]; then exec bash deploy/compose/worker.sh; fi
 ./opensandbox up
 ./opensandbox doctor

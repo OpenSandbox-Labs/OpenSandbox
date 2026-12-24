@@ -56,10 +56,6 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
         let pool = b["poolID"].as_str().filter(|s| !s.is_empty());
         row["prewarm"] = json!({"id":id("warm"),"build":row["build"],"minIdle":min,"maxIdle":max,"ttlSeconds":ttl,"poolID":pool});
         if let Some(policy) = b.get("autoscaling") {
-            // ACK 的 VPA 会在 Pod 创建时生效，空闲槽位仅允许由运行态采样驱动的本机伸缩。
-            if crate::ack::enabled() {
-                return Err(Fault::bad("弹性预热仅支持本机 gVisor"));
-            }
             Autoscaling::parse(policy, Shape::default().patch(&row)?)?;
             row["prewarm"]["autoscaling"] = policy.clone();
         }

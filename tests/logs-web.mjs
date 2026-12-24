@@ -15,7 +15,7 @@ const browser = await chromium.launch({ executablePath, headless:true })
 let box
 try {
   if (original) await configure(false)
-  const page = await browser.newPage({ viewport:{ width:1440, height:900 } })
+  const page = await browser.newPage({locale:"zh-CN", viewport:{ width:1440, height:900 } })
   const { ticket } = await user.api('/ops/tickets', {})
   await page.goto(root+'/sandbox/monitor#login='+ticket)
   const button = (scope,name) => scope.getByRole('button', { name, exact:true })

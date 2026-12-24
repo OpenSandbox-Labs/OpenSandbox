@@ -15,9 +15,6 @@ use std::{
 use walkdir::WalkDir;
 
 pub fn group(sid: &str) -> PathBuf {
-    if crate::ack::inside() {
-        return PathBuf::from("/sys/fs/cgroup");
-    }
     Path::new("/sys/fs/cgroup").join(sid)
 }
 // PSI some 以百分比表示至少一个任务等待资源的时间。未启用 PSI 的节点沿用利用率策略。
@@ -46,9 +43,6 @@ pub fn memory_high(sid: &str, current: i64, ceiling: i64) {
 }
 
 pub fn populated(sid: &str) -> bool {
-    if crate::ack::enabled() {
-        return crate::ack::populated(sid);
-    }
     fs::read_to_string(group(sid).join("cgroup.events")).is_ok_and(|s| s.contains("populated 1"))
 }
 pub fn space(path: &Path) -> Result<(u64, u64)> {
@@ -288,9 +282,6 @@ fn counter(text: &str, key: &str) -> u64 {
         .unwrap_or(0)
 }
 pub fn usage(sid: &str, work: &Path) -> Result<Stats> {
-    if crate::ack::enabled() {
-        return crate::ack::usage(sid);
-    }
     if !mounted(work) {
         return Err(Fault::worker("工作盘未挂载"));
     }
@@ -300,20 +291,13 @@ pub fn usage(sid: &str, work: &Path) -> Result<Stats> {
     let events = fs::read_to_string(cg.join("memory.events"))?;
     let memstat = fs::read_to_string(cg.join("memory.stat"))?;
     let raw = read(&cg.join("memory.current"))?;
-    // ACK 计入了容器镜像读缓存。只减去可回收的非活跃文件页，tmpfs 及共享内存仍算实际占用。
-    let reclaimable = if crate::ack::inside() {
-        counter(&memstat, "inactive_file")
-            .min(counter(&memstat, "file").saturating_sub(counter(&memstat, "shmem")))
-    } else {
-        0
-    };
     Ok(Stats {
         shape: Shape {
             cpu: read(&cg.join("cpu.max"))? as f64 / 100000.,
             memory: (read(&cg.join("memory.max"))? / MIB) as i64,
             disk: (size / MIB) as i64,
         },
-        memory_bytes: raw.saturating_sub(reclaimable),
+        memory_bytes: raw,
         memory_cache: counter(&memstat, "file"),
         disk_bytes: size - free,
         cpu_usec: counter(&cpu, "usage_usec"),

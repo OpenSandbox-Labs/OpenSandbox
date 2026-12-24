@@ -5,7 +5,6 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 export { assert, sleep }
 export const root = process.env.OPENSANDBOX_URL || 'http://127.0.0.1:18789'
-const cluster = process.env.OPENSANDBOX_EXECUTOR === 'kubernetes'
 const state = process.env.OPENSANDBOX_STATE || '.state'
 const namespace = process.env.OPENSANDBOX_NAMESPACE || 'opensandbox'
 assert.match(namespace,/^opensandbox(_test_[a-f0-9]+)?$/)
@@ -44,7 +43,7 @@ export function save(name, result) {
 export async function request(path, headers={}, body, method=body===undefined?'GET':'POST', allowed=[]) {
   const r=await fetch(root+path,{
     method,headers:{'content-type':'application/json',...headers},
-    redirect:'error',signal:AbortSignal.timeout(cluster ? 240000 : 60000),
+    redirect:'error',signal:AbortSignal.timeout(60000),
     body:body===undefined?undefined:JSON.stringify(body)
   })
   const raw=await r.text()
@@ -69,7 +68,7 @@ export async function client(role='demo'){
   const ui=(path,body,method)=>request((admin?'/admin/api/':'/console/')+path,login,body,method)
   return {
     api,ui,login,
-    opts:admin?undefined:{apiKey,apiUrl:root,sandboxUrl:root,requestTimeoutMs:cluster ? 240000 : 30000},
+    opts:admin?undefined:{apiKey,apiUrl:root,sandboxUrl:root,requestTimeoutMs:30000},
     quota:async()=>(await ui('quota')).usage,
     remove:async sid=>api('/sandboxes/'+sid,undefined,'DELETE',{},[404]),
     logout:async()=>request('/ops/login',login,undefined,'DELETE')

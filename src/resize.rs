@@ -43,16 +43,6 @@ impl Session {
     }
 }
 
-pub(crate) fn autoscaling_engine() -> Option<&'static str> {
-    if !crate::ack::enabled() {
-        Some("local-cgroup")
-    } else if crate::ack::vpa::enabled() {
-        Some("kubernetes-vpa")
-    } else {
-        None
-    }
-}
-
 // 阈值由节点运营方配置。缩容后利用率约翻倍，低水位必须低于高水位的一半。
 fn setting(name: &str, default: f64, min: f64, max: f64) -> f64 {
     std::env::var(format!("OPENSANDBOX_SCALE_{name}"))
@@ -155,33 +145,19 @@ impl Worker {
     }
 
     // 只对已生效的 cgroup 分段计量；推荐值和等待节点落实的请求都不用于扣费。
-    pub(crate) async fn observe_vpa(&self, s: &mut Session, regular: bool) -> Result<()> {
+    pub(crate) async fn observe_autoscaling(&self, s: &mut Session, regular: bool) -> Result<()> {
         let Some(bounds) = s.cfg.autoscaling else {
             return Ok(());
         };
-        if !crate::ack::enabled() {
-            if s.light_sleep || s.inflight {
-                return Ok(());
-            }
-            let initial = s.cfg.shape.memory;
-            let result = self.scale_local(s, bounds, regular).await;
-            if result.is_ok() && s.cfg.shape.memory != initial {
-                disk::memory_high(&s.id, s.cfg.shape.memory, bounds.max.memory);
-            }
-            return result;
-        }
-        let actual = self.usage(&s.id).await?.shape;
-        if actual == s.cfg.shape {
+        if s.light_sleep || s.inflight {
             return Ok(());
         }
-        if actual.disk != s.cfg.shape.disk
-            || actual.max(bounds.min) != actual
-            || actual.max(bounds.max) != bounds.max
-        {
-            return Err(Fault::worker("VPA 实效规格超出约定范围"));
+        let initial = s.cfg.shape.memory;
+        let result = self.scale_local(s, bounds, regular).await;
+        if result.is_ok() && s.cfg.shape.memory != initial {
+            disk::memory_high(&s.id, s.cfg.shape.memory, bounds.max.memory);
         }
-        s.cfg.shape = actual;
-        self.st.save(s, "running", "vpa_applied", "vpa", 0).await
+        result
     }
 
     pub(crate) async fn resource_status(

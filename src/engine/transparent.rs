@@ -34,9 +34,7 @@ pub(super) fn attach(bundle: &Path, net: &V, spec: &mut V) -> Result<()> {
     let Some(policy) = net.get("transparent") else {
         return Ok(());
     };
-    if crate::ack::inside()
-        || crate::ack::enabled()
-        || (net["_proxy"] == true && policy["proxy"] != true)
+    if (net["_proxy"] == true && policy["proxy"] != true)
         || std::env::var("OPENSANDBOX_TRANSPARENT").as_deref() != Ok("1")
     {
         return Err(Fault::bad("该运行环境不支持透明网络"));

@@ -24,11 +24,11 @@ process.on('exit',()=>{unlinkSync(standalone);rmdirSync(temp)})
 const errors=[], articles=new Map()
 try {
   for(const offline of [false,true]){
-    const page=await browser.newPage({viewport:{width:1440,height:900},permissions:['clipboard-read','clipboard-write']})
+    const page=await browser.newPage({locale:"zh-CN",viewport:{width:1440,height:900},permissions:['clipboard-read','clipboard-write']})
     page.setDefaultTimeout(4000)
     page.on('pageerror',e=>errors.push(e.message))
     // 用真实发布文件隔离验证阅读，不依赖控制台登录态或运行中的服务。
-    if(!offline)await page.route('http://localhost/**',r=>r.fulfill({path:r.request().url().endsWith('.js')?'web/manual.js':'web/manual.html'}))
+    if(!offline)await page.route('http://localhost/**',r=>r.fulfill({path:r.request().url().endsWith('locale.js')?'web/locale.js':r.request().url().endsWith('.js')?'web/manual.js':'web/manual.html'}))
     await page.goto(offline?pathToFileURL(standalone).href:'http://localhost/help')
     const nav=page.locator('nav a')
     const ids=await nav.evaluateAll(as=>as.map(a=>a.hash.slice(1)))

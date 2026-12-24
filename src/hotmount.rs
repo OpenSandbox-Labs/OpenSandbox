@@ -32,7 +32,7 @@ fn mount(args: &[&str], source: Option<&Path>, target: &Path) -> Result<()> {
 pub fn prepare(e: &Engine, sid: &str) -> Result<PathBuf> {
     let root = e.bundle(sid).join("hot");
     fs::create_dir(&root)?;
-    // 只为该实例创建一个独立传播组。默认的私有 Pod 挂载不会把后续变更传给 gofer，
+    // 只为该实例创建一个独立传播组。默认的私有挂载不会把后续变更传给 gofer，
     // 不能因此把宿主的根挂载改为共享，也不能让普通客体在挂载缺失时写进占位目录。
     mount(
         &[
@@ -129,8 +129,8 @@ pub fn bind(e: &Engine, sid: &str, m: &Mount) -> Result<()> {
     result
 }
 
-// ACK 管理连接丢失应答后需核对同一卷的真实挂载，不能据此释放仍可写的 Pod 副本。
-pub(crate) fn bound(e: &Engine, sid: &str, m: &Mount) -> Result<bool> {
+// 撤挂前核对设备，防止误卸载其他卷。
+fn bound(e: &Engine, sid: &str, m: &Mount) -> Result<bool> {
     let target = endpoint(e, sid, m)?;
     let source = e.volume(&m.id).join("disk");
     if !disk::mounted(&target) {
@@ -401,11 +401,9 @@ impl Worker {
             audit_tx(&mut tx, &actor, action, &s.id, &m.id, &j.rid).await?;
             let id = s.id.clone();
             let spec = m.clone();
-            self.io(move |e| match (crate::ack::enabled(), remove) {
-                (true, true) => crate::ack::unbind(&e, &id, &spec),
-                (true, false) => crate::ack::bind(&e, &id, &spec),
-                (false, true) => unbind(&e, &id, &spec),
-                (false, false) => bind(&e, &id, &spec),
+            self.io(move |e| match remove {
+                true => unbind(&e, &id, &spec),
+                false => bind(&e, &id, &spec),
             })
             .await?;
             tx.commit().await?;

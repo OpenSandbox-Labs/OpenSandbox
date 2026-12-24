@@ -1,4 +1,4 @@
-//! Kubernetes 调度 Pod，本机和 Pod 内均使用 gVisor。额外登记的连接不改变当前执行能力。
+//! 执行节点使用 gVisor。额外登记的连接不改变当前执行能力。
 use crate::{
     model::*,
     pools, quota,
@@ -14,7 +14,7 @@ pub fn region() -> String {
 
 pub fn profile() -> V {
     json!({"architecture":std::env::consts::ARCH,"os":std::env::consts::OS,"region":region(),
-        "backend":if crate::ack::enabled(){"kubernetes"}else{"local"},
+        "backend":"local",
         "runtime":"gvisor","platform":"systrap","gpuCount":0,"gpu":false,
         "kvm":false,"nestedDocker":false,"privileged":false,"desktop":false})
 }
@@ -188,7 +188,7 @@ pub async fn pool(tx: &mut Tx<'_>, u: &User, uid: &str) -> Result<()> {
     // 此检查只解释指定池为何不能承接请求。节点及权限仍须在分配事务的行锁内重验。
     let state: Option<String> = sqlx::query_scalar(
         "SELECT CASE
-        WHEN p.kind<>'gvisor' AND NOT (p.id='pool-local' AND p.kind='kubernetes') THEN 'probe'
+        WHEN p.kind<>'gvisor' THEN 'probe'
         WHEN p.mode<>'ready' THEN 'paused'
         WHEN p.checked<=$3 OR (p.probe->>'connected')::boolean IS NOT TRUE THEN 'disconnected'
         WHEN NOT EXISTS(SELECT 1 FROM nodes n WHERE n.pool=p.id AND n.heartbeat>$4) THEN 'offline'

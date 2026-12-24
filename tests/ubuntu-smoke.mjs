@@ -1,6 +1,4 @@
-// 用部署生成的演示凭据走官方 SDK，kubectl 只观察本次创建的实例。
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,22 +6,12 @@ import { Sandbox } from '@e2b/code-interpreter'
 
 const env = process.env
 const url = 'http://127.0.0.1:' + env.OPENSANDBOX_PORT
-const cluster=env.OPENSANDBOX_EXECUTOR==='kubernetes'
-const mode=cluster?'Kubernetes':'本机 gVisor'
+const mode='本机 gVisor'
 function execution(id) {
-  if (!cluster) {
-    assert.match(id,/^rl-[a-f0-9]{20}$/)
-    const group='/sys/fs/cgroup/'+id
-    assert.match(readFileSync(group+'/cgroup.events','utf8'),/^populated 1$/m)
-    return readFileSync(group+'/cgroup.procs','utf8').trim()
-  }
-  const labels = 'app.kubernetes.io/name=opensandbox-sandbox,opensandbox.io/session=' + id
-  const raw = execFileSync(env.OPENSANDBOX_KUBECTL, [
-    '--request-timeout=15s', '-n', env.OPENSANDBOX_K8S_NAMESPACE, 'get', 'pods',
-    '-l', labels, '-o', 'jsonpath={range .items[*]}{.status.phase}{" "}{.metadata.uid}{"\\n"}{end}',
-  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 })
-  assert.match(raw.trim(), /^Running [\w-]+$/)
-  return raw.trim().split(' ')[1]
+  assert.match(id,/^rl-[a-f0-9]{20}$/)
+  const group='/sys/fs/cgroup/'+id
+  assert.match(readFileSync(group+'/cgroup.events','utf8'),/^populated 1$/m)
+  return readFileSync(group+'/cgroup.procs','utf8').trim()
 }
 
 let step = '读取部署配置'

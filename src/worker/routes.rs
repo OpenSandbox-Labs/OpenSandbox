@@ -133,7 +133,7 @@ mod tests {
             "http://127.0.0.1:18790"
         );
         assert!(Routes::parse(None, true).is_err());
-        let config = r#"{"one":"opensandbox-worker","two":"worker-2.sandbox.svc.cluster.local","three":"127.0.0.2"}"#;
+        let config = r#"{"one":"opensandbox-worker","two":"worker-2.sandbox.example.internal","three":"127.0.0.2"}"#;
         for required in [false, true] {
             let routes = Routes::parse(Some(config), required).unwrap();
             assert_eq!(
@@ -142,7 +142,7 @@ mod tests {
             );
             assert_eq!(
                 routes.origin("two", 18790).unwrap(),
-                "http://worker-2.sandbox.svc.cluster.local:18790"
+                "http://worker-2.sandbox.example.internal:18790"
             );
             assert_eq!(
                 routes.origin("three", 18790).unwrap(),

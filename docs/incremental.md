@@ -1,26 +1,28 @@
-# 增量检查点与共享块盘点
+# Incremental checkpoints and shared block inventory
 
-在负责上传的进程设置 `OPENSANDBOX_INCREMENTAL=1`，同时启用 S3 制品存储。所有恢复节点须先升级。关掉开关只影响新写入，已发布索引仍按数据库中的 `blocksV1` 自动读取。旧二进制无法读取新索引。
+[Home](../README.md) · [简体中文](incremental.zh-CN.md)
 
-本地仍写完整 v4。远端按 1 MiB 归档流分块，相同密钥、同一来源实例、同类部件的相同明文块共享密封对象。对象存储可观察该范围内的重复关系。每次仍完整归档并读取本地密文，偏移改变和密钥轮换会降低复用率。部件的 `blocks` 和 `reused` 是总块数和 HEAD 命中数，包含认证末块。HEAD 不验证内容，恢复时才验证对象摘要和认证标签。
+Upgrade all recovery nodes first. Enable S3 artifact storage and set `OPENSANDBOX_INCREMENTAL=1` on uploaders. Disabling it affects future writes only. Published indexes are detected via `blocksV1` in the database. Older binaries cannot read them.
 
-## 离线垃圾回收
+Local archives remain full v4 files. Remote archives use 1 MiB stream chunks. Identical plaintext chunks under the same key, source instance and component type share sealed objects. The store can observe repetitions within this scope. Each capture still archives everything and reads local ciphertext. Offset changes and key rotation reduce reuse. Component `blocks` and `reused` count all blocks and HEAD hits respectively, including the authenticated final block. Restoration verifies object digests and authentication tags. HEAD alone cannot verify contents.
 
-仅用于**一个数据库命名空间独占一个制品桶**的部署。共用桶、有独立备份或旧版本依赖该桶、数据库从旧备份恢复后尚未核对引用、对象存储不支持强一致列表或无法保证独占写入时，禁止执行。工具无法发现其他部署或备份持有的外部引用。禁止对共享块前缀单独配置过期策略。
+## Offline garbage collection
 
-1. 停止 API、Worker、后台任务和所有直接写桶的程序，排空上传并等待最后一次节点心跳超过 120 秒。保持 PostgreSQL 和对象存储在线。使用与部署一致的 OPENSANDBOX_DATABASE_URL、OPENSANDBOX_NAMESPACE、OPENSANDBOX_ARTIFACT_ENDPOINT、OPENSANDBOX_ARTIFACT_BUCKET 和制品凭据。命令使用 PostgreSQL 排他表锁，盘点期间不提供在线读写。
-2. 核对桶名与数据库命名空间后，明确声明独占范围。下例使用默认桶和命名空间。先只读盘点并检查输出的 objects、count 和 bytes。
+Proceed only when **one database namespace exclusively owns one artifact bucket**. Stop if another deployment, backup or old version depends on it, references remain unreconciled after database restoration, listings lack strong consistency or exclusive writes cannot be guaranteed. The tool cannot detect external references. Never set separate expiry policies on shared blocks.
+
+1. Stop APIs, workers, background jobs and direct bucket writers. Drain uploads and wait until the last heartbeat is over 120 seconds old. Keep PostgreSQL and object storage online. Use the deployment's OPENSANDBOX_DATABASE_URL, OPENSANDBOX_NAMESPACE, OPENSANDBOX_ARTIFACT_ENDPOINT, OPENSANDBOX_ARTIFACT_BUCKET and artifact credentials. Exclusive PostgreSQL table locks prevent online access during inventory.
+2. Verify the bucket and namespace before declaring exclusive scope. This example uses the defaults. Run read-only inventory first and inspect objects, count and bytes.
 
 ```sh
 export OPENSANDBOX_GC_EXCLUSIVE=opensandbox/opensandbox
 opensandbox artifact gc
 ```
 
-3. 确认清单后将输出中的 plan 摘要传给执行命令。它会重新锁表、读取全部会话与命名快照、验证索引摘要和长度、完整分页列举对象，再核对计划。只有无引用且最后修改超过 24 小时的归档部件、清单和 blocks/v1 块进入候选。未知对象名不删除。
+3. After review, supply the returned plan digest. The tool locks tables again, reads all sessions and named snapshots, validates index digests and lengths, lists every object page and compares plans. Only unreferenced archive components, manifests and blocks/v1 chunks last modified over 24 hours ago qualify. Unknown object names are preserved.
 
 ```sh
 opensandbox artifact gc --apply "$PLAN_SHA256"
 opensandbox artifact gc
 ```
 
-活跃节点、正在创建的命名快照、在用对象缺失、索引损坏或计划变化都会阻止执行。删除前先用 HEAD 比对 ETag，删除请求同时携带 If-Match。部分 MinIO 版本会忽略条件删除头，须确保整个回收期间没有外部写入。删除中断不会回滚已完成的对象操作，排障后重新盘点。版本桶的历史版本与删除标记不在回收范围。单代删除只移除索引和清单，未运行离线回收前须为共享块预留容量。
+Active workers, pending named snapshots, missing referenced objects, corrupt indexes or changed plans block execution. The tool compares ETags via HEAD and sends If-Match on deletion. Some MinIO versions ignore conditional deletion headers. Exclude external writers throughout. Completed deletions survive interruption. Resolve failures and rerun inventory. Historical object versions and deletion markers remain. Removing one generation deletes only its index and manifest. Budget for shared blocks until offline collection.

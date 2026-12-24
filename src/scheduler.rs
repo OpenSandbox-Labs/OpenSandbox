@@ -327,13 +327,8 @@ pub async fn allocate(
     rid: &str,
 ) -> Result<Created> {
     u.check_creation(&cfg)?;
-    if cfg.autoscaling.is_some() {
-        if cfg.trial || cfg.source.is_some() || (cfg.warm.is_some() && crate::ack::enabled()) {
-            return Err(Fault::bad("仅新建普通沙箱支持自动伸缩"));
-        }
-        if crate::resize::autoscaling_engine().is_none() {
-            return Err(Fault::new(503, "vpa_unavailable", "集群未启用自动伸缩"));
-        }
+    if cfg.autoscaling.is_some() && (cfg.trial || cfg.source.is_some()) {
+        return Err(Fault::bad("仅新建普通沙箱支持自动伸缩"));
     }
     let key = idem.map(digest);
     // 不同 SDK 序列化同一对象的键顺序可能不同。数组顺序保留，键排序再计算指纹。
@@ -448,14 +443,10 @@ pub async fn change(
     if let Some(bounds) = s.cfg.autoscaling {
         // 本机控制器只在创建时已预留的上下限内调整，手动变配由 Worker 入口拒绝。
         let local = mode == Change::Live
-            && !crate::ack::enabled()
             && target.max(bounds.min) == target
             && target.max(bounds.max) == bounds.max;
         if mode != Change::Wake && !local {
             return Err(Fault::conflict("自动伸缩实例不支持手动变配"));
-        }
-        if crate::resize::autoscaling_engine().is_none() {
-            return Err(Fault::new(503, "vpa_unavailable", "集群未启用自动伸缩"));
         }
     }
     if mode == Change::Wake {

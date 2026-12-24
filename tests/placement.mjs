@@ -57,7 +57,7 @@ async function inspectBrowser(node,pool){
 
     await page.goto(root+'/admin/pools?tab=pools&q='+pool.id)
     await button(pool.name).click()
-    await details.getByText(node.health.placement.profile.backend==='kubernetes'?'Kubernetes · gVisor':'本机 gVisor · systrap',{exact:true}).waitFor()
+    await details.getByText('gVisor · '+node.health.placement.profile.platform,{exact:true}).waitFor()
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=window.innerWidth))
     assert.deepEqual(faults,[])
   } finally {
@@ -96,7 +96,7 @@ try {
   const before=await snapshotUsage()
   const retry={'idempotency-key':randomUUID(),prefer:'respond-async'}
   const unsupported={os:'windows',architecture:requirements.architecture==='x86_64'?'aarch64':'x86_64',
-    region:'not-'+requirements.region,backend:'kubernetes',runtime:'docker',platform:'kvm',kvm:true,
+    region:'not-'+requirements.region,backend:'other',runtime:'docker',platform:'kvm',kvm:true,
     gpu:true,gpuCount:1,desktop:true,privileged:true,nestedDocker:true,concurrency:5}
   for(const [k,v] of Object.entries(unsupported)){
     const reply=await post('/sandboxes',{[k]:v},400)

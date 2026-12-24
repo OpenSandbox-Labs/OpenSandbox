@@ -9,11 +9,16 @@ if [[ "${1:-}" == mcp ]];then exec "$PWD/target/debug/opensandbox" mcp;fi
 if [[ $EUID != 0 || "$(uname -s)" != Linux ]];then echo '请在 Ubuntu 主机以 root 运行' >&2;exit 1;fi
 export HOME=/root PATH="$PWD/.cache/tools/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export OPENSANDBOX_STATE="$(realpath -m "${OPENSANDBOX_STATE:-$PWD/.state}")"
-# 只有隔离的多副本演练需要切回安装者身份。日常服务及制品上传始终走已安装的服务账号。
-ha_admin=${KUBECONFIG:-}
-# 隔离的本机验收已经选择执行器和空闲端口，子命令不能重新加载在线 ACK 的监听地址。
-if [[ ! ${OPENSANDBOX_NAMESPACE:-} =~ ^opensandbox_test_[a-f0-9]{12}$ || ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]];then
-  . deploy/ack/env.sh
+# 隔离验收使用独立端口。常规启动仅读取本机配置中允许的字段。
+if [[ ! ${OPENSANDBOX_NAMESPACE:-} =~ ^opensandbox_test_[a-f0-9]{12}$ && -f $OPENSANDBOX_STATE/local ]]; then
+  while IFS='=' read -r key value; do
+    case "$key" in
+      OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_TLS_PORT|OPENSANDBOX_PG_PORT|OPENSANDBOX_REDIS_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_REGION|\
+      OPENSANDBOX_PROMETHEUS_PORT|OPENSANDBOX_NODE_EXPORTER_PORT|OPENSANDBOX_GRAFANA_PORT|OPENSANDBOX_ALERTMANAGER_PORT|OPENSANDBOX_WITH_MONITOR)
+        export "$key=$value" ;;
+      *) echo '本机运行配置包含未知字段' >&2; exit 1 ;;
+    esac
+  done < "$OPENSANDBOX_STATE/local"
 fi
 
 export OPENSANDBOX_PORT="${OPENSANDBOX_PORT:-18789}"
@@ -56,7 +61,6 @@ if [[ -d "$managed" ]]; then
 fi
 case "$cmd" in
   doctor)
-    if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then exec bash deploy/ack/doctor.sh; fi
     exec bash deploy/local-doctor.sh ;;
   template-import|template-builder) exec "$bin" "$@" ;;
   template-build)
@@ -66,8 +70,7 @@ case "$cmd" in
   checkpoint-keys) exec "$bin" "$@" ;;
   systemd) shift; exec bash deploy/systemd.sh "$@" ;;
   up|restart)
-    # Kubernetes 已按摘要发布运行层。重启时再次构建可能选中尚未发布的镜像。
-    if [[ ${OPENSANDBOX_EXECUTOR:-} != kubernetes ]]; then build; fi
+    build
     databases up
     "$bin" "$cmd"
     monitor "$cmd"
@@ -87,24 +90,9 @@ case "$cmd" in
     export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
     if [[ "$cmd" == demo ]];then exec node tests/session.mjs;else exec bash tests/accept.sh bench;fi ;;
   drill) exec bash tests/recovery.sh ;;
-  test-ha)
-    [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes && -s $OPENSANDBOX_STATE/ack/runtime && $ha_admin = /* && -f $ha_admin ]] ||
-      { echo '请先安装 ACK，并用 KUBECONFIG 指定管理员配置的绝对路径' >&2;exit 2; }
-    endpoint(){ "$OPENSANDBOX_KUBECTL" --kubeconfig "$1" config view --minify -o jsonpath='{.clusters[0].cluster.server}'; }
-    installed=$(endpoint "$KUBECONFIG")
-    [[ -n $installed && $(endpoint "$ha_admin") = "$installed" ]] ||
-      { echo '演练与安装指向不同集群' >&2;exit 2; }
-    exec 7>"$OPENSANDBOX_STATE/ack/install.lock"
-    flock 7
-    bash deploy/client.sh
-    bash deploy/ack/package.sh control
-    bash deploy/ack/publish.sh control
-    export KUBECONFIG="$ha_admin"
-    exec bash tests/ack-ha.sh ;;
-  test|test-ack)
+  test)
     bash deploy/client.sh browser
-    if [[ $cmd == test-ack ]];then exec bash tests/ack.sh;fi
     exec bash tests/all.sh ;;
   monitor) exec bash deploy/monitor.sh "${2:-status}" ;;
-  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|template-build|template-builder|template-import|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
+  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|mcp|monitor|template-build|template-builder|template-import|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
 esac

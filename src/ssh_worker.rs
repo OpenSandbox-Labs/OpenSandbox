@@ -30,7 +30,9 @@ pub async fn status(c: &Call, node: Option<&str>) -> Result<V> {
 }
 pub async fn enroll(c: &Call, b: &V) -> Result<V> {
     c.user.root()?;
-    if crate::ack::enabled() || stateless_api() || std::env::var_os("OPENSANDBOX_COMPOSE").is_some() || std::env::var_os("OPENSANDBOX_WORKER_ROUTES").is_some()
+    if stateless_api()
+        || std::env::var_os("OPENSANDBOX_COMPOSE").is_some()
+        || std::env::var_os("OPENSANDBOX_WORKER_ROUTES").is_some()
     {
         return Err(Fault::bad("请在本机 gVisor 管理节点接入 SSH Worker"));
     }

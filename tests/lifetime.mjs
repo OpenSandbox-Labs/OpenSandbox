@@ -3,9 +3,8 @@ import {client,assert,sleep,until,save} from './runtime.mjs'
 const u=await client()
 const before=await u.quota()
 const ids=new Set()
-// 集群创建、完整捕获和重新调度都计入绝对寿命。留出执行所有步骤的时间，仍按真实到期时刻核对回收。
-const cluster=process.env.OPENSANDBOX_EXECUTOR==='kubernetes'
-const lifetime=cluster?95:24
+// 实例创建、完整捕获和重新调度都计入绝对寿命。留出执行所有步骤的时间，仍按真实到期时刻核对回收。
+const lifetime=24
 const create=async cfg=>{
   const row=await u.api('/sandboxes',cfg)
   ids.add(row.sandboxID)
@@ -15,7 +14,7 @@ const removed=async path=>{
   const sid=path.split('/').at(-1)
   await until(async()=>{
     try{await u.api(path);return false}catch(e){if(e.status===404)return true;if(e.status!==409)throw e}
-  },'等待撤销实例访问',cluster?lifetime+15:20)
+  },'等待撤销实例访问',20)
   // 404 只证明旧入口已失效。回执完成、终态事件、额度归还由最后一个数据库事务一起发布。
   let firstPhase
   const done=await until(async()=>{
@@ -31,7 +30,7 @@ const removed=async path=>{
   return firstPhase
 }
 try{
-  const path=await create({timeout:cluster?35:15,renewOnActivitySeconds:120,maxLifetimeSeconds:lifetime,idleSeconds:3})
+  const path=await create({timeout:15,renewOnActivitySeconds:120,maxLifetimeSeconds:lifetime,idleSeconds:3})
   const first=await u.api(path)
   const sid=first.sandboxID
   const observe=()=>u.api(path+'/activity')
@@ -68,7 +67,7 @@ try{
   const paused=await u.api(path)
   assert.equal(footprint(awake),footprint(paused))
   assert.equal(paused.expiresAt,first.lifecycle.releaseAt)
-  const b=await create({timeout:60,idleSeconds:60,maxLifetimeSeconds:cluster?25:4})
+  const b=await create({timeout:60,idleSeconds:60,maxLifetimeSeconds:4})
   const [running,pausedPhase]=await Promise.all([removed(b),removed(path)])
   const ev=await u.ui('events')
   for(const id of ids){

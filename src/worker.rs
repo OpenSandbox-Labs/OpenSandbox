@@ -212,7 +212,6 @@ impl Worker {
     }
     pub(crate) async fn usage(&self, sid: &str) -> Result<Stats> {
         let id = sid.to_owned();
-        // 在 ACK 上一次读数需要实际进入容器。占用有界的阻塞池，避免拖住请求与节点心跳。
         self.io(move |e| disk::usage(&id, &e.work(&id))).await
     }
     async fn recover(&self) -> Result<()> {
@@ -226,28 +225,25 @@ impl Worker {
         }
         // 客体退出后节点可能在卸载前失联。接管后重启只清理本节点遗留的挂载，
         // 不按全局会话 ID 删除其他节点正在使用的 cgroup 或共享检查点。
-        if !crate::ack::enabled() {
-            let owned: std::collections::HashSet<_> =
-                sessions.iter().map(|s| s.id.clone()).collect();
-            self.io(move |e| {
-                for entry in fs::read_dir(&e.root)? {
-                    let entry = entry?;
-                    let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
-                        continue;
-                    };
-                    if entry.file_type()?.is_dir()
-                        && id.strip_prefix("rl-").is_some_and(|v| {
-                            v.len() == 20 && v.bytes().all(|b| b.is_ascii_hexdigit())
-                        })
-                        && !owned.contains(&id)
-                    {
-                        e.detach(&id)?;
-                    }
+        let owned: std::collections::HashSet<_> = sessions.iter().map(|s| s.id.clone()).collect();
+        self.io(move |e| {
+            for entry in fs::read_dir(&e.root)? {
+                let entry = entry?;
+                let Some(id) = entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                if entry.file_type()?.is_dir()
+                    && id
+                        .strip_prefix("rl-")
+                        .is_some_and(|v| v.len() == 20 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                    && !owned.contains(&id)
+                {
+                    e.detach(&id)?;
                 }
-                Ok(())
-            })
-            .await?;
-        }
+            }
+            Ok(())
+        })
+        .await?;
         self.reconcile_storage().await?;
         for mut s in sessions {
             let spec = self.e.bundle(&s.id).join("config.json");
@@ -310,7 +306,7 @@ impl Worker {
             AND nodes.pool=excluded.pool")
             .bind(&self.st.node).bind(worker_port() as i32).bind(&self.st.instance).bind(&self.e.image)
             .bind(scheduler::node_limits()).bind(self.health()?).bind(digest(storage)).bind(pool)
-            .bind(if crate::ack::enabled(){"kubernetes"}else{"gvisor"}).execute(&mut *tx).await?;
+            .bind("gvisor").execute(&mut *tx).await?;
         if changed.rows_affected() != 1 {
             return Err(Fault::conflict(
                 "节点原有数据盘身份不匹配或指定资源池不可用",
@@ -339,7 +335,7 @@ impl Worker {
             json!({"imageBytes":self.e.image_bytes,"storageFree":free,"storageTotal":total,"memoryAvailable":kb("MemAvailable:"),
             "memoryTotal":kb("MemTotal:"),"cores":std::thread::available_parallelism().map_or(1,usize::from),
             "load":load,"slots":self.slots.available_permits(),
-            "runtime":if crate::ack::enabled(){"Kubernetes · gVisor"}else{"gVisor · systrap"},
+            "runtime":"gVisor · systrap",
             "recoveryDomain":crate::checkpoint::domain()?,
             "placement":crate::placement::health(&self.e.image),
             "desktopImage":crate::desktop::image_for(&self.e.image),
@@ -403,17 +399,6 @@ impl Worker {
             .into_iter()
             .map(serde_json::from_value::<Session>)
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        if crate::ack::enabled()
-            && tick.is_multiple_of(5)
-            && sessions
-                .iter()
-                .any(|s| s.state == "running" || s.state == "warm")
-        {
-            // 一次按控制器标签列举，维护已绑定实例的存活标记。清单不可用时保持原状。
-            if let Err(err) = self.io(|e| e.live()).await {
-                tracing::warn!(reason = err.reason, "cluster inventory deferred");
-            }
-        }
         for item in &sessions {
             self.bridges.ensure(&self.e, &self.st, item);
             let unstable = matches!(
@@ -425,12 +410,10 @@ impl Worker {
             }
             let lost =
                 matches!(item.state.as_str(), "running" | "warm") && !disk::populated(&item.id);
-            let sample_vpa = (!crate::ack::enabled() || tick.is_multiple_of(5))
-                && item.state == "running"
-                && item.cfg.autoscaling.is_some();
+            let sample_scale = item.state == "running" && item.cfg.autoscaling.is_some();
             let capture = tick.is_multiple_of(5) && item.checkpoint_due();
             if !capture
-                && !sample_vpa
+                && !sample_scale
                 && !due(item)
                 && !lost
                 && !unstable
@@ -462,8 +445,8 @@ impl Worker {
                 } else if crate::builds::due(&s) {
                     // 本机压力探测每轮都可执行，优先让到期任务获得调度机会。
                     crate::builds::periodic(&w, &mut s).await
-                } else if sample_vpa && s.state == "running" {
-                    w.observe_vpa(&mut s, tick.is_multiple_of(5)).await
+                } else if sample_scale && s.state == "running" {
+                    w.observe_autoscaling(&mut s, tick.is_multiple_of(5)).await
                 } else {
                     Ok(())
                 };
@@ -624,7 +607,7 @@ pub async fn serve() -> anyhow::Result<()> {
     // 分发不占用沙箱执行槽，独立循环避免大制品阻塞心跳与会话过期回收。
     let cache = w.st.clone();
     let distributor = tokio::spawn(async move {
-        while !crate::ack::enabled() {
+        loop {
             if let Err(err) = crate::image_cache::reconcile(&cache).await {
                 tracing::warn!(reason = err.reason, "image cache reconciliation deferred");
             }

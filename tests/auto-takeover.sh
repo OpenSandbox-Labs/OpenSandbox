@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 [[ ${COMPOSE_PROJECT_NAME:-} == osci* && $OPENSANDBOX_ARTIFACT_ENDPOINT == http://127.0.0.1:* ]]
-[[ ${OPENSANDBOX_EXECUTOR:-} != kubernetes ]]
 tmp=$(mktemp -d "$PWD/.cache/auto-takeover.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 bash deploy/worker-pack.sh | tar -C "$tmp" -xz

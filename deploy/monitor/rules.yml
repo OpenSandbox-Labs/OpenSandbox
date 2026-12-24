@@ -71,36 +71,3 @@ groups:
         for: 30s
         labels: { severity: warning }
         annotations: { summary: "值班通知投递失败，正在重试" }
-      # 本机后端只发布 enabled=0。后台采集失联或任一来源失败，只报一条采集异常。
-      - alert: OpenSandboxAckQueryFailed
-        expr: opensandbox_ack_enabled == 1 unless on(job,instance) (min by(job,instance) (opensandbox_ack_query_success) == 1)
-        for: 45s
-        labels: { severity: warning }
-        annotations: { summary: "ACK 查询异常，请检查节点、沙箱 Pod 和指标读取权限" }
-      - alert: OpenSandboxAckNoRuntimeNode
-        expr: opensandbox_ack_nodes{runtime="gvisor",state="schedulable"} == 0
-        for: 1m
-        labels: { severity: critical }
-        annotations: { summary: "gVisor 专用池无就绪且可调度的节点" }
-      - alert: OpenSandboxAckPodPending
-        expr: opensandbox_ack_pods{runtime="all",state="pending"} > 0
-        for: 3m
-        labels: { severity: warning }
-        annotations: { summary: "沙箱 Pod 持续等待调度或启动，请检查专用池容量和镜像" }
-      - alert: OpenSandboxAckPodFailed
-        expr: opensandbox_ack_pods{runtime="all",state="failed"} > 0
-        for: 1m
-        labels: { severity: warning }
-        annotations: { summary: "存在失败的沙箱 Pod，请在资源池与节点定位会话" }
-      - alert: OpenSandboxAckRuntimePressure
-        expr: opensandbox_ack_node_utilization_ratio{runtime="gvisor"} > 0.9
-        for: 5m
-        labels: { severity: warning }
-        annotations: { summary: "gVisor 专用池 CPU 或内存实耗持续超过可分配容量的 90%" }
-      - alert: OpenSandboxAckSamplesMissing
-        expr: |
-          (opensandbox_ack_nodes{runtime="gvisor",state="missing"} > 0 or opensandbox_ack_pods{runtime="all",state="missing"} > 0)
-          and on(job,instance) (min by(job,instance) (opensandbox_ack_query_success) == 1)
-        for: 3m
-        labels: { severity: warning }
-        annotations: { summary: "专用节点或运行中的沙箱持续缺少 CPU 或内存采样" }

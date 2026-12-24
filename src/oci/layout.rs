@@ -308,11 +308,6 @@ pub(super) fn mounts_at(a: &Artifact, root: &Path) -> Result<Vec<V>> {
 }
 
 impl Artifact {
-    // 导入后只保留了校验过的文件树。重新打包会改变 tar 头，不能把传输包摘要当作原始 diffID。
-    pub(crate) fn send_layers(&self, out: impl Write) -> Result<()> {
-        self.send_from(&self.local_root()?, out)
-    }
-
     pub(super) fn send_from(&self, root: &Path, mut out: impl Write) -> Result<()> {
         for layer in &self.layers {
             let bytes = super::pack::layer(&root.join(sha(&layer.diff_id)?), &layer.role)?;
@@ -329,9 +324,9 @@ impl Artifact {
             2 => &["deps", "app"],
             _ => anyhow::bail!("应用层数量无效"),
         };
-        // 每个 Pod 只服务一次会话。两层全部验完才发布，禁止在已运行的实例上替换制品。
+        // 两层全部验完才发布，禁止替换正在使用的制品。
         let target = run.join("oci");
-        ensure!(!target.try_exists()?, "本 Pod 已有应用层");
+        ensure!(!target.try_exists()?, "目标目录已有应用层");
         let stage = tempfile::tempdir_in(run)?;
         for (layer, role) in self.layers.iter().zip(roles) {
             ensure!(layer.role == *role && layer.size <= LIMIT, "应用层描述无效");
@@ -352,7 +347,3 @@ impl Artifact {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/integration/ack_artifact.rs"]
-mod ack_artifact_tests;

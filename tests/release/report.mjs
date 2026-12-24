@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 const [dir,out] = process.argv.slice(2)
 assert(dir && out, 'node tests/release/report.mjs <run-directory> <output-prefix>')
 const root=fileURLToPath(new URL('.', import.meta.url))
-const modules={identity:'账号与权限',sessions:'沙箱管理',dev:'开发者工具',network:'网络与凭证',data:'文件与存储',templates:'模板与镜像',fleet:'调度与弹性',ops:'运维与观测',platform:'部署与容灾',cluster:'Kubernetes 专项'}
+const modules={identity:'账号与权限',sessions:'沙箱管理',dev:'开发者工具',network:'网络与凭证',data:'文件与存储',templates:'模板与镜像',fleet:'调度与弹性',ops:'运维与观测',platform:'部署与容灾'}
 const read=file=>readFileSync(join(dir,file),'utf8')
 const files=readdirSync(dir)
 const summary=read('summary')

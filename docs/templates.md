@@ -1,6 +1,8 @@
-# 从 Dockerfile 构建模板
+# Build a template from a Dockerfile
 
-在已安装 OpenSandbox 的 Linux 主机上以 root 执行。需要 Docker、Buildx、支持 OCI 目录导出的 BuildKit 构建器和 skopeo。若默认 Docker 驱动不支持 OCI 导出，可创建独立构建器并只为本次命令选择它。
+[Home](../README.md) · [简体中文](templates.zh-CN.md)
+
+Run as root on Linux with OpenSandbox installed. Install Docker, Buildx, a BuildKit builder supporting OCI directory export and skopeo. If the default Docker driver lacks OCI export, create a separate builder and select it for this command only.
 
 ```bash
 docker buildx create --name os-builder --driver docker-container
@@ -14,15 +16,15 @@ DOCKERFILE
 BUILDX_BUILDER=os-builder ./opensandbox template-build --trust-context /tmp/os-example example linux/amd64
 ```
 
-运行前检查 Dockerfile、基础镜像、构建器地址和目录内容。生产构建建议固定基础镜像摘要，用 `.dockerignore` 排除凭据。指定 `--trust-context` 表示允许当前 BuildKit 构建器读取上下文并执行构建指令，构建网络和缓存遵循该构建器配置。不要用服务状态目录或未审查的租户上传目录作为上下文。控制面没有接收 Dockerfile 并执行构建的入口。
+Review the Dockerfile, base image, builder endpoint and directory. Pin production base digests and exclude credentials via `.dockerignore`. With `--trust-context` you authorize the selected BuildKit builder to read the context and execute instructions using its network and cache settings. Never use service state or unreviewed tenant uploads as the context. For restricted online jobs see [isolated builds](template-builds.md).
 
-默认目标为 `linux/amd64`，也可指定 `linux/arm64`。跨架构 RUN 需要构建器支持目标架构。构建只导出单平台 OCI 目录，随后走同一导入流程，退出时清理临时目录。BuildKit 缓存由操作者管理。
+The default target is `linux/amd64`. You can select `linux/arm64`. Cross-platform RUN instructions require builder support for the target. The builder exports a single-platform OCI directory for import and removes temporary files on exit. Operators manage BuildKit cache.
 
-## 直接导入
+## Direct import
 
 ```bash
 ./opensandbox template-import /absolute/path/to/oci-layout example linux/amd64
 ./opensandbox template-import "docker.io/library/alpine@sha256:${DIGEST_HEX}" example linux/amd64
 ```
 
-本地来源须为单镜像 OCI layout 绝对目录。仓库来源用完整摘要固定版本。配置对象存储时在导入进程中保留相应服务环境。核对输出 JSON 中的名称、平台和摘要，导入成功后仍需在目标执行环境验证实例启动及文件读取。导入文件位于基础运行环境的 `/opt/imported` 下，示例文件为 `/opt/imported/message`。不会自动执行镜像的 ENTRYPOINT 或 CMD。可运行 `bash tests/template-build.sh` 检查构建、导入和落盘文件。
+Use an absolute, single-image OCI layout directory locally or a full registry digest remotely. Preserve service environment settings when object storage is enabled. Check the returned JSON name, platform and digest, then confirm startup and file access in the target environment. This workflow places imported files under `/opt/imported` in the base runtime, including `/opt/imported/message` in the example. ENTRYPOINT and CMD do not run automatically. Run `bash tests/template-build.sh` to verify build, import and file contents.

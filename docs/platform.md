@@ -1,5 +1,7 @@
 # Operating a sandbox fleet
 
+[Home](../README.md) · [简体中文](platform.zh-CN.md)
+
 The local installer starts one gVisor worker. The options below are independent. Start with an isolated workspace and run the corresponding checks before changing a live deployment.
 
 ## Network access
@@ -52,4 +54,4 @@ SELECT move_events('workspace-id','switch');
 SELECT move_events('workspace-id','finish');
 ```
 
-Run `bash tests/event-shards-fdw.sh` to exercise this on two disposable PostgreSQL servers. See [replica deployment](ha.md), [cluster deployment](../deploy/ha/cluster.sh) and [endurance exercises](endurance.md). Cluster deployments require a configured PostgreSQL operator with WAL archival, Redis Sentinel, independent failure domains, external S3 and a load balancer. Rendering the manifests alone does not verify failover.
+Run `bash tests/event-shards-fdw.sh` to exercise this on two disposable PostgreSQL servers. See [replica deployment](ha.md) and [endurance exercises](endurance.md).

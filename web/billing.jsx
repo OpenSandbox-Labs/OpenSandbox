@@ -4,7 +4,7 @@ import { api, blobSave, bytes, Btn, CopyText, Data, desc, Editor, Facts, fmt, He
 
 const kinds={running:"运行",build:"构建验证",warm:"预热",paused:"暂停保留",snapshot:"命名快照",volume:"独立卷",legacy:"历史计算"}
 const money=n=>n>0&&n<1e-6?"< ¥0.000001":"¥"+fmt(n,6)
-const stamp=n=>new Date(n*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})
+const stamp=n=>new Date(n*1000).toLocaleString(document.documentElement.lang,{timeZone:"Asia/Shanghai",hour12:false})
 const dims={sid:"沙箱 ID",resource:"资源 ID",template:"模板 ID",...(ops?{account:"账号 ID",team:"工作区 ID"}:{tag:"当前实例标签"})}
 const metrics=[
   ["cpu","CPU","cpuSeconds"],["memory","内存","memoryGiBSeconds"],["disk","工作盘","diskGiBSeconds"],

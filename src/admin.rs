@@ -15,7 +15,6 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
     }
     let body = c.body()?;
     let value = match (c.method.as_str(), path) {
-        ("GET", ["ack"]) => crate::ack_ops::snapshot(c).await?,
         // 管理票据不绑定租户地域，按当前控制面配置显示部署地域。
         ("GET", ["me"]) => {
             json!({"role":u.role,"actor":u.actor,"region":crate::placement::region()})
@@ -265,7 +264,6 @@ async fn node_control(c: &Call, node: &str, b: &V) -> Result<V> {
     }
     if let Some(target) = b["pool"].as_str().filter(|v| *v != pool) {
         c.user.root()?;
-        // Kubernetes 的调度身份是控制器，不能将它改绑到本机池。额外登记的连接也不能接收 Worker。
         let ok: bool = sqlx::query_scalar(
             "SELECT dst.kind='gvisor' AND src.kind='gvisor'
             FROM pools dst JOIN pools src ON src.id=$2 WHERE dst.id=$1 FOR SHARE OF dst,src",

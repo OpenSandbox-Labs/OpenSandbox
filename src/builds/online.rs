@@ -8,7 +8,7 @@ use serde_json::{Value as V, json};
 use std::{env, fs, process::Stdio};
 
 fn base() -> Option<String> {
-    if crate::ack::enabled() || env::var("OPENSANDBOX_ONLINE_BUILD").as_deref() != Ok("1") {
+    if env::var("OPENSANDBOX_ONLINE_BUILD").as_deref() != Ok("1") {
         return None;
     }
     let value = env::var("OPENSANDBOX_BUILD_BASE").ok()?;

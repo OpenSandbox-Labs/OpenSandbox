@@ -10,7 +10,7 @@ work="$(mktemp -d "$PWD/.cache/monitor-test.XXXXXXXXXX")"
 export OPENSANDBOX_STATE="$work/state" OPENSANDBOX_MON_BASE="$work" OPENSANDBOX_MON_KEEP_CACHE=1 TMPDIR="$work"
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_NODE="monitor-${work##*.}"
 export OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_ONCALL_PORT=0 OPENSANDBOX_ESCALATE_SECONDS=8
-unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID OPENSANDBOX_OTLP_PORT OPENSANDBOX_CLUSTER_ENDPOINTS OPENSANDBOX_TEST_SMTP
+unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID OPENSANDBOX_OTLP_PORT OPENSANDBOX_TEST_SMTP
 mkdir "$OPENSANDBOX_STATE"
 project="opensandbox-$(openssl rand -hex 5)"
 echo "$project" > "$OPENSANDBOX_STATE/project"
@@ -99,16 +99,4 @@ bash deploy/monitor.sh up || {
   grep -hoiE 'permission denied|no such file or directory|address already in use|operation not permitted|no space left on device|read-only file system|invalid argument|error loading rule file' "$OPENSANDBOX_STATE"/monitor-logs/*.log | sort -u >&2 || true
   exit 1
 }
-if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then
-  # 仅让这个临时 Exporter 无法查询集群，不撤销真实 ServiceAccount 的权限。
-  node tests/ack-monitor.mjs
-  "$bin" exporter-down
-  OPENSANDBOX_KUBECTL=/usr/bin/false "$bin" exporter-up
-  node tests/ack-monitor.mjs failure
-  "$bin" exporter-down
-  "$bin" exporter-up
-  node tests/ack-monitor.mjs
-else
-  node tests/monitor.mjs
-  node tests/ack-monitor.mjs
-fi
+node tests/monitor.mjs

@@ -93,85 +93,8 @@ async function checkRegion(p){
 async function checkPools(admin){
   await nav(admin,'告警与值班')
   await checkRegion(admin)
-  const [ack]=await Promise.all([admin.waitForResponse(base+'/admin/api/ack'),nav(admin,'资源池与节点')])
-  if(env.OPENSANDBOX_EXECUTOR==='kubernetes'){
-    const cluster=button(admin,'Kubernetes 执行集群')
-    await cluster.waitFor()
-    assert.equal(await cluster.getAttribute('aria-pressed'),'true')
-    await text(admin,'节点 CPU 水位')
-    await text(admin,'集群节点')
-    await text(admin,'沙箱 Pod')
-    const rows=admin.locator('[data-list="ack.nodes"] tbody tr')
-    await rows.first().waitFor()
-    assert.ok(await rows.getByRole('meter').count()>=2,'缺少节点 CPU 或内存水位')
-    for(const label of ['可用节点','不可用节点','缺样节点'])await text(admin,label)
-    assert.equal(await button(admin,'全部节点').getAttribute('aria-pressed'),'true')
-    const hasPool=await rows.getByText('沙箱专用',{exact:true}).count()
-    await click(admin,'沙箱专用池')
-    assert.equal(await button(admin,'沙箱专用池').getAttribute('aria-pressed'),'true')
-    assert.equal(await rows.getByText('其他节点',{exact:true}).count(),0)
-    if(hasPool)await text(admin,'沙箱专用')
-    else if(!await rows.count())await text(admin,'专用池暂无节点')
-    await click(admin,'全部节点')
-    // 使用页面已有节点做精确筛选，断言不回显任何真实节点标识。
-    await rows.first().getByRole('button').first().click()
-    const search=field(admin,'搜索节点、Pod 或沙箱 ID')
-    assert.ok(await search.inputValue())
-    assert.equal(await rows.count(),1)
-    const session=env.OPENSANDBOX_ACK_EXPECT_SESSION
-    await search.fill(session||'')
-    // 空集群也可验收。已有沙箱时，确认 Pod 详情在当前页展开，不改变调度状态。
-    const pod=admin.locator('[data-list="ack.pods"] tbody tr').first().getByRole('button').first()
-    if(session)await pod.waitFor()
-    if(await pod.count()){
-      await pod.click()
-      await text(dialog(admin),'Pod 详情')
-      await text(dialog(admin),'CPU 实耗 / 请求 / 上限')
-      await text(dialog(admin),'内存实耗 / 请求 / 上限')
-      for(const name of ['沙箱代次','Pod代次','已观测重启'])await text(dialog(admin),name)
-      if(session){
-        await button(dialog(admin),'查请求').waitFor()
-        await button(dialog(admin),'查沙箱').waitFor()
-      }
-      await admin.keyboard.press('Escape')
-      await dialog(admin).waitFor({state:'hidden'})
-    }
-    if(session)await search.fill('')
-    const [registry]=await Promise.all([admin.waitForResponse(base+'/admin/api/pools'),click(admin,'资源池记录')])
-    await text(admin,'Kubernetes 执行池 · pool-local')
-    // 控制器进程与物理节点数量可能不同。按各自的数据源逐一核对，避免把 1 个进程画成 1 台机器。
-    const {nodes}=await ack.json(),pools=await registry.json()
-    const values={集群节点:nodes.length,沙箱专用节点:nodes.filter(n=>n.dedicated).length,
-      在线执行进程:pools.reduce((n,p)=>n+p.onlineNodes,0),可调度进程:pools.reduce((n,p)=>n+p.readyNodes,0)}
-    for(const [name,value] of Object.entries(values)){
-      const label=admin.getByText(name,{exact:true})
-      assert.equal(await label.locator('..').locator('dd').textContent(),String(value))
-    }
-    await admin.getByRole('columnheader',{name:'执行进程',exact:true}).waitFor()
-    const builtin=pools.find(p=>p.id==='pool-local')
-    const builtinRow=admin.getByRole('row').filter({hasText:'Kubernetes 执行池 · pool-local'})
-    const workers=button(builtinRow,builtin.readyNodes+' 可调度 · '+builtin.nodes.length+' 已注册')
-    await workers.waitFor()
-    console.log('PASS 资源池独立计数',JSON.stringify(values))
-    if(builtin.nodes.length){
-      await workers.click()
-      await button(admin,'更多操作').first().click()
-      await admin.getByRole('menuitem',{name:'进程设置'}).click()
-      await text(dialog(admin),'进程调度')
-      await admin.keyboard.press('Escape')
-      await dialog(admin).waitFor({state:'hidden'})
-      await admin.getByRole('searchbox').fill('')
-      await click(admin,'资源池记录')
-    }
-    await click(admin,'登记只读连接')
-    await text(dialog(admin),'只读探测容量与 Pod 数量，登记后不接收沙箱调度。')
-    await admin.keyboard.press('Escape')
-    await dialog(admin).waitFor({state:'hidden'})
-  }else{
-    await text(admin,'本机 gVisor 执行池 · pool-local')
-    assert.equal(await button(admin,'Kubernetes 执行集群').count(),0)
-    assert.equal(await admin.getByText('集群节点',{exact:true}).count(),0)
-  }
+  await nav(admin,'资源池与节点')
+  await text(admin,'gVisor 执行池 · pool-local')
   // 固定操作列可能覆盖数值，DOM 仍然能读到全文。按实际渲染边界验证两项读数均可见。
   const memory = admin.getByRole('columnheader',{name:'内存分配 / 实耗',exact:true})
   await memory.waitFor()

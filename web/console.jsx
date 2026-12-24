@@ -1,3 +1,4 @@
+import {displayName} from "./display"
 import { SharedPreview } from "./share"
 import { createRoot } from "react-dom/client"
 import { useEffect, useRef, useState } from "react"
@@ -72,11 +73,11 @@ function Team({ current }) {
   </Editor>)
   return <div className="px-1 mb-2">
     <Menu label="切换工作区" heading="工作区" wide align="start" items={[
-      ...me.teams.map(t => [t.name+(me.teams.filter(w=>w.name===t.name).length>1?" · "+t.id.slice(-6):"")+(t.role==="owner"?"":t.role==="editor"?" · 协作":" · 只读"), () => switchTeam(t.id), t.id === current.id && "selected"]),
+      ...me.teams.map(t => [displayName(t)+(me.teams.filter(w=>w.name===t.name).length>1?" · "+t.id.slice(-6):"")+(t.role==="owner"?"":t.role==="editor"?" · 协作":" · 只读"), () => switchTeam(t.id), t.id === current.id && "selected"]),
       me.access==="owner"&&["编辑当前工作区", () => edit(current)], me.access==="owner"&&["新建工作区", () => edit(null)],
     ]}>
       <span className="h-10 px-3 flex gap-2 items-center bg-surface border border-default rounded-lg">
-        <span className="truncate flex-1 text-left font-medium">{current.name}</span>
+        <span className="truncate flex-1 text-left font-medium">{displayName(current)}</span>
         <ChevronDown className="size-4 text-secondary"/>
       </span>
     </Menu>
@@ -103,6 +104,9 @@ function Navigation({ close }) {
   </nav>
 }
 
+function Language() {
+  return <button type="button" className="text-sm text-secondary hover:text-default" onClick={switchLanguage}>{document.documentElement.lang==="en"?"简体中文":"English"}</button>
+}
 function App() {
   const [me,setMe] = useState()
   const [error,setError] = useState()
@@ -236,8 +240,8 @@ function App() {
     <ErrorLine error={connection}/><Btn onClick={()=>{setConnection(null);refresh()}}>重新连接</Btn>
   </div>
   if (me===undefined) return <div className="p-8 text-sm text-secondary">正在连接…</div>
-  if (!me) return <Login onLogin={signIn} error={error}/>
-  const account = ops ? roles[me.role] : me.email?.includes("@")?me.email:me.account.title
+  if (!me) return <><div className="fixed top-5 right-6"><Language/></div><Login onLogin={signIn} error={error}/></>
+  const account = ops ? roles[me.role] : me.email?.includes("@")?me.email:displayName({id:(me.account.id||me.team).replace(/^acct-/,""),name:me.account.title})
   const ctx={me,route,params,go,revision,refresh,open,notify,switchTeam,
     owner:me.access==="owner", writable:!ops&&me.access!=="viewer",
     root:me.role==="admin", operate:["admin","ops"].includes(me.role), review:["admin","reviewer"].includes(me.role)}
@@ -253,6 +257,7 @@ function App() {
           </span>}
         </div>
         <div className="flex items-center gap-4">
+          <Language/>
           {!ops && me.account.blocked && <Badge color="warning">已限制新增</Badge>}
           {!ops&&me.invitations?.length>0&&<Btn size="sm" onClick={()=>go("members",{tab:"invites"})}>待加入 {me.invitations.length}</Btn>}
           {!ops&&<Btn quiet size="sm" onClick={openManual}><FileDocument className="size-4"/>用户手册</Btn>}
