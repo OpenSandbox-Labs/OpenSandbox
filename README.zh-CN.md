@@ -1,6 +1,8 @@
+<a href="https://opensandbox-labs.github.io/OpenSandbox/"><img src="web/opensandbox.svg" alt="OpenSandbox" width="72"></a>
+
 # OpenSandbox
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [SDK 兼容性](protocol-support.json)
+[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json)
 
 OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 gVisor 中执行命令和代码，拥有独立工作目录。智能体可以暂停沙箱，稍后通过同一个沙箱 ID 接着工作。管控服务和 Worker 均使用 Rust 编写。
 

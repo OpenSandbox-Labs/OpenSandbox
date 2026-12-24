@@ -1,6 +1,8 @@
+<a href="https://opensandbox-labs.github.io/OpenSandbox/"><img src="web/opensandbox.svg" alt="OpenSandbox" width="72"></a>
+
 # OpenSandbox
 
-English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [SDK compatibility](protocol-support.json)
+English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json)
 
 OpenSandbox is a self-hosted sandbox runtime for AI agents. It runs commands and code in gVisor, gives each session a private workspace, and lets an agent reconnect after a pause. The control plane and worker are written in Rust.
 

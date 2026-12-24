@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 552" fill="none">
+<defs>
+ <pattern id="grid" width="72" height="40" patternUnits="userSpaceOnUse"><path d="M0 0 72 40M72 0 0 40" stroke="#bdcef6" stroke-width=".8"/></pattern>
+ <radialGradient id="fade"><stop stop-color="white"/><stop offset="1"/></radialGradient>
+ <mask id="edges"><ellipse cx="320" cy="280" rx="340" ry="285" fill="url(#fade)"/></mask>
+ <linearGradient id="edge"><stop stop-color="#eff5ff"/><stop offset=".5" stop-color="#c5d6ff"/><stop offset=".501" stop-color="#92b1ff"/><stop offset="1" stop-color="#e9f1ff"/></linearGradient>
+ <linearGradient id="top" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e6efff"/></linearGradient>
+ <linearGradient id="blue" x2=".3" y2="1"><stop stop-color="#5488ff"/><stop offset="1" stop-color="#1242fe"/></linearGradient>
+ <linearGradient id="right" x2=".5" y2="1"><stop stop-color="#1d4bea"/><stop offset="1" stop-color="#0e209d"/></linearGradient>
+ <linearGradient id="lid" x1=".2" x2=".7" y2="1"><stop stop-color="#98deff"/><stop offset="1" stop-color="#4276ff"/></linearGradient>
+ <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="19"/></filter>
+ <g id="tray" stroke="#7c9aee" stroke-linejoin="round">
+ <path d="M-202 0v16L0 128l202-112V0" fill="url(#edge)"/>
+ <path d="M-202 0 0-112 202 0 0 112Z" fill="url(#top)"/>
+ <path d="M-188 0 0-104 188 0 0 104Z" stroke="#b6ccff"/>
+ <path d="m-174 23 22 12m5 3 11 6" stroke="#154aff" stroke-width="3"/>
+ </g>
+ <g id="dot"><circle r="6" fill="#1350ff" stroke="#fff" stroke-width="2"/></g>
+</defs>
+<path fill="url(#grid)" mask="url(#edges)" d="M0 0h640v552H0z"/>
+<g transform="translate(322 348)">
+ <path d="M-205 37 0-68 205 37 0 152Z" fill="#6c8cea" opacity=".35" filter="url(#blur)"/>
+ <use href="#tray"/>
+ <path d="M-145 0 0-80 145 0 0 80Z" stroke="#5b87fb" stroke-dasharray="4 4"/>
+ <use href="#tray" y="-57"/>
+ <path d="M-183-57 0-158 183-57 0 44Z" fill="url(#grid)"/>
+ <path d="M-125-57 0-126 125-57 0 12Z" fill="#436bfa" opacity=".52" filter="url(#blur)"/>
+ <g stroke="#7294ee" stroke-dasharray="4 5"><path d="M-123-57v-166M123-57v-166M0 12v-166M0-126v-165"/></g>
+ <g stroke="#184aea" stroke-linejoin="round">
+ <path d="M-123-223 0-155V-22l-123-68Z" fill="url(#blue)"/>
+ <path d="M123-223 0-155V-22l123-68Z" fill="url(#right)"/>
+ <path d="M-123-223 0-291 123-223 0-155Z" fill="url(#lid)"/>
+ <path d="M-106-223 0-281 106-223 0-165Z" stroke="#b6ebff"/>
+ <path d="m-81-160 22 26-22 4m34 19 22 12" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="m17-75 87-48m-87 59 87-48m-87 59 87-48" stroke="#507bff" stroke-width="2"/>
+ </g>
+ <g stroke="#4469db" stroke-width="1.3"><path d="M76-181 187-243h66M-166-53l-65-36h-55M115 65l72 40h76"/><use href="#dot" x="76" y="-181"/><use href="#dot" x="-166" y="-53"/><use href="#dot" x="115" y="65"/></g>
+ <g font-family="monospace" font-weight="bold" font-size="13" fill="#3454a2" letter-spacing="1"><text x="186" y="-255">SESSION</text><text x="-286" y="-101">gVisor</text><text x="188" y="93">LINUX</text></g>
+</g></svg>
