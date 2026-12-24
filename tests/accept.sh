@@ -80,6 +80,9 @@ case "$1" in
   manual-web) node tests/manual-web.mjs ;;
   manual) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
   sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/e2b.mjs ;;
+  imports) node tests/import-live.mjs ;;
+  vscode) node tests/vscode-local.mjs; node tests/vscode.mjs ;;
+  rust-sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" cargo test --locked --manifest-path sdk/rust/Cargo.toml --test live -- --ignored ;;
   cli) bash tests/cli.sh; node tests/diagnostics.mjs ;;
   onboarding)
     cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin opensandboxctl

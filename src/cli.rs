@@ -269,6 +269,10 @@ async fn link(role: &str) -> anyhow::Result<()> {
     Ok(())
 }
 pub async fn manage(command: &str) -> anyhow::Result<()> {
+    if command == "template-import" {
+        let args = std::env::args().skip(2).collect::<Vec<_>>();
+        return tokio::task::spawn_blocking(move || crate::oci::template_import(&args)).await?;
+    }
     ensure!(safe_id(&scope()) && safe_id(&node_id()), "非法工作目录名");
     fs::create_dir_all(run_root())?;
     if command == "systemd-check" {

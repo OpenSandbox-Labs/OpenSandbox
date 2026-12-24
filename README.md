@@ -73,7 +73,8 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] **v0.2** Transparent egress, TCP/UDP policies and DNS controls
 - [x] **v0.2** Connection pooling, HTTP/2, WebSocket, long-lived SSE and streaming uploads
 - [x] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
-- [ ] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
+- [x] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
+- [x] **v0.3** [Rust SDK](docs/sdk.md), CLI and [VS Code remote development](docs/vscode.md)
 - [ ] **v0.4** Restore sessions on another worker and automate failover after node loss
 - [ ] **v0.5** Lazy image loading, incremental checkpoints and block deduplication
 - [ ] **v1.0** Sharded scheduling, control plane and database failover, sustained load tests

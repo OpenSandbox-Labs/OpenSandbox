@@ -27,7 +27,7 @@ case ${1:-} in
   *) echo "用法 sudo bash install.sh [local|compose-worker|single|ack]"; exit 2 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
-packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 gzip tar unzip jq umoci)
+packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 gzip tar unzip jq umoci skopeo)
 if [[ ${1:-} == single ]]; then packages+=(apparmor); fi
 if [[ "${OPENSANDBOX_BROWSER:-1}" = 1 && "$(uname -m)" = x86_64 ]];then
   packages+=(fonts-dejavu-core fonts-wqy-zenhei libasound2t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libx11-6 libxext6)
@@ -36,6 +36,9 @@ if ! [[ -x /usr/bin/busybox ]] || ldd /usr/bin/busybox 2>/dev/null | grep -q '=>
 if ! command -v docker >/dev/null; then packages+=(docker.io docker-compose-v2)
 elif ! docker compose version >/dev/null 2>&1; then
   if dpkg-query -W docker-ce-cli >/dev/null 2>&1; then packages+=(docker-compose-plugin);else packages+=(docker-compose-v2);fi
+fi
+if ! docker buildx version >/dev/null 2>&1; then
+  if dpkg-query -W docker-ce-cli >/dev/null 2>&1; then packages+=(docker-buildx-plugin);else packages+=(docker-buildx);fi
 fi
 missing=()
 for pkg in "${packages[@]}"; do
