@@ -1,0 +1,31 @@
+# OpenSandbox technical documentation
+
+[Project home](../README.md) · [简体中文](README.zh-CN.md)
+
+## Choose a guide
+
+| Task | Start here | What to verify |
+| --- | --- | --- |
+| Deploy a new installation | [Deployment](deployment/README.md) | Confirm both health endpoints, then create a sandbox and read a file with the E2B SDK. |
+| Operate a live installation | [Operations](operations/README.md) | Check capacity and alert delivery, drain a worker and rehearse recovery before upgrading. |
+| Handle an incident | [Troubleshooting](troubleshooting/README.md) | Locate the failing layer, preserve evidence and retry the affected operation safely. |
+| Understand the code | [Implementation](implementation/README.md) | Follow a request from authentication to placement, guest execution and recovery. |
+
+For a first run, follow the [Ubuntu quickstart](quickstart.md). For a containerized control plane, follow [Compose](compose.md) and start the host worker separately. Both guides use the same default API port.
+
+## Find a specific topic
+
+| Question | Guides |
+| --- | --- |
+| How do I run a command or connect an editor? | [SDK examples](../sdk/README.md) · [Rust client](sdk.md) · [VS Code](vscode.md) · [Protocol coverage](../protocol-support.json) |
+| How do I prepare and distribute a template? | [Template lifecycle](templates.md) · [Build and verification](template-builds.md) · [Layer reuse and lazy mounting](lazy.md) |
+| Where does a sandbox run? | [Fleet management and worker identity](platform.md) · [Scheduling and overcommit](scheduling.md) |
+| What happens between agent calls? | [Session runtime and pause modes](implementation/runtime.md) · [Memory reclamation](memory-reclaim.md) |
+| Where are credentials injected? | [Network modes, egress and credentials](networking.md) |
+| How do I investigate a running sandbox? | [Live diagnostics](diagnostics.md) · [Incident checks](troubleshooting/README.md) |
+| What survives a failure? | [Incremental checkpoints and garbage collection](incremental.md) · [API replicas and database failover](ha.md) |
+| How do I verify a release? | [Acceptance checklist](../tests/release/README.md) · [Endurance workload](endurance.md) |
+
+## Reproduce a result
+
+Use the documentation from the same Git revision as the deployment. Shell examples start in the repository root unless stated otherwise. Use the signed-in console's **User guide** for task-specific examples. Keep login links, API keys and raw logs out of issue reports.

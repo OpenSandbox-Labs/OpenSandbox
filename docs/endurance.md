@@ -1,6 +1,6 @@
 # Sustained control-plane load
 
-[Home](../README.md) · [简体中文](endurance.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](endurance.zh-CN.md)
 
 Use Node.js 22 or later from the repository root. Run `node tests/endurance-check.mjs` first. A temporary loopback service returns 503 for every third list request to check percentile ordering, failure thresholds and report redaction without contacting a real sandbox.
 

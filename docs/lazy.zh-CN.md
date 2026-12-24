@@ -1,6 +1,6 @@
 # Worker 镜像分发
 
-[返回首页](../README.zh-CN.md) · [English](lazy.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](lazy.md)
 
 普通远端 Worker 沿用对象存储和 umoci。需要在完整镜像下载前启动时，可另外配置共享盘。两条路径都由调度器指定 OCI 清单摘要。
 

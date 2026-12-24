@@ -1,6 +1,6 @@
 # 增量检查点与共享块盘点
 
-[返回首页](../README.zh-CN.md) · [English](incremental.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](incremental.md)
 
 在负责上传的进程设置 `OPENSANDBOX_INCREMENTAL=1`，同时启用 S3 制品存储。所有恢复节点须先升级。关掉开关只影响新写入，已发布索引仍按数据库中的 `blocksV1` 自动读取。旧二进制无法读取新索引。
 

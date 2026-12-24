@@ -1,6 +1,6 @@
 # Deploy the control plane
 
-[Home](../README.md) · [简体中文](compose.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](compose.zh-CN.md)
 
 Use a dedicated x86-64 Linux host with Docker Engine, Compose v2.40 or later and at least 8 GiB RAM. Run commands from the checkout matching your release. The services use Linux host networking and listen on loopback. PostgreSQL, Redis and MinIO publish only to loopback. Do not run the native installer alongside this stack on the default ports.
 

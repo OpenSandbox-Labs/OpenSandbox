@@ -1,6 +1,6 @@
 # Worker image distribution
 
-[Home](../README.md) · [简体中文](lazy.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](lazy.zh-CN.md)
 
 Remote workers normally use object storage and umoci. Add shared storage for startup before the entire image downloads. The scheduler pins the OCI manifest digest on both paths.
 

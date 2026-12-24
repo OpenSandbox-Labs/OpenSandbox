@@ -1,6 +1,6 @@
 # Rust SDK
 
-[Home](../README.md) · [简体中文](sdk.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](sdk.zh-CN.md)
 
 Use Rust 1.95 or later and a checkout of this repository. The [SDK crate](../sdk/rust/) uses the sibling [client crate](../client/) for authentication, TLS, and Connect framing. Keep both directories together. In your application's Cargo.toml, adjust the relative path to the checkout.
 

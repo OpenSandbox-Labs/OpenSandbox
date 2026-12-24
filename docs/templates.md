@@ -1,6 +1,6 @@
 # Build a template from a Dockerfile
 
-[Home](../README.md) · [简体中文](templates.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](templates.zh-CN.md)
 
 Run as root on Linux with OpenSandbox installed. Install Docker, Buildx, a BuildKit builder supporting OCI directory export and skopeo. If the default Docker driver lacks OCI export, create a separate builder and select it for this command only.
 

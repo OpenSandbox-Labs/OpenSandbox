@@ -1,6 +1,6 @@
 # Isolated builds and template publication
 
-[Home](../README.md) · [简体中文](template-builds.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](template-builds.zh-CN.md)
 
 Administrators should work from a Linux checkout with the base image and updated guest installed. Install buildctl, skopeo, umoci, patchelf, Syft, Grype, Cosign 2.x and jq. Use dedicated rootless BuildKit with OCI process isolation. Separate nodes and caches by tenant. Socket ownership checks alone cannot establish process privileges. Verify host UID, mappings, mounts, networking and process isolation separately.
 

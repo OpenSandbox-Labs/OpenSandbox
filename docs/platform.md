@@ -1,6 +1,6 @@
 # Operating a sandbox fleet
 
-[Home](../README.md) · [简体中文](platform.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](platform.zh-CN.md)
 
 The local installer starts one gVisor worker. The options below are independent. Start with an isolated workspace and run the corresponding checks before changing a live deployment.
 

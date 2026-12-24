@@ -1,6 +1,6 @@
 # 沙箱运维
 
-[返回首页](../README.zh-CN.md) · [English](platform.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](platform.md)
 
 本机安装脚本启动一个 gVisor Worker。以下选项可独立配置。改动在线环境前，请先在隔离工作区执行对应检查。
 

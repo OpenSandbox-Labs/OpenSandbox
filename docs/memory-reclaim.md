@@ -1,6 +1,6 @@
 # Proactive memory reclamation on local workers
 
-[Home](../README.md) · [简体中文](memory-reclaim.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](memory-reclaim.zh-CN.md)
 
 Only autoscaled local gVisor instances participate. Workers prioritize CPU and memory pressure stall information (PSI) and can raise a constrained resource directly to its reservation ceiling. After any increase, a 12-second hold prevents reclamation and scale-down while allowing further increases.
 

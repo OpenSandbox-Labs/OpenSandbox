@@ -1,6 +1,6 @@
 # Quickstart
 
-[Home](../README.md) · [简体中文](quickstart.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](quickstart.zh-CN.md)
 
 The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
 

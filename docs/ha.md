@@ -1,6 +1,6 @@
 # Dual API replicas and PostgreSQL failover
 
-[Home](../README.md) · [简体中文](ha.zh-CN.md)
+[Home](../README.md) · [Documentation](README.md) · [简体中文](ha.zh-CN.md)
 
 This independent Compose stack runs only the control plane, uses separate state and publishes no host ports. Three PostgreSQL 15 instances have separate volumes. Patroni elects a primary using three etcd members. Strict synchronous replication requires at least one synchronous standby to acknowledge commits. HAProxy routes database traffic only to the member returning 200 on Patroni's `/primary` and disconnects clients when it loses primary status. Both API replicas share read-only keys and a database endpoint. HAProxy checks control-plane health via `/controlz`.
 

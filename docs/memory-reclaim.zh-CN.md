@@ -1,6 +1,6 @@
 # 本机 Serverless 主动内存回收
 
-[返回首页](../README.zh-CN.md) · [English](memory-reclaim.md)
+[返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](memory-reclaim.md)
 
 仅对启用自动伸缩的本机 gVisor 实例生效。Worker 优先响应 CPU 和内存 PSI 压力，受压资源可直升预留上限。常规扩容和压力扩容都保留 12 秒，在这段时间内不主动回收或缩容，扩容仍可继续。
 
