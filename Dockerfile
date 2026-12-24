@@ -1,4 +1,4 @@
-FROM rust:1.99.1-bookworm AS build
+FROM rust:1.100.1-bookworm AS build
 WORKDIR /app
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/app/target \
