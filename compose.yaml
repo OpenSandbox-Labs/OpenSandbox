@@ -47,7 +47,7 @@ services:
       - alert-config:/am
       - prom-config:/prom
   minio:
-    image: minio/minio@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+    image: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     depends_on: *init
     restart: unless-stopped
     environment:
@@ -65,7 +65,7 @@ services:
       retries: 30
   init-artifacts:
     network_mode: host
-    image: minio/mc@sha256:a7fe349ef4bd8521fb8497f55c6042871b2ae640607cf99d9bede5e9bdf11727
+    image: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     depends_on:
       minio: {condition: service_healthy}
     environment:

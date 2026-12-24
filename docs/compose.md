@@ -40,7 +40,7 @@ Wait for `curl -fsS http://127.0.0.1:18789/readyz` to report a worker, then foll
 
 ## Artifact storage
 
-Compose starts a single MinIO server with a private `opensandbox` bucket. Set `OPENSANDBOX_ARTIFACT_PORT` in `.env` before startup to change its loopback port. The API and host worker share `OPENSANDBOX_ARTIFACT_ENDPOINT` (default `http://127.0.0.1:19000`) and `OPENSANDBOX_ARTIFACT_BUCKET`. The worker launcher copies these settings and the generated `artifact-access` and `artifact-secret` files from the API. Restart it after changing settings.
+Compose uses a digest-pinned [pgsty community build](https://hub.docker.com/r/pgsty/minio) for both MinIO and mc. It starts a single MinIO server with a private `opensandbox` bucket. Set `OPENSANDBOX_ARTIFACT_PORT` in `.env` before startup to change its loopback port. The API and host worker share `OPENSANDBOX_ARTIFACT_ENDPOINT` (default `http://127.0.0.1:19000`) and `OPENSANDBOX_ARTIFACT_BUCKET`. The worker launcher copies these settings and the generated `artifact-access` and `artifact-secret` files from the API. Restart it after changing settings.
 
 The application identity can list the bucket, read its location and read, write or delete its objects. Keep it out of sandboxes. The root password stays in the separate `artifact-config` volume. Back up that volume, `artifact-data`, `state` and PostgreSQL together with writes stopped. This single-host deployment provides persistence across container replacement but no replication or host failover.
 
