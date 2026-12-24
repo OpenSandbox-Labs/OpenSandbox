@@ -56,7 +56,7 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         ("POST", ["workers", "ssh"]) => crate::ssh_worker::enroll(c, &body).await?,
         ("GET", ["workers", "ssh"]) => crate::ssh_worker::status(c, None).await?,
         ("GET", ["workers", "ssh", node]) => crate::ssh_worker::status(c, Some(node)).await?,
-        ("GET", ["pools"]) => json!(pools::overview(st).await?),
+        ("GET", ["pools"]) => json!(pools::forecast::admin_overview(st).await?),
         ("POST", ["pools"]) => pools::create(st, u, &body, &c.rid).await?,
         ("POST", ["pools", key, "check"]) => {
             u.operator()?;
@@ -143,6 +143,12 @@ async fn inspect(c: &Call, sid: &str) -> Result<V> {
         'size',data->'size','expiresAt',data->'expiresAt') FROM objects WHERE team=$1 AND kind='snapshot' AND data->>'source'=$2")
         .bind(&s.team).bind(sid).fetch_all(&c.st.db).await?;
     row["snapshots"] = json!(snaps);
+    row["checkpoints"] = json!(
+        s.points
+            .iter()
+            .map(|p| json!({"at":p.at,"generation":p.generation,"size":p.size}))
+            .collect::<Vec<_>>()
+    );
     Ok(row)
 }
 
@@ -155,7 +161,8 @@ async fn operate(c: &Call, sid: &str, b: &V) -> Result<V> {
         return Err(Fault::conflict("状态已变化，请刷新并重新确认"));
     }
     let args = match action {
-        "pause" | "connect" | "reconcile" => json!({}),
+        "pause" | "connect" | "reconcile" | "checkpoint" => json!({}),
+        "pitr" => json!({"at":b["at"].as_f64().ok_or_else(||Fault::bad("缺少恢复时间"))?}),
         "snapshot" => json!({"retentionSeconds":3600}),
         "resize" => merge(
             s.cfg.shape.patch(b)?.value(),
@@ -345,6 +352,7 @@ async fn drain(c: &Call, node: &str, b: &V) -> Result<V> {
     )
     .await?;
     let rows = c.st.list(None, Some(node)).await?;
+    let mut migrated = vec![];
     let mut done = vec![];
     let mut skipped = vec![];
     let mut failed = vec![];
@@ -362,12 +370,35 @@ async fn drain(c: &Call, node: &str, b: &V) -> Result<V> {
         );
         j.admin = true;
         match j.route(&c.st).await {
+            Ok(row) if row["state"] == "paused" && b["migrate"] == true => {
+                let wake = Job::new(&s.team, &s.id, "connect", V::Null, &c.rid);
+                let moved = async {
+                    let target = crate::scheduler::relocate(
+                        &c.st,
+                        &wake,
+                        node,
+                        Some((
+                            policy["revision"].as_i64().unwrap_or(-1),
+                            row["revision"].as_i64().unwrap_or(-1),
+                        )),
+                        false,
+                    )
+                    .await?;
+                    wake.send(&c.st, target).await
+                }
+                .await;
+                if moved.is_ok() {
+                    migrated.push(&s.id)
+                } else {
+                    failed.push(&s.id)
+                }
+            }
             Ok(row) if row["state"] == "paused" => done.push(&s.id),
             Ok(_) => skipped.push(&s.id),
             Err(_) => failed.push(&s.id),
         }
     }
-    let summary = json!({"paused":done,"skipped":skipped,"failed":failed});
+    let summary = json!({"paused":done,"migrated":migrated,"skipped":skipped,"failed":failed});
     c.st.audit(&c.user, "node.drain", node, &summary.to_string(), &c.rid)
         .await?;
     Ok(summary)

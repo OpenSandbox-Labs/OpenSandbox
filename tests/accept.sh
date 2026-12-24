@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 # 每套用例独享 schema，避免上个套件的余额、配额或登录策略影响下个套件。
-core=(fast sdk append-read governance performance ports keys placement worker-routes ssh-policy mcp cells service filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
+core=(fast sdk append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
 if [[ -x ".cache/images/$(cat .cache/image)/opt/browser/chrome-headless-shell" ]]; then core+=(chromium); fi
 if [[ -f ".cache/desktop/$(cat .cache/image)" ]]; then core+=(desktop); fi
 case "${1:-all}" in
@@ -79,6 +79,9 @@ case "$1" in
   manual-api) node tests/manual-api.mjs ;;
   manual-web) node tests/manual-web.mjs ;;
   manual) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
+  endurance) node tests/endurance.mjs ;;
+  mtls) bash tests/mtls.sh ;;
+  native-sdk) bash tests/sdk-live.sh ;;
   sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/e2b.mjs ;;
   pool-overcommit|pool-policy-web) node "tests/$1.mjs" ;;
   imports) node tests/import-live.mjs ;;
@@ -95,6 +98,6 @@ case "$1" in
   web) node tests/browser.mjs; node tests/builds-web.mjs; node tests/filetools-web.mjs; node tests/ack-web.mjs ;;
   oci-web) OPENSANDBOX_OCI_WEB=1 node tests/oci.mjs ;;
   desktop) node tests/desktop.mjs; node tests/desktop-web.mjs ;;
-  append-read|cells|governance|performance|ports|keys|placement|service|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount) node "tests/$1.mjs" ;;
+  append-read|cells|governance|performance|ports|keys|placement|catalog-rollout|template-online|elastic-forecast|service|private-network|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount) node "tests/$1.mjs" ;;
   *) echo "未知验收套件 $1" >&2; exit 2 ;;
 esac

@@ -66,7 +66,8 @@ pub(crate) async fn diagnostics(st: &Store, user: &User, sid: &str) -> Result<Va
     let proxy = net["_proxy"] == true;
     let mut result = json!({
         "state":s.state, "sleepMode":s.light_sleep.then_some("light"),
-        "mode": if proxy {"proxy"} else if net.get("transparent").is_some() {"transparent"} else {"isolated"},
+        "nativePolicy": net.get("transparent"),
+        "mode": if proxy && net.get("transparent").is_some() {"hybrid"} else if proxy {"proxy"} else if net.get("transparent").is_some() {"transparent"} else {"isolated"},
         "uploadBytesPerSecond":net[UP],"downloadBytesPerSecond":net[DOWN],
         "uploadedBytes":null,"downloadedBytes":null,"throttleMillis":null,
         "recent":[]
@@ -79,9 +80,11 @@ pub(crate) async fn diagnostics(st: &Store, user: &User, sid: &str) -> Result<Va
         for field in ["uploadedBytes", "downloadedBytes", "throttleMillis"] {
             result[field] = json!(counts.get(field).copied().unwrap_or_default());
         }
+    }
+    if proxy || net.get("transparent").is_some() {
         // 复用代理已有的脱敏事件，不返回策略密文、请求路径或请求头。
         let events: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('ts',ts,'action',action,'state',state)
-            FROM events WHERE team=$1 AND sid=$2 AND action IN ('outbound_allowed','outbound_refused') ORDER BY ts DESC LIMIT 20")
+            FROM events WHERE team=$1 AND sid=$2 AND action IN ('outbound_allowed','outbound_refused','native_policy_update') ORDER BY ts DESC LIMIT 20")
             .bind(&user.team).bind(sid).fetch_all(&st.db).await?;
         result["recent"] = json!(events);
     }

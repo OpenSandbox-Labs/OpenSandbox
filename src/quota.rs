@@ -2,7 +2,7 @@ use serde_json::{Value as V, json};
 pub fn defaults() -> V {
     json!({
         "templates":5,"sessions":6,"active":2,"cpuCount":4,"memoryMB":4096,"diskSizeMB":4096,
-        "concurrency":8,"coresPerMinute":60,"snapshots":20,"volumes":8,"volumeMB":2048,"keys":20,"domains":5,"teams":5
+        "concurrency":8,"coresPerMinute":60,"snapshotMB":8192,"snapshots":20,"volumes":8,"volumeMB":2048,"keys":20,"domains":5,"teams":5
     })
 }
 
@@ -33,7 +33,7 @@ pub fn maximum() -> V {
     json!({
         "templates":500,"sessions":1000,"active":256,"cpuCount":512,"memoryMB":1048576,
         "diskSizeMB":4194304,"concurrency":1024,"coresPerMinute":10000,
-        "snapshots":500,"volumes":100,"volumeMB":65536,"keys":200,"domains":100,"teams":100
+        "snapshotMB":4194304,"snapshots":500,"volumes":100,"volumeMB":65536,"keys":200,"domains":100,"teams":100
     })
 }
 pub fn validate(key: &str, value: &V) -> Result<f64> {
@@ -219,8 +219,13 @@ pub async fn resource(tx: &mut Tx<'_>, aid: &str, kind: &str, mb: i64) -> Result
     if n as f64 >= allowed(&limits, metric) {
         return Err(Fault::quota(metric));
     }
-    if (total + mb) as f64 > allowed(&limits, "volumeMB") {
-        return Err(Fault::quota("volumeMB"));
+    let capacity = if kind == "snapshot" {
+        "snapshotMB"
+    } else {
+        "volumeMB"
+    };
+    if matches!(kind, "volume" | "snapshot") && (total + mb) as f64 > allowed(&limits, capacity) {
+        return Err(Fault::quota(capacity));
     }
     Ok(())
 }
@@ -490,6 +495,7 @@ pub async fn summary(st: &Store, aid: &str) -> Result<V> {
         'templates',count(*) FILTER (WHERE kind='template'),
         'keys',count(*) FILTER (WHERE kind='key'),'domains',count(*) FILTER (WHERE kind='domain'),
         'snapshots',count(*) FILTER (WHERE kind='snapshot'),'volumes',count(*) FILTER (WHERE kind='volume'),
+        'snapshotMB',coalesce(sum((data->>'sizeMB')::int) FILTER (WHERE kind='snapshot'),0),
         'volumeMB',coalesce(sum((data->>'sizeMB')::int) FILTER (WHERE kind='volume'),0))
         FROM objects WHERE account=$1").bind(aid).fetch_one(&st.db).await?;
     // 一次读取账号、工作区和分项并发。与发放租约一样使用 Redis 的时间，过期项不占用量。

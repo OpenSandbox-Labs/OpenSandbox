@@ -33,6 +33,25 @@ impl Client {
         }
     }
 
+    pub async fn build_template(
+        &self,
+        team: &str,
+        name: &str,
+        runtime_config: Value,
+    ) -> Result<Reply<String>> {
+        self.0
+            .build_template(&serde_json::json!({
+                "teamID": team, "name": name, "runtimeConfig": runtime_config
+            }))
+            .await?
+            .map(|v| {
+                v["templateID"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| Error::local("protocol", "模板构建缺少 ID"))
+            })
+    }
+
     pub async fn create(
         &self,
         template: &str,

@@ -53,24 +53,36 @@ pub(crate) fn autoscaling_engine() -> Option<&'static str> {
     }
 }
 
+// 阈值由节点运营方配置。缩容后利用率约翻倍，低水位必须低于高水位的一半。
+fn setting(name: &str, default: f64, min: f64, max: f64) -> f64 {
+    std::env::var(format!("OPENSANDBOX_SCALE_{name}"))
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|v| (min..=max).contains(v))
+        .unwrap_or(default)
+}
+
 impl Worker {
     async fn scale_local(&self, s: &mut Session, bounds: Autoscaling, regular: bool) -> Result<()> {
         // 只用本次运行且规格一致的近期样本，避免恢复、变配前的高低负载触发反向调整。
         let current = s.cfg.shape;
         disk::memory_high(&s.id, current.memory, bounds.max.memory);
         // 每秒查看压力，只将受压资源升至已预留上限。保持期写入变配记录，接管后也不提前缩容。
+        let cooldown = setting("COOLDOWN_SECONDS", 12., 0., 3600.);
         let mut burst = current;
-        let cpu_pressure = disk::pressure(&s.id, "cpu.pressure").is_some_and(|v| v >= 5.);
+        let cpu_pressure = disk::pressure(&s.id, "cpu.pressure")
+            .is_some_and(|v| v >= setting("CPU_PSI", 5., 0.01, 100.));
         if cpu_pressure {
             burst.cpu = bounds.max.cpu;
         }
-        let memory_pressure = disk::pressure(&s.id, "memory.pressure").is_some_and(|v| v >= 1.);
+        let memory_pressure = disk::pressure(&s.id, "memory.pressure")
+            .is_some_and(|v| v >= setting("MEMORY_PSI", 1., 0.01, 100.));
         if memory_pressure {
             burst.memory = bounds.max.memory;
         }
         if burst != current {
             return self
-                .apply_resize(s, burst, &id("burst"), Some(now() + 12.))
+                .apply_resize(s, burst, &id("burst"), Some(now() + cooldown))
                 .await;
         }
         if !regular {
@@ -96,26 +108,33 @@ impl Worker {
             return Ok(());
         };
         // 扩容只需一次高负载，缩容要求连续三次低负载。减半后仍低于扩容阈值。
+        let cpu_high = setting("CPU_HIGH", 75., 10., 100.);
+        let memory_high = setting("MEMORY_HIGH", 70., 10., 100.);
+        let low = setting("LOW", 30., 0., 49.).min(cpu_high.min(memory_high) * 0.49);
         let mut target = current;
-        if cpu_pressure || cpu.is_some_and(|v| v >= 75.) {
+        if cpu_pressure || cpu.is_some_and(|v| v >= cpu_high) {
             target.cpu = (current.cpu * 2.).min(bounds.max.cpu);
         } else if hold.is_none()
             && samples.len() == 3
-            && samples.iter().all(|v| v.0.is_some_and(|x| x <= 30.))
+            && samples.iter().all(|v| v.0.is_some_and(|x| x <= low))
         {
             target.cpu = ((current.cpu * 2.).ceil() / 4.).max(bounds.min.cpu);
         }
-        if memory_pressure || memory >= 70. {
+        if memory_pressure || memory >= memory_high {
             target.memory = (current.memory * 2).min(bounds.max.memory);
-        } else if hold.is_none() && samples.len() == 3 && samples.iter().all(|v| v.1 <= 30.) {
+        } else if hold.is_none() && samples.len() == 3 && samples.iter().all(|v| v.1 <= low) {
             target.memory = ((current.memory + 1) / 2).max(bounds.min.memory);
         }
-        // 只在连续低 CPU 且没有扩容压力时回收。回收失败不阻断伸缩，也不预扣内存。
+        // 宿主内存紧张时提前回收空闲实例的干净冷页，实例自身受压时仍优先扩容。
+        let urgent = crate::placement::pressure("memory")
+            .is_some_and(|p| p >= setting("HOST_MEMORY_PSI", 5., 0.01, 100.));
         if hold.is_none()
             && !cpu_pressure
             && !memory_pressure
-            && samples.len() == 3
-            && samples.iter().all(|v| v.0.is_some_and(|x| x <= 30.) && v.1 < 70.)
+            && (urgent || samples.len() == 3)
+            && samples
+                .iter()
+                .all(|v| v.0.is_some_and(|x| x <= low) && v.1 < memory_high)
         {
             let sid = s.id.clone();
             self.io(move |e| {
@@ -126,9 +145,9 @@ impl Worker {
             })
             .await?;
         }
-        // 常规扩容同样保留 12 秒，避免短突发刚结束便触发反向变配。
+        // 常规扩容同样保留冷却期，避免短突发刚结束便触发反向变配。
         let hold = if target.memory > current.memory || target.cpu > current.cpu {
-            Some(now() + 12.)
+            Some(now() + cooldown)
         } else {
             hold
         };

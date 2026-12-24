@@ -200,7 +200,7 @@ pub async fn connect(
     })?;
     // 沙箱端口只进入签名正文。RPC 使用原会话所属 Worker 的注册端口和部署路由。
     let reply = Endpoint::registered(&s.node, worker_port, instance)?
-        .post(st, "port", body)
+        .post(st, "port", body)?
         .header("connection", "upgrade")
         .header("upgrade", PROTOCOL)
         .send()

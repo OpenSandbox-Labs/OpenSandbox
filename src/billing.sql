@@ -89,3 +89,8 @@ CREATE OR REPLACE VIEW billing_spans AS
   (s.cpu*p.cpu+s.memory_mb*p.memory/1024+s.disk_mb*p.disk/1024+
    s.bytes*(CASE s.kind WHEN 'paused' THEN p.paused WHEN 'snapshot' THEN p.snapshot WHEN 'volume' THEN p.volume ELSE 0 END)/1073741824) AS hourly
  FROM spans s JOIN teams t ON t.id=s.team CROSS JOIN billing_prices p;
+
+-- 在结算时固定上限和池归属，历史无依据的区间留空，不回填当前规格。
+ALTER TABLE usage_intervals ADD COLUMN IF NOT EXISTS scale_pool text;
+ALTER TABLE usage_intervals ADD COLUMN IF NOT EXISTS ceiling_cpu float8;
+ALTER TABLE usage_intervals ADD COLUMN IF NOT EXISTS ceiling_memory_mb bigint;

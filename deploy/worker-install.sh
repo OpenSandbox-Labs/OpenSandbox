@@ -20,7 +20,7 @@ done
 chmod 700 . .state
 chmod 600 .state/{pg-user,redis-token,session.key,worker.key}
 missing=()
-for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar umoci; do
+for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar umoci nftables dnsmasq-base; do
   if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true) != installed ]]; then missing+=("$pkg"); fi
 done
 if (( ${#missing[@]} )); then

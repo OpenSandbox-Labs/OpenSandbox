@@ -47,8 +47,12 @@ stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-aud
 stage web-build npm run --prefix web build
 stage server cargo build --locked
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
+stage scheduler-index cargo test --locked --test scheduler_index
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
+stage worker-mtls bash tests/worker-mtls.sh
+stage ha-manifests bash tests/ha-cluster.sh
+if command -v patchelf >/dev/null && command -v umoci >/dev/null; then stage template-rootfs bash tests/template-rootfs.sh; fi
 stage rust-sdk bash tests/accept.sh rust-sdk
 stage vscode bash tests/accept.sh vscode
 if command -v skopeo >/dev/null && docker buildx version >/dev/null 2>&1; then

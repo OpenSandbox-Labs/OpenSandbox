@@ -32,7 +32,13 @@ async fn exercise(s: &mut Sandbox) -> TestResult {
     {
         return Err("missing remote error metadata".into());
     }
+    // 通过新句柄按 ID 恢复，验证调用者无需保留原会话的令牌。
     s.pause().await?;
+    let restored = Client::from_env()?.resume(&id).await?.data;
+    if restored.id() != id || restored.read("sdk.bin").await?.data != data {
+        return Err("reconnect by ID failed".into());
+    }
+    restored.pause().await?;
     s.resume().await?;
     if s.id() != id || s.read("sdk.bin").await?.data != data {
         return Err("file or identity changed across resume".into());

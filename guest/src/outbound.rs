@@ -37,6 +37,11 @@ fn serve(mut worker: TcpStream, apps: &TcpListener, slot: usize) -> io::Result<(
     }
     let mut pem = vec![0; len];
     worker.read_exact(&mut pem)?;
+    // 混合模式下直连和代理共用同一套 TLS 环境变量，保留客体自带的公共信任根。
+    if let Ok(roots) = fs::read("/etc/ssl/certs/ca-certificates.crt") {
+        pem.push(b'\n');
+        pem.extend_from_slice(&roots);
+    }
     // 独立临时文件只允许新建，避免跟随用户预置的符号链接写入其他文件。
     let tmp = format!("/tmp/.opensandbox-outbound-{slot}.tmp");
     let _ = fs::remove_file(&tmp);

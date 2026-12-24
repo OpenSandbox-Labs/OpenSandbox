@@ -58,7 +58,7 @@ case "$cmd" in
   doctor)
     if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then exec bash deploy/ack/doctor.sh; fi
     exec bash deploy/local-doctor.sh ;;
-  template-import) exec "$bin" "$@" ;;
+  template-import|template-builder) exec "$bin" "$@" ;;
   template-build)
     shift
     if [[ $# -ge 2 && -n $2 && $2 != /* ]];then set -- "$1" "$caller_dir/$2" "${@:3}";fi
@@ -106,5 +106,5 @@ case "$cmd" in
     if [[ $cmd == test-ack ]];then exec bash tests/ack.sh;fi
     exec bash tests/all.sh ;;
   monitor) exec bash deploy/monitor.sh "${2:-status}" ;;
-  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|template-build|template-import|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
+  *) echo '用法  ./opensandbox doctor|smoke|up|restart|start|status|link|admin|demo|drill|benchmark|test|test-ack|test-ha|mcp|monitor|template-build|template-builder|template-import|checkpoint-keys|systemd|down|stop' >&2;exit 2 ;;
 esac

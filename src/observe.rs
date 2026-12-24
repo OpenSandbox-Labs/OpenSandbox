@@ -487,9 +487,13 @@ pub async fn maintenance(st: &Store) -> Result<()> {
         .bind(ts - 90. * 86400.)
         .execute(&st.db)
         .await?;
+    // 分片视图没有 ctid，按全局序号清理，同时删除迁移副本。
+    sqlx::query("DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE ts<$1 LIMIT 10000)")
+        .bind(ts - 14. * 86400.)
+        .execute(&st.db)
+        .await?;
     for (table, days) in [
         ("watermarks", 7.),
-        ("events", 14.),
         ("requests", 7.),
         ("forks", 1.),
         ("samples", 7.),

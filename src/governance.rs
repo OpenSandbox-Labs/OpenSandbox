@@ -120,7 +120,14 @@ impl Worker {
             self.collect_checkpoint(s).await?;
             let sid = s.id.clone();
             let prefix = crate::checkpoint::remote::prefix(s);
+            let points = s.points.clone();
             self.io(move |e| {
+                for p in points {
+                    crate::checkpoint::remote::remove(&format!(
+                        "checkpoints/{sid}/{}",
+                        p.generation
+                    ))?;
+                }
                 crate::checkpoint::remote::remove(&prefix)?;
                 e.detach(&sid)?;
                 disk::remove(&e.bundle(&sid))?;

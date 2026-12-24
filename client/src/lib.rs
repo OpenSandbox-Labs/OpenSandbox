@@ -230,6 +230,14 @@ impl Client {
             })
         })
     }
+    // 与实例复用同一网关，工作区归属由服务端核验。
+    pub async fn build_template(&self, body: &Value) -> Result<Reply> {
+        json_request(
+            self.control(Method::POST, "pop/2026-08-20/templates")
+                .json(body),
+        )
+        .await
+    }
     pub async fn create(
         &self,
         template: &str,

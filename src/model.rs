@@ -69,6 +69,8 @@ impl Fault {
             "cpuCount" => "运行 CPU",
             "memoryMB" => "运行内存",
             "diskSizeMB" => "工作盘",
+            "snapshotMB" => "快照容量",
+            "volumeMB" => "持久卷容量",
             "coresPerMinute" => "每分钟新增 vCPU",
             "concurrency" => "并发请求",
             "createConcurrency" => "创建并发",
@@ -444,6 +446,10 @@ pub struct Session {
     pub cfg: Config,
     pub revision: i64,
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<crate::recovery::Point>,
+    #[serde(default)]
+    pub generation_floor: u64,
     #[serde(default)]
     pub startup: V,
     #[serde(default)]
@@ -489,6 +495,8 @@ impl Session {
             cfg,
             revision: 0,
             generation: 0,
+            points: Vec::new(),
+            generation_floor: 0,
             startup: V::Null,
             next_periodic: 0.,
             periodic_errors: 0,

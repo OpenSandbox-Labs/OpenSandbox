@@ -32,18 +32,44 @@ bash deploy/ack/controller-access.sh --in-cluster
 apply(){ k apply --server-side --field-manager=opensandbox-install -f -; }
 k create configmap opensandbox-releases --from-file="$cache/releases" --dry-run=client -o json | apply
 revision=$(sha256sum "$cache"/releases/* | sha256sum | cut -d' ' -f1)
-render(){
+render_base(){
   jq -n --arg ns "$ns" --arg schema "$schema" --arg region "${OPENSANDBOX_REGION:-ap-northeast-1}" \
     --arg controller "$controller" --arg image "$image" --arg revision "$revision" \
     --arg base "${layers[0]}" --arg runner "${layers[1]}" --arg control "$control" \
     --argjson desktop "$desktop" --argjson replicas "$replicas" --arg apiSecret "$api_secret" \
     -f deploy/ack/control.jq
 }
+render(){
+  if [[ ${OPENSANDBOX_HA:-0} != 1 ]]; then render_base; return; fi
+  local endpoint=${OPENSANDBOX_ARTIFACT_ENDPOINT:?请指定外部 S3 端点}
+  [[ $endpoint =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || return 2
+  render_base | jq --arg endpoint "$endpoint" --arg bucket "${OPENSANDBOX_ARTIFACT_BUCKET:?}" \
+    --argjson canary "${1:-false}" -f deploy/ha/control.jq
+}
 # 先完成 Worker 的迁移与注册，再启动不具备建表权限的 API。不要等待未配置外部凭证的 API 自行迁移。
 render | jq '.items |= map(select(.kind!="Deployment" or .metadata.name!="opensandbox-api"))' | apply
 k rollout status deployment/opensandbox-worker --timeout=420s
+if [[ ${OPENSANDBOX_HA:-0} == 1 ]]; then
+  render true | apply
+  k rollout status deployment/opensandbox-canary --timeout=420s
+  # 通过独立 Service 连续探测，失败时保留灰度现场，正式 API 不切流。
+  for i in {1..5}; do
+    k get --raw "/api/v1/namespaces/$ns/services/http:opensandbox-canary:http/proxy/readyz" |
+      jq -e '.status=="ready" and .postgres=="up" and .redis=="up" and .workers>0' >/dev/null
+    sleep 2
+  done
+fi
 render | jq '.items[]|select(.kind=="Deployment" and .metadata.name=="opensandbox-api")' | apply
-k rollout status deployment/opensandbox-api --timeout=420s
+if ! k rollout status deployment/opensandbox-api --timeout=420s; then
+  if [[ ${OPENSANDBOX_HA:-0} == 1 ]]; then
+    k rollout undo deployment/opensandbox-api
+    k rollout status deployment/opensandbox-api --timeout=420s
+  fi
+  exit 1
+fi
+if [[ ${OPENSANDBOX_HA:-0} == 1 ]]; then
+  k delete deployment,service,networkpolicy opensandbox-canary --ignore-not-found
+fi
 k get pods -l app=opensandbox-api -o json | jq -e --argjson n "$replicas" '
   [.items[]|select(.metadata.deletionTimestamp==null)] |
   length==$n and ([.[].spec.nodeName]|unique|length)==$n and

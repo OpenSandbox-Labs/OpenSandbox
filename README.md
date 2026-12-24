@@ -12,14 +12,16 @@ Start with one Ubuntu machine. The default installer runs gVisor locally and use
 
 | Capability | How it works |
 | --- | --- |
-| **Millisecond warm starts** | Distribute OCI templates ahead of time and keep blank sandboxes ready. Both measured warm-pool creates completed in **under 250 ms**. |
+| **Warm starts** | Across 12 serial rounds on one gVisor host, median creation took **30.9 ms** and median time to first output was **90 ms** from the start of creation. |
 | **Serverless scaling** | Set CPU and memory limits. The worker adjusts resources to local demand, pauses idle sessions and wakes them on access. |
 | **Pause and resume** | Freeze processes for short waits. For longer pauses, encrypt memory and workspace data, release compute and reconnect with the same sandbox ID. |
 | **Isolation and credentials** | Run behind gVisor without KVM. The worker injects credentials into matching HTTP(S) requests so agent code can call services without holding the key. |
 | **E2B compatibility** | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. |
 | **Storage and operations** | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
 
-[Startup measurements](tests/builds.mjs) on one Linux host took **406 ms on demand and 109 ms warm** with MinIO, and **675 ms on demand and 238 ms warm** with local storage. Each pair is a single run timed from the client’s create request to its response. Timing excludes pool preparation and the first command.
+[Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results. [See all 36 observations](docs/benchmarks/local.json).
+
+[Native SDKs](sdk/README.md) · [Fleet operations](docs/platform.md) · [Networking](docs/networking.md) · [Template builds](docs/template-builds.md)
 
 ## Docker Compose
 
@@ -79,7 +81,12 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] **v0.4** [Pool overcommit, shard selection and packing](docs/scheduling.md), [replicated APIs and database failover](docs/ha.md)
 - [x] **v0.5** [Lazy mounts and layer reuse](docs/lazy.md), [incremental checkpoints, block deduplication and offline GC](docs/incremental.md)
 - [x] **v0.5** [Cold page reclamation and scaling cooldown](docs/memory-reclaim.md)
-- [ ] **v1.0** Sustained load and cross-host fault exercises
+- [x] **v0.6** Hybrid egress, DNS zones, live TCP and UDP rules and private workspace HTTP services
+- [x] **v0.7** Scanned and signed isolated builds, OCI root filesystems, community recipes, canary templates and Python, TypeScript, Go and Rust clients
+- [x] **v0.8** Periodic checkpoints, point-in-time restore, maintenance migration, JuiceFS mounts and snapshot quotas
+- [x] **v0.9** Bitmap scheduling, pressure-aware overcommit, capacity forecasts and resource savings
+- [x] **v1.0** Worker mTLS, reversible event migration across databases and HA cluster manifests
+- [ ] **v1.0** Cross-host failure drills and a 72-hour endurance run
 
 ## How it works
 
@@ -94,7 +101,7 @@ E2B SDK / CLI / console
      read-only root + private workspace
 ```
 
-The worker starts each sandbox with external networking disabled. Configured HTTP(S) clients can reach permitted destinations through the proxy. The default work disk uses tmpfs. Save important outputs to durable storage before deleting a sandbox.
+By default, HTTP(S) clients reach permitted destinations through the proxy. Optional [native networking](docs/networking.md) allows direct TCP and UDP traffic. Direct connections bypass proxy credential injection. The default work disk uses tmpfs. Save important outputs to durable storage before deleting a sandbox.
 
 ## Development
 

@@ -1,0 +1,24 @@
+# Sentinel 负责选主，master Service 让现有单地址客户端在重连后找到新主。
+fullnameOverride: opensandbox-redis
+architecture: replication
+auth:
+  enabled: true
+  existingSecret: opensandbox-redis-auth
+  existingSecretPasswordKey: redis-password
+replica:
+  replicaCount: 3
+  podAntiAffinityPreset: hard
+  persistence:
+    enabled: true
+    size: 10Gi
+sentinel:
+  enabled: true
+  quorum: 2
+  masterSet: opensandbox
+  masterService:
+    enabled: true
+rbac:
+  create: true
+serviceAccount:
+  create: true
+  automountServiceAccountToken: true

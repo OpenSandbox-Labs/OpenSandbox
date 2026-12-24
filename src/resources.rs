@@ -483,10 +483,12 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
                 .ok_or_else(|| Fault::bad("镜像摘要格式无效"))?;
             let trusted: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON p.id=n.pool
-                WHERE (n.image=$1 OR (n.health->'placement'->'imports') ? $1) AND (p.accounts='[]'::jsonb OR p.accounts ? $2))",
+                WHERE (n.image=$1 OR (n.health->'placement'->'imports') ? $1) AND (p.accounts='[]'::jsonb OR p.accounts ? $2))
+                OR EXISTS(SELECT 1 FROM template_jobs WHERE team=$3 AND image=$1 AND status='ready')",
             )
             .bind(image)
             .bind(&c.user.account)
+            .bind(&c.user.team)
             .fetch_one(&mut *tx)
             .await?;
             if !trusted && prior["_image"] != image {
@@ -605,7 +607,10 @@ async fn publish(st: &Store, pending: &V, ts: f64, checked: Result<String>) -> R
     };
     if status == "ready" {
         // 新版本不能沿用旧版预热规则，已领取实例仍使用领取时固定的版本。
-        result.as_object_mut().unwrap().remove("prewarm");
+        // 发布授权和灰度只属于已确认的版本，新构建默认私有。
+        for key in ["prewarm", "_recipe", "canary"] {
+            result.as_object_mut().unwrap().remove(key);
+        }
         crate::builds::runtime(&mut result);
     }
     if status == "failed" && pending["_priorName"].is_string() {

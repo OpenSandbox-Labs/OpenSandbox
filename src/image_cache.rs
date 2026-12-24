@@ -41,7 +41,7 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
                     .execute(&mut *tx)
                     .await?;
             }
-            "all" | "replicas" | "smart" => {
+            "all" | "replicas" | "smart" | "predict" => {
                 if crate::ack::enabled() {
                     return Err(Fault::bad("镜像预热仅支持原生 gVisor 节点"));
                 }
@@ -52,7 +52,11 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
                 oci::lookup(&mut tx, &u.team, &obj["artifactDigest"]).await?;
                 let count = int(
                     &b["replicas"],
-                    if mode == "smart" { 1024 } else { 1 },
+                    if matches!(mode, "smart" | "predict") {
+                        1024
+                    } else {
+                        1
+                    },
                     1,
                     1024,
                 )? as i32;

@@ -1,5 +1,6 @@
 //! 管理员只批准某个工作区使用指定清单。读取本机文件必须另由执行节点的管理员完成。
 mod import;
+mod rootfs;
 pub use import::template_import;
 mod distribution;
 pub use distribution::{ensure_local, evict};

@@ -15,24 +15,26 @@ const states = {"":"全部状态",ready:"就绪",building:"构建中",failed:"�
 function view(r){return <><Status value={r.status}/>{r.lastError&&r.status==="ready"&&<p className="text-xs text-warning mt-1">上次更新失败</p>}</>}
 
 export function Market(){
-  const {open}=useApp()
+  const {open,writable}=useApp()
   const source=useData("market")
+  const community=useData(writable?"templates/community":null)
   const create=useCreate()
   const [q,search]=useListState("q"), [group,change]=useListState("group")
   const icons={base:Cube,web:Globe,node:Terminal,"code-interpreter-v1":FileDocument,workspace:Folder,"all-in-one":Camera}
-  const rows=(source.data||[]).filter(r=>(!group||r.group===group)&&contains(q,r.title,r.name,r.description))
+  const rows=[...(source.data||[]),...(community.data||[])].filter(r=>(!group||r.group===group)&&contains(q,r.title,r.name,r.description))
   return <>
     <Header title="模板市场"><Search value={q} onChange={search} placeholder="搜索模板、语言或工具"/></Header>
-    <Tabs value={group} onChange={change} options={{"":"全部",Base:"基础环境",Code:"代码执行",SWE:"软件开发",Web:"Web 服务","All-in-One":"综合环境"}}/>
+    <Tabs value={group} onChange={change} options={{"":"全部",Base:"基础环境",Code:"代码执行",SWE:"软件开发",Web:"Web 服务","All-in-One":"综合环境",...(writable&&{community:"社区"})}}/>
+    <ErrorLine error={community.error}/>
     <Data source={source}>{()=>rows.length?<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{rows.map(r=>{
       const Icon=icons[r.id]||Cube
       return <article key={r.id} className="flex flex-col gap-4 rounded-2xl border border-default p-5">
         <div className="flex items-center gap-3"><span className="p-2 bg-surface-secondary rounded-xl"><Icon className="size-6"/></span>
-          <div><h2 className="text-base font-semibold"><Link onClick={()=>open(close=><TemplateInfo row={r} close={close}/>)}>{r.title}</Link></h2><p className={desc}><CopyText text={r.id} code/></p></div>
+          <div><h2 className="text-base font-semibold"><Link onClick={()=>open(close=>r.group==="community"?<TemplateForm base={r} close={close}/>:<TemplateInfo row={r} close={close}/>)}>{r.group==="community"?"社区 · ":"官方 · "}{r.title}</Link></h2><p className={desc}><CopyText text={r.id} code/></p></div>
         </div>
         <p className="flex-1">{r.description}</p>
         <p className={desc}>{spec(r)}</p>
-        <div className={line}><Btn primary onClick={()=>create(r)}>创建沙箱</Btn><Btn onClick={()=>open(close=><TemplateForm base={r} close={close}/>)}>自定义模板</Btn></div>
+        {r.group==="community"?<Btn onClick={()=>open(close=><TemplateForm base={r} close={close}/>)}>审阅并导入</Btn>:<div className={line}><Btn primary onClick={()=>create(r)}>创建沙箱</Btn><Btn onClick={()=>open(close=><TemplateForm base={r} close={close}/>)}>自定义模板</Btn></div>}
       </article>
     })}</div>:<Empty>没有匹配的模板</Empty>}</Data>
   </>
@@ -195,7 +197,7 @@ export function Images(){
   </>
 }
 
-function TemplateForm({ row:r, base, close }){
+function TemplateForm({ row:r, base, close, job }){
   const {notify,go,refresh}=useApp()
   const [target,setTarget]=useState(r?.id)
   const source=useData("market")
@@ -204,7 +206,7 @@ function TemplateForm({ row:r, base, close }){
   const preset=t=>({...shape(t),base:t.base||t.id,description:t.description||"",initCommand:t.initCommand||"",startCommand:t.startCommand||"",
     periodicCommand:t.periodicCommand||"",intervalSeconds:t.intervalSeconds||60,
     readyCommand:t.readyCommand||"",ports:t.network?.allowedPorts?.join(", ")||"",volumeMounts:t.volumeMounts||[]})
-  const initial={name:r?.name||"",imageDigest:r?.imageDigest||"",artifactDigest:r?.artifactDigest||"",...preset(r||base||{id:"base",cpuCount:1,memoryMB:256,diskSizeMB:64})}
+  const initial={name:r?.name||job?.name||"",imageDigest:r?.imageDigest||job?.imageDigest||"",artifactDigest:r?.artifactDigest||"",...preset(r||base||{id:"base",cpuCount:1,memoryMB:256,diskSizeMB:64})}
   async function save(v){
     const payload={name:v.name,base:v.base,description:v.description,initCommand:v.initCommand,startCommand:v.startCommand,
       readyCommand:v.readyCommand,periodicCommand:v.periodicCommand,intervalSeconds:+v.intervalSeconds,...shape(v),...extras(v)}
@@ -226,6 +228,7 @@ function TemplateForm({ row:r, base, close }){
   return <Editor {...{initial,save,done,close}} title={r?"修改模板":"创建模板"} width="lg" confirm="保存并构建" message={false}>
     {(v,f,patch)=><>
       <ErrorLine error={source.error||artifacts.error}/>
+      {base?.group==="community"&&<p>社区脚本会在沙箱内运行。请核对以下命令，避免挂载敏感数据。</p>}
       <div className={section}>
         <Text label="模板名称" {...named} placeholder="my-workspace" {...f("name")}/>
         <Select label="基础环境" value={v.base} options={source.data?.map(t=>[t.id,t.title])||[v.base]} disabled={!!target}
@@ -250,7 +253,7 @@ function TemplateForm({ row:r, base, close }){
   </Editor>
 }
 
-const cacheModes={off:"不预热",all:"全部节点",replicas:"指定副本数",smart:"智能动态"}
+const cacheModes={off:"不预热",all:"全部节点",replicas:"指定副本数",smart:"智能动态",predict:"趋势预测"}
 const cacheStates={ready:"已就绪",pending:"等待就绪",failed:"预热失败",offline:"离线",evicting:"回收中"}
 function ImageCache({row:r,close}){
   const path="templates/"+r.id+"/image-cache"
@@ -275,7 +278,7 @@ function ImageCache({row:r,close}){
         {v.mode!=="off"&&<PoolField f={f}/>}
         {v.mode==="replicas"&&<Text label="副本数" type="number" required min="1" max="1024" step="1" {...f("replicas")}/>}
       </div>
-      <p className={desc}>{v.mode==="smart"?"按最近 60 秒的创建次数分配节点，每次对应一台，最多使用全部可用节点。":v.mode==="replicas"?"每个节点保留一份副本。":""}镜像预热不会启动空白实例。</p>
+      <p className={desc}>{v.mode==="predict"?"按最近一分钟创建量及环比增量预测下一分钟需求。":v.mode==="smart"?"按最近 60 秒的创建次数分配节点，每次对应一台，最多使用全部可用节点。":v.mode==="replicas"?"每个节点保留一份副本。":""}镜像预热不会启动空白实例。</p>
       {!!s.nodes.length&&<Table rows={s.nodes} rowKey={n=>n.node} columns={[
         ["节点",n=>n.node],["状态",n=>n.status==="failed"?n.error||cacheStates.failed:cacheStates[n.status]],
         ["缓存命中",n=>n.hit==null?"—":n.hit?"是":"否"],
@@ -339,17 +342,26 @@ function Prewarm({row:r,close}){
 }
 
 function TemplateInfo({row:r,close}){
-  const {open,writable}=useApp()
+  const {open,writable,owner}=useApp()
   const create=useCreate()
   const [selected,set]=useState("")
   const path="templates/"+r.id
   const source=useData(writable&&!r.builtIn?path+"/versions":null)
   const images=useData(r.builtIn?"images":null)
   const ids=[...new Set((images.data||[]).filter(i=>i.status==="ready"&&i.name===r.image).map(i=>i.id))]
-  const {current,versions=[],aliases={}}=source.data||{}
+  const {current,versions=[],aliases={},published,canary}=source.data||{}
   const t=versions.find(v=>v.build===(selected||current))||r
   const tags=Object.keys(aliases).filter(a=>aliases[a]===t.build)
   const target={build:t.build,expectedBuild:current}
+  const share=()=>open(close=><Editor title={published?"撤回社区模板":"发布到社区"} close={close} confirm={published?"撤回":"发布"}
+    save={()=>api(path+"/community",target,published?"DELETE":"POST")}>
+    <p>{published?"已导入的副本不受影响。":"所有工作区将看到名称、描述、规格、端口和全部命令。请确认脚本中没有凭据。新版本需重新发布。"}</p>
+  </Editor>)
+  const split=()=>open(close=><Editor title="灰度分流" close={close} confirm="保存" initial={{percent:canary?.percent||10}}
+    save={v=>api(path+"/canary",{...target,percent:+v.percent})}>
+    {(v,f)=><Text label="未指定版本的新建流量（%）" type="number" min="1" max="100" required {...f("percent")}/>}
+  </Editor>)
+  const stop=()=>open(close=><Editor title="停止灰度" close={close} confirm="停止" save={()=>api(path+"/canary",target,"DELETE")}><p>新建流量将回到当前版本。</p></Editor>)
   const rollback=()=>open(close=><Editor title="切换当前版本" confirm="切换版本" close={close} save={()=>api(path+"/rollback",target)}>
     <p>将 {r.name} 切换到 {date(t.updatedAt)} 构建的版本。已创建的沙箱不受影响，未领取的预热实例将释放。</p>
     <CopyText text={t.build} code/>
@@ -369,11 +381,11 @@ function TemplateInfo({row:r,close}){
         (v.build===current?"当前 · ":"")+date(v.updatedAt)+" · "+v.build.slice(-8)+(v.protected?" · 受保护":"")])}/></div>
       {!t.protected&&<>
         <Btn primary onClick={()=>create({...t,name:r.name,templateVersion:t.build})}>按此版本创建</Btn>
-        <Menu label="版本操作" items={[t.build!==current&&["设为当前版本",rollback],["设置别名",alias],...tags.map(a=>["移除别名 "+a,()=>untag(a)])]}/>
+        <Menu label="版本操作" items={[owner&&t.build===current&&[published?"撤回社区模板":"发布到社区",share],owner&&t.build!==current&&["灰度分流",split],owner&&canary&&["停止灰度",stop],t.build!==current&&["设为当前版本",rollback],["设置别名",alias],...tags.map(a=>["移除别名 "+a,()=>untag(a)])]}/>
       </>}
     </div>}
     {t.protected?<p>该版本包含受保护的环境变量。</p>:<Facts entries={{模板ID:id(r),状态:view(r),构建版本:t.build&&<CopyText text={t.build} code/>,
-      别名:tags.join("、")||undefined,基础环境:t.base,镜像:t.image+(t.readOnlyRoot?" · 只读":""),
+      灰度:canary?canary.percent+"% · "+canary.build:undefined,别名:tags.join("、")||undefined,基础环境:t.base,镜像:t.image+(t.readOnlyRoot?" · 只读":""),
       镜像摘要:t.builtIn?ids.map(d=><CopyText text={d} code key={d}/>):t.imageDigest&&<CopyText text={t.imageDigest} code/>,
       应用摘要:t.artifactDigest&&<CopyText text={t.artifactDigest} code/>||undefined,
       ...Object.fromEntries((t.artifact?.layers||[]).map(l=>["只读 /"+l.role,<CopyText text={l.digest} code/>])),
@@ -389,6 +401,32 @@ function TemplateInfo({row:r,close}){
   </Modal>
 }
 
+function DockerJobs({close}){
+  const {open}=useApp()
+  const source=useData("templates/dockerfile",5)
+  const {base,jobs=[]}=source.data||{}
+  const submit=()=>open(close=><Editor title="提交 Dockerfile" close={close} width="lg" confirm="排队构建"
+    initial={{dockerfile:"FROM "+base+"\nCOPY . /app/\nWORKDIR /app\nRUN test -f hello.txt",files:'{"hello.txt":"Hello"}'}}
+    save={v=>api("templates/dockerfile",{...v,files:JSON.parse(v.files)})}>
+    {(v,f)=><>
+      <Text label="模板名称" {...named} {...f("name")}/>
+      <Text label="Dockerfile" required multiline={6} maxLength={16384} {...f("dockerfile")}/>
+      <Text label="构建上下文" required multiline={5} hint="用 JSON 填写相对路径和文本内容。不要上传凭据。" {...f("files")}/>
+    </>}
+  </Editor>)
+  return <Modal title="Dockerfile 构建" close={close} width="lg">
+    <Data source={source}>{()=> <>
+      {base?<Btn primary onClick={submit}>提交构建</Btn>:<p>管理员尚未启用隔离构建。</p>}
+      <Table rows={jobs} empty="暂无构建任务" columns={[
+        ["名称","name"],["提交时间",r=>date(r.createdAt)],
+        ["状态",r=>({queued:"排队中",building:"构建中",failed:"失败",ready:"已登记"})[r.status]],
+        ["镜像摘要",r=>r.imageDigest?<CopyText compact code text={r.imageDigest}/>:"—"],
+        ["操作",r=>r.imageDigest?<Link onClick={()=>open(close=><TemplateForm job={r} close={close}/>)}>创建模板</Link>:"—"]
+      ]}/>
+    </>}</Data>
+  </Modal>
+}
+
 export function Templates(){
   const {open,go,owner,writable}=useApp()
   const source=useData("templates",8)
@@ -399,6 +437,7 @@ export function Templates(){
   return <>
     <Header title="沙箱模板">
       <Refresh onClick={source.reload}/><Btn onClick={()=>go("market")}>模板市场</Btn>
+      {owner&&<Btn onClick={()=>open(close=><DockerJobs close={close}/>)}>Dockerfile 构建</Btn>}
       {writable&&<Btn primary onClick={()=>form()}><Plus/>创建模板</Btn>}
     </Header>
     <div className={line}>

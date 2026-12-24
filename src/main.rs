@@ -47,6 +47,7 @@ mod pools;
 mod port_grants;
 mod prewarm;
 mod quota;
+mod recovery;
 mod resize;
 mod resources;
 mod runtime_logs;

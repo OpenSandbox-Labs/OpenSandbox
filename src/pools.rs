@@ -490,6 +490,8 @@ pub async fn check(st: &Store, key: &str) -> Result<V> {
     Ok(result)
 }
 
+pub mod forecast;
+
 pub async fn overview(st: &Store) -> Result<Vec<V>> {
     // 批量取每个活跃实例最近一次采样。少一个样本就返回空值，避免把离线显示成零负载。
     let mut rows:Vec<V>=sqlx::query_scalar("WITH used AS (
@@ -515,7 +517,18 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
     for row in &mut rows {
         let mut total = json!({"active":0,"cpuCount":0,"memoryMB":0,"diskSizeMB":0});
         let mut base = total.clone();
-        let ratios = row["overcommit"].clone();
+        let pressure = row["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["online"] == true)
+            .flat_map(|n| {
+                ["cpu", "memory", "io"]
+                    .map(|k| num(&n["health"]["placement"]["pressurePercent10s"], k))
+            })
+            .fold(0_f64, f64::max);
+        let ratios = crate::scheduler::adaptive(&row["overcommit"], pressure);
+        row["effectiveOvercommit"] = ratios.clone();
         let mut assigned = total.clone();
         let mut actual = json!({"cpuCount":0,"memoryBytes":0,"diskBytes":0});
         let mut online = 0;
@@ -656,6 +669,10 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
         row["allocated"] = assigned;
         row["actual"] = if online > 0 { actual } else { V::Null };
         row["watermark"] = if online > 0 { json!(level) } else { V::Null };
+        let t = now();
+        let history:Vec<(f64,V)>=sqlx::query_as("SELECT ts,allocated FROM watermarks WHERE pool=$1 AND ts BETWEEN $2 AND $3 ORDER BY ts")
+            .bind(row["id"].as_str()).bind(t-300.).bind(t).fetch_all(&st.db).await?;
+        row["forecast"] = forecast::plan(row, &history, t);
     }
     Ok(rows)
 }

@@ -1,5 +1,6 @@
 //! 版本只保存通过隔离试跑的配置。别名和当前指针属于模板，不能在历史版本里再递归保存。
 pub mod image;
+pub mod online;
 use crate::{
     gateway::Call,
     model::*,
@@ -75,7 +76,7 @@ pub async fn archive(tx: &mut Tx<'_>, t: &V) -> Result<()> {
     if t["status"] == "ready" {
         sqlx::query(
             "INSERT INTO template_versions(template,build,data,created)
-            VALUES($1,$2,$3::jsonb-ARRAY['history','aliases','prewarm','_fallback','lastError'], $4)
+            VALUES($1,$2,$3::jsonb-ARRAY['history','aliases','prewarm','_recipe','canary','_fallback','lastError'], $4)
             ON CONFLICT DO NOTHING",
         )
         .bind(t["id"].as_str())
@@ -107,6 +108,16 @@ pub async fn select(st: &Store, row: V, requested: &V) -> Result<V> {
     if current["status"] != "ready" {
         return Err(Fault::conflict("模板或快照未就绪"));
     }
+    // 只分配未指定版本的新建流量，显式 latest、别名和预热规则始终固定。
+    let requested = if requested.is_null()
+        && current["canary"]["percent"]
+            .as_u64()
+            .is_some_and(|p| rand::random::<u32>() % 100 < p as u32)
+    {
+        &current["canary"]["build"]
+    } else {
+        requested
+    };
     if requested.is_null() || requested == "latest" {
         return Ok(current.clone());
     }
@@ -135,6 +146,11 @@ pub fn describe(mut row: V, u: &User) -> V {
         return json!({"id":row["id"],"name":row["name"],"build":row["build"],"updatedAt":row["updatedAt"],
             "status":row["status"],"protected":true});
     }
+    row["visibility"] = json!(if row["_recipe"].is_object() {
+        "community"
+    } else {
+        "private"
+    });
     row["envNames"] = json!(
         row["_env"]
             .as_object()
@@ -163,7 +179,7 @@ pub async fn versions(c: &Call, uid: &str) -> Result<V> {
         .map(|r| describe(r, &c.user))
         .collect::<Vec<_>>();
     Ok(
-        json!({"current":t["build"],"aliases":t.get("aliases").cloned().unwrap_or(json!({})),"versions":items}),
+        json!({"current":t["build"],"canary":t["canary"],"published":t["_recipe"].is_object(),"aliases":t.get("aliases").cloned().unwrap_or(json!({})),"versions":items}),
     )
 }
 
@@ -268,4 +284,99 @@ pub async fn point(c: &Call, uid: &str, alias: bool, remove: Option<&str>) -> Re
         crate::prewarm::reclaim(&c.st, Some(uid), None).await?;
     }
     Ok(describe(current, &c.user))
+}
+
+// 社区只发布可审阅的构建配方，绝不转发租户对象、镜像授权和历史记录。
+pub async fn community(c: &Call) -> Result<V> {
+    let rows: Vec<V> = sqlx::query_scalar("SELECT o.data->'_recipe' FROM objects o JOIN teams t ON o.team=t.id JOIN accounts a ON o.account=a.id WHERE t.enabled AND a.enabled AND NOT a.blocked AND o.kind='template' AND o.data->'_recipe' IS NOT NULL AND o.data->>'status'='ready' ORDER BY o.updated DESC LIMIT 200")
+        .fetch_all(&c.st.db).await?;
+    Ok(V::Array(rows))
+}
+
+pub async fn rollout(c: &Call, uid: &str, publish: bool) -> Result<V> {
+    if !c.user.owner() {
+        return Err(Fault::denied());
+    }
+    let b = c.body()?;
+    let mut tx = c.st.db.begin().await?;
+    let mut row: V = sqlx::query_scalar(
+        "SELECT data FROM objects WHERE team=$1 AND kind='template' AND id=$2 FOR UPDATE",
+    )
+    .bind(&c.user.team)
+    .bind(uid)
+    .fetch_one(&mut *tx)
+    .await?;
+    if row["status"] != "ready" || row["build"] != b["expectedBuild"] {
+        return Err(Fault::conflict("请刷新后确认当前版本"));
+    }
+    let remove = c.method == "DELETE";
+    let action = if publish {
+        if remove {
+            row.as_object_mut().unwrap().remove("_recipe");
+        } else {
+            if protected(&row)
+                || row["volumeMounts"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty())
+                || !row["artifactDigest"].is_null()
+            {
+                return Err(Fault::bad("含环境变量、存储卷或私有应用层的模板不能发布"));
+            }
+            let mut recipe = json!({"id":row["build"],"title":row["name"],"group":"community","visibility":"community"});
+            for key in [
+                "base",
+                "cpuCount",
+                "memoryMB",
+                "diskSizeMB",
+                "initCommand",
+                "startCommand",
+                "readyCommand",
+                "periodicCommand",
+                "intervalSeconds",
+            ] {
+                recipe[key] = row[key].clone();
+            }
+            recipe["description"] = json!(row["description"].as_str().unwrap_or_default());
+            recipe["network"] = crate::catalog::network(&row["network"])?;
+            row["_recipe"] = recipe;
+        }
+        if remove {
+            "template.unpublish"
+        } else {
+            "template.publish"
+        }
+    } else {
+        if remove {
+            row.as_object_mut().unwrap().remove("canary");
+        } else {
+            let build = label(&b, "build", 80)?;
+            let percent = int(&b["percent"], 0, 1, 100)?;
+            if row["build"] == build {
+                return Err(Fault::bad("请选择其他版本"));
+            }
+            let target = version(&mut tx, &row, build).await?;
+            if protected(&target) || protected(&row) {
+                return Err(Fault::bad("含环境变量的版本不能参与灰度"));
+            }
+            lock_volumes(&mut tx, &c.user.team, &target["volumeMounts"]).await?;
+            crate::oci::lookup(&mut tx, &c.user.team, &target["artifactDigest"]).await?;
+            row["canary"] = json!({"build":build,"percent":percent});
+        }
+        if remove {
+            "template.canary.stop"
+        } else {
+            "template.canary"
+        }
+    };
+    sqlx::query("UPDATE objects SET data=$1,updated=$2 WHERE team=$3 AND id=$4")
+        .bind(&row)
+        .bind(now())
+        .bind(&c.user.team)
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    let detail = json!({"current":row["build"],"canary":row["canary"]}).to_string();
+    audit_tx(&mut tx, &c.user, action, uid, &detail, &c.rid).await?;
+    tx.commit().await?;
+    Ok(describe(row, &c.user))
 }

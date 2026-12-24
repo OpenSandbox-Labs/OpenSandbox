@@ -78,7 +78,7 @@ try {
   await click('取消')
   assert.equal(await search.inputValue(),title)
   await click('模板市场',p)
-  await click('Base Runtime',p)
+  await click('官方 · Base Runtime',p)
   const baseDigest=readFileSync('.cache/image','utf8').trim()
   assert.match(baseDigest,/^[a-f0-9]{64}$/)
   assert.notEqual(baseDigest,old.imageDigest)

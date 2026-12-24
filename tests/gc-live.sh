@@ -34,3 +34,6 @@ plan=$(gc | jq -er 'select(.applied==false and .count==0) | .plan')
 if gc --apply invalid; then exit 1; fi
 gc --apply "$plan" | jq -e '.applied and .count==0'
 echo 'PASS MinIO listing, exclusive scope, plan mismatch and empty apply'
+online=$(gc --online | jq -er 'select(.online and .count==0) | .plan')
+if gc --online --apply "$plan"; then exit 1; fi
+gc --online --apply "$online" | jq -e '.online and .applied and .count==0'

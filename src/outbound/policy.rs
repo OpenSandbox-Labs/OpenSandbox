@@ -157,6 +157,19 @@ pub fn validate(net: &Value) -> Result<(), String> {
         let Some(list) = net.get(key) else { continue };
         for entry in list.as_array().ok_or("出网清单须为数组")? {
             let s = entry.as_str().ok_or("出网目标须为字符串")?;
+            let s = if s == "::/0" {
+                s
+            } else if let Some((host, port)) = s.split_once(':') {
+                if !matches!(port.parse::<u16>(), Ok(1..=65535))
+                    || port == "53"
+                    || port.starts_with(['+', '0'])
+                {
+                    return Err("出网端口无效".into());
+                }
+                host
+            } else {
+                s
+            };
             // 旧模板附带 IPv6 全拒绝项，实际代理只解析 IPv4。
             if !(key == "denyOut" && s == "::/0")
                 && s.parse::<Ipv4Net>().is_err()
@@ -205,9 +218,21 @@ pub fn validate(net: &Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn allowed(net: &Value, host: &str, ip: Ipv4Addr) -> bool {
+#[cfg(test)]
+fn allowed(net: &Value, host: &str, ip: Ipv4Addr) -> bool {
+    allowed_port(net, host, ip, 443)
+}
+pub fn allowed_port(net: &Value, host: &str, ip: Ipv4Addr, port: u16) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     let matches = |s: &str| {
+        let s = if let Some((host, p)) = s.split_once(':') {
+            if p.parse::<u16>().ok() != Some(port) {
+                return false;
+            }
+            host
+        } else {
+            s
+        };
         if let Ok(addr) = s.parse::<Ipv4Addr>() {
             return addr == ip;
         }
@@ -303,7 +328,26 @@ pub fn transform(
     Ok(rule.skip)
 }
 
-// 只接受字面地址，避免解析结果变化使执行节点访问未授权网段。
+// 限制为 /24 或更窄，每个地址都复用代理的保留网段判断，防止跨越特殊地址。
+pub(crate) fn endpoint(entry: &str) -> Option<(Ipv4Net, u16)> {
+    let (host, p) = entry.split_once(':')?;
+    let port = p.parse::<u16>().ok()?;
+    if matches!(port, 0 | 53) {
+        return None;
+    }
+    let range = host
+        .parse::<Ipv4Net>()
+        .ok()
+        .or_else(|| host.parse::<Ipv4Addr>().ok().map(Ipv4Net::from))?;
+    if range.prefix_len() < 24
+        || range.addr() != range.network()
+        || !(u32::from(range.network())..=u32::from(range.broadcast()))
+            .all(|ip| super::public_ipv4(ip.into()))
+    {
+        return None;
+    }
+    Some((range, port))
+}
 pub(super) fn transparent(raw: &Value) -> Result<(), &'static str> {
     const INVALID: &str = "透明网络仅支持最多 64 个公网 IPv4 目标";
     let public = super::public_ipv4;
@@ -312,15 +356,27 @@ pub(super) fn transparent(raw: &Value) -> Result<(), &'static str> {
         match protocol.as_str() {
             "tcp" | "udp" => {
                 for entry in targets.as_array().ok_or(INVALID)? {
-                    let addr = entry
-                        .as_str()
-                        .ok_or(INVALID)?
-                        .parse::<std::net::SocketAddrV4>()
-                        .map_err(|_| INVALID)?;
-                    if matches!(addr.port(), 0 | 53) || !public(*addr.ip()) {
-                        return Err(INVALID);
-                    }
+                    endpoint(entry.as_str().ok_or(INVALID)?).ok_or(INVALID)?;
                     count += 1;
+                }
+            }
+            "proxy" if targets.is_boolean() => (),
+            "uploadBytesPerSecond" | "downloadBytesPerSecond"
+                if matches!(targets.as_u64(), Some(0..=1_000_000_000)) =>
+            {
+                ()
+            }
+            "maxConnections" | "newConnectionsPerSecond"
+                if matches!(targets.as_u64(), Some(0..=65535)) =>
+            {
+                ()
+            }
+            "dnsZones" if raw.get("dns").is_some() => {
+                let zones = targets.as_array().ok_or(INVALID)?;
+                if !(1..=32).contains(&zones.len())
+                    || !zones.iter().all(|v| v.as_str().is_some_and(dns))
+                {
+                    return Err("dnsZones 需要 1 到 32 个域名");
                 }
             }
             "dns" => {
@@ -336,7 +392,7 @@ pub(super) fn transparent(raw: &Value) -> Result<(), &'static str> {
             _ => return Err(INVALID),
         }
     }
-    if !(1..=64).contains(&count) {
+    if count > 64 || (count == 0 && raw.get("tcp").is_none() && raw.get("udp").is_none()) {
         return Err(INVALID);
     }
     Ok(())
@@ -346,6 +402,26 @@ pub(super) fn transparent(raw: &Value) -> Result<(), &'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn proxy_ports_and_native_cidrs() {
+        let net = json!({"allowOut":["*.example.org:443","8.8.8.0/24:80"]});
+        validate(&net).unwrap();
+        let ip = Ipv4Addr::new(8, 8, 8, 8);
+        assert!(allowed_port(&net, "a.example.org", ip, 443));
+        assert!(!allowed_port(&net, "example.org", ip, 443));
+        assert!(allowed_port(&net, "example.org", ip, 80));
+        assert!(!allowed_port(&net, "a.example.org", ip, 8443));
+        assert!(endpoint("1.1.1.0/24:443").is_some());
+        for bad in [
+            "1.1.1.1/24:443",
+            "1.1.0.0/16:443",
+            "168.63.129.0/24:443",
+            "1.1.1.1:53",
+        ] {
+            assert!(endpoint(bad).is_none());
+        }
+    }
 
     #[test]
     fn transparent_public_targets_only() {

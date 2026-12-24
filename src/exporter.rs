@@ -320,6 +320,9 @@ pub async fn serve() -> anyhow::Result<()> {
             }
             if let Ok(rows) = pools::overview(&background).await {
                 for p in rows {
+                    if let Err(e) = pools::forecast::dispatch(&background, &p).await {
+                        tracing::warn!(reason = e.reason, "worker scaling deferred");
+                    }
                     let _ = sqlx::query("INSERT INTO watermarks VALUES($1,$2,$3,$4,$5)")
                         .bind(now())
                         .bind(p["id"].as_str())

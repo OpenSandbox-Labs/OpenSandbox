@@ -705,6 +705,7 @@ pub async fn serve() -> anyhow::Result<()> {
     let st = Store::connect(false).await?;
     let listener = tokio::net::TcpListener::bind((address, api_port())).await?;
     tokio::spawn(crate::oncall::run(st.clone()));
+    tokio::spawn(crate::scheduler::reconcile(st.clone()));
     crate::otlp::start(st.clone());
     if !stateless_api() {
         tokio::fs::create_dir_all(run_root()).await?;
