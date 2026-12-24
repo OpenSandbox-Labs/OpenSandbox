@@ -1,20 +1,13 @@
-// 从手册读取公共调用函数，使用一次性租户与回环 SMTP 验证。验证码仅留在内存。
-import {assert,client,root,request} from '../../tests/runtime.mjs'
-import {spawn,execFileSync} from 'node:child_process'
-import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+// 回环 SMTP 只在内存中接收验证码，验证拒绝邀请后无法再使用旧链接。
+import {assert,client,root,request} from './runtime.mjs'
 import {createInterface} from 'node:readline'
 import {createServer} from 'node:net'
 import {randomBytes} from 'node:crypto'
 import {once} from 'node:events'
-import {resolve} from 'node:path'
 const env=process.env
 assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 assert.match(env.OPENSANDBOX_TEST_SMTP,/^[1-5][0-9]{4}$/)
-const dir='web/help/'
-const examples=page=>[...readFileSync(dir+page+'.md','utf8').matchAll(/^```javascript\n([\s\S]*?)^```/gm)].map(m=>m[1])
-const [helper]=examples('接口调用准备')
-const workspace=examples('工作区')
 const admin=await client('admin')
 const email='guide-'+randomBytes(6).toString('hex')+'@opensandbox.test'
 let code
