@@ -142,6 +142,12 @@ CREATE TABLE IF NOT EXISTS pools (
  accounts jsonb NOT NULL DEFAULT '[]', threshold float8 NOT NULL DEFAULT 0.8,
  probe jsonb NOT NULL DEFAULT '{}', checked float8 NOT NULL DEFAULT 0, created float8 NOT NULL
 );
+-- 比例独立于探测配置，节点重注册与后端探测均不得重置调度策略。
+ALTER TABLE pools ADD COLUMN IF NOT EXISTS overcommit jsonb NOT NULL DEFAULT '{"cpu":1,"memory":1,"disk":1}'
+ CHECK (overcommit ?& array['cpu','memory','disk'] AND overcommit - array['cpu','memory','disk'] = '{}'::jsonb
+ AND jsonb_typeof(overcommit->'cpu')='number' AND (overcommit->>'cpu')::numeric BETWEEN 1 AND 16
+ AND jsonb_typeof(overcommit->'memory')='number' AND (overcommit->>'memory')::numeric BETWEEN 1 AND 4
+ AND jsonb_typeof(overcommit->'disk')='number' AND (overcommit->>'disk')::numeric BETWEEN 1 AND 4);
 -- 内置池由持有节点租约的 Worker 确定执行后端，普通 API 或 Exporter 重启不得切换执行集群。
 INSERT INTO pools(id,name,kind,config,created) VALUES('pool-local','本机 gVisor','gvisor',
  '{}',extract(epoch FROM now())) ON CONFLICT DO NOTHING;

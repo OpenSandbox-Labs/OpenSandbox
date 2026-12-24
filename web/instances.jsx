@@ -32,7 +32,13 @@ export function Shape({ f, disabled=false, elastic=false }) {
 }
 export function PoolField({ f }) {
   const {me}=useApp()
-  return <Select label="资源池" {...f("poolID")} options={[["","自动选择"],...me.pools.map(p=>[p.id,p.name+(p.available?"":" · 暂不可用"),!p.available])]}/>
+  // 多池时标明执行环境，租户只看获授权的池，不暴露节点或内部超卖配置。
+  const kind={kubernetes:"Kubernetes",local:"gVisor",probe_only:"仅探测"}
+  const options=me.pools.map(p=>{
+    const detail=me.pools.length>1&&kind[p.execution]
+    return [p.id,[p.name,detail,!p.available&&"暂不可用"].filter(Boolean).join(" · "),!p.available]
+  })
+  return <Select label="资源池" {...f("poolID")} options={[["","自动选择"],...options]}/>
 }
 export function ports(value) {
   const list=String(value??"").split(/[,，\s]+/).filter(Boolean)

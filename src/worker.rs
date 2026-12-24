@@ -103,7 +103,7 @@ impl Job {
             .map_err(|_| Fault::worker("节点回包异常"))
     }
     pub async fn route(&self, st: &Store) -> Result<V> {
-        let target = sqlx::query_as(
+        let target: (String,i32,String,bool) = sqlx::query_as(
             "SELECT n.id,n.port,n.instance,n.heartbeat>$3 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
             FROM sessions s JOIN nodes n ON s.node=n.id
             WHERE s.id=$1 AND s.team=$2 AND s.state<>'deleted'",
@@ -113,6 +113,11 @@ impl Job {
         .bind(now()-15.)
         .fetch_one(&st.db)
         .await?;
+        // 只在投递前确认离线时改路由。发送失败的写请求结果未知，不能自动重放。
+        if !target.3 && matches!(self.op.as_str(), "connect" | "call") {
+            let endpoint = scheduler::takeover(st, self, &target.0).await?;
+            return self.send(st, endpoint).await;
+        }
         self.dispatch(st, target).await
     }
     pub async fn on_node(&self, st: &Store, node: &str) -> Result<V> {
@@ -301,6 +306,7 @@ impl Worker {
             "memoryTotal":kb("MemTotal:"),"cores":std::thread::available_parallelism().map_or(1,usize::from),
             "load":load,"slots":self.slots.available_permits(),
             "runtime":if crate::ack::enabled(){"Kubernetes · gVisor"}else{"gVisor · systrap"},
+            "recoveryDomain":crate::checkpoint::domain()?,
             "placement":crate::placement::health(&self.e.image),
             "desktopImage":crate::desktop::image_for(&self.e.image),
             "runtimeAvailable":self.e.runtime_available(),

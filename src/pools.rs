@@ -130,8 +130,39 @@ fn endpoint(raw: &str) -> Result<String> {
     }
     Ok(parsed.origin().ascii_serialization())
 }
+fn ratios(value: &V) -> Result<V> {
+    if value.as_object().map(|v| v.len()) != Some(3)
+        || !(1.0..=16.0).contains(&num(value, "cpu"))
+        || !(1.0..=4.0).contains(&num(value, "memory"))
+        || !(1.0..=4.0).contains(&num(value, "disk"))
+    {
+        return Err(Fault::bad(
+            "请填写完整超卖比，CPU 为 1–16，内存和磁盘为 1–4",
+        ));
+    }
+    Ok(value.clone())
+}
+
+// 只扩大可承诺的资源总量，保留并发硬上限、零容量停调和节点原始配置。
+pub(crate) fn effective_limits(base: &V, ratios: &V) -> V {
+    let mut result = base.clone();
+    for (key, dimension) in [
+        ("cpuCount", "cpu"),
+        ("memoryMB", "memory"),
+        ("diskSizeMB", "disk"),
+    ] {
+        result[key] = json!(num(base, key) * num(ratios, dimension));
+    }
+    result
+}
+
 pub async fn create(st: &Store, u: &User, b: &V, rid: &str) -> Result<V> {
     u.root()?;
+    let overcommit = b
+        .get("overcommit")
+        .map(ratios)
+        .transpose()?
+        .unwrap_or_else(|| json!({"cpu":1,"memory":1,"disk":1}));
     let key = id("pool");
     let title = label(b, "name", 52)?;
     let provider = label(b, "kind", 16)?;
@@ -162,7 +193,7 @@ pub async fn create(st: &Store, u: &User, b: &V, rid: &str) -> Result<V> {
     };
     let mut tx = st.db.begin().await?;
     sqlx::query(
-        "INSERT INTO pools(id,name,kind,config,credential,created) VALUES($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO pools(id,name,kind,config,credential,created,overcommit) VALUES($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(&key)
     .bind(title)
@@ -170,21 +201,36 @@ pub async fn create(st: &Store, u: &User, b: &V, rid: &str) -> Result<V> {
     .bind(cfg)
     .bind(secret)
     .bind(now())
+    .bind(&overcommit)
     .execute(&mut *tx)
     .await?;
     audit_tx(&mut tx, u, "pool.create", &key, title, rid).await?;
     tx.commit().await?;
-    check(st, &key).await
+    let mut result = check(st, &key).await?;
+    result["overcommit"] = overcommit;
+    Ok(result)
 }
 pub async fn update(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Result<V> {
     u.operator()?;
     let reason = label(body, "reason", 300)?;
     let mut tx = st.db.begin().await?;
-    let (mut title, mut mode, mut threshold, mut accounts, kind): (String, String, f64, V, String) =
-        sqlx::query_as("SELECT name,mode,threshold,accounts,kind FROM pools WHERE id=$1 FOR UPDATE")
-            .bind(key)
-            .fetch_one(&mut *tx)
-            .await?;
+    let (mut title, mut mode, mut threshold, mut accounts, kind, mut overcommit): (
+        String,
+        String,
+        f64,
+        V,
+        String,
+        V,
+    ) = sqlx::query_as(
+        "SELECT name,mode,threshold,accounts,kind,overcommit FROM pools WHERE id=$1 FOR UPDATE",
+    )
+    .bind(key)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(value) = body.get("overcommit") {
+        u.root()?;
+        overcommit = ratios(value)?;
+    }
     if body.get("name").is_some() {
         title = label(body, "name", 52)?.into();
     }
@@ -221,19 +267,19 @@ pub async fn update(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Res
     } else {
         None
     };
-    sqlx::query("UPDATE pools SET name=$2,mode=$3,threshold=$4,accounts=$5,credential=coalesce($6,credential),checked=CASE WHEN $6 IS NULL THEN checked ELSE 0 END WHERE id=$1")
-        .bind(key).bind(&title).bind(&mode).bind(threshold).bind(accounts).bind(rotated).execute(&mut *tx).await?;
+    sqlx::query("UPDATE pools SET name=$2,mode=$3,threshold=$4,accounts=$5,overcommit=$7,credential=coalesce($6,credential),checked=CASE WHEN $6 IS NULL THEN checked ELSE 0 END WHERE id=$1")
+        .bind(key).bind(&title).bind(&mode).bind(threshold).bind(accounts).bind(rotated).bind(&overcommit).execute(&mut *tx).await?;
     audit_tx(
         &mut tx,
         u,
         "pool.update",
         key,
-        &format!("{mode} · {threshold} · {reason}"),
+        &format!("{mode} · {threshold} · {overcommit} · {reason}"),
         rid,
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"id":key,"name":title,"mode":mode,"threshold":threshold}))
+    Ok(json!({"id":key,"name":title,"mode":mode,"threshold":threshold,"overcommit":overcommit}))
 }
 pub async fn remove(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Result<V> {
     u.root()?;
@@ -468,6 +514,8 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
         .bind(now()-15.).bind(now()-120.).fetch_all(&st.db).await?;
     for row in &mut rows {
         let mut total = json!({"active":0,"cpuCount":0,"memoryMB":0,"diskSizeMB":0});
+        let mut base = total.clone();
+        let ratios = row["overcommit"].clone();
         let mut assigned = total.clone();
         let mut actual = json!({"cpuCount":0,"memoryBytes":0,"diskBytes":0});
         let mut online = 0;
@@ -496,20 +544,23 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
             // 以产品允许的最小规格判断是否还可能接单。实际申请仍由调度事务按完整规格裁决。
             let mut blocked = vec![];
             let mut remaining = json!({});
+            let effective = effective_limits(&n["limits"], &ratios);
+            let factor = (100. - num(&n["limits"], "reservePercent")) / 100.;
             for (key, minimum) in [
                 ("active", 1.),
                 ("cpuCount", 0.25),
                 ("memoryMB", 128.),
                 ("diskSizeMB", 16.),
             ] {
-                let free = num(&n["limits"], key) - num(&n["allocated"], key);
+                let free = num(&effective, key) * if key == "active" { 1. } else { factor }
+                    - num(&n["allocated"], key);
                 remaining[key] = json!(free.max(0.));
                 if free < minimum {
                     blocked.push(key)
                 }
             }
             if num(&n["health"], "storageFree")
-                < MIN_FREE as f64 * (num(&n["allocated"], "active") + 1.)
+                < MIN_FREE as f64 * (num(&n["allocated"], "active") + 1.) + (16 * MIB) as f64
             {
                 blocked.push("storageFree");
             }
@@ -548,9 +599,11 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
             for k in ["active", "cpuCount", "memoryMB", "diskSizeMB"] {
                 assigned[k] = json!(num(&assigned, k) + num(&n["allocated"], k));
                 if live {
-                    total[k] = json!(num(&total, k) + num(&n["limits"], k))
+                    base[k] = json!(num(&base, k) + num(&n["limits"], k));
+                    total[k] = json!(num(&total, k) + num(&effective, k))
                 }
             }
+            n["effectiveLimits"] = effective;
             if n["actual"].is_null() {
                 actual = V::Null;
             }
@@ -598,6 +651,7 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
         } else {
             "paused"
         });
+        row["baseCapacity"] = base;
         row["capacity"] = total;
         row["allocated"] = assigned;
         row["actual"] = if online > 0 { actual } else { V::Null };

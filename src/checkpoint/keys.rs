@@ -1,4 +1,4 @@
-//! 密钥环只属于本机的一个执行节点。管理命令不连数据库，也不读取 API 票据。
+//! 默认使用节点密钥环，共享恢复域由部署方单独提供密钥文件。管理命令不连数据库，也不读取 API 票据。
 use super::*;
 use crate::store::{node_id, run_root, scope, secret};
 use serde::{Deserialize, Serialize};
@@ -105,7 +105,42 @@ pub fn prepare_worker() -> Result<()> {
     }
     Ok(())
 }
+// 恢复域必须显式配置，不能从共用的登录、RPC 或存储凭证推断节点互信。
+fn shared() -> Result<Option<Key>> {
+    let Some(path) = std::env::var_os("OPENSANDBOX_RECOVERY_KEY_FILE") else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(path);
+    if !path.is_absolute() || !crate::artifact::enabled() || crate::ack::enabled() {
+        return Err(Fault::conflict(
+            "共享恢复域需要绝对密钥路径和 S3 制品存储，仅支持独立 Worker",
+        ));
+    }
+    let file = regular(&path).map_err(|_| missing())?;
+    let m = file.metadata()?;
+    if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 || m.len() > 66 {
+        return Err(missing());
+    }
+    let root = io::read_to_string(file)
+        .map_err(|_| missing())?
+        .trim()
+        .to_owned();
+    if root.len() != 64 || !root.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(missing());
+    }
+    Ok(Some(Key {
+        id: format!("rd-{}", &digest(&root)[..24]),
+        root,
+    }))
+}
+pub fn domain() -> Result<Option<String>> {
+    Ok(shared()?.map(|key| key.id))
+}
+
 pub(super) fn active() -> Result<Key> {
+    if let Some(key) = shared()? {
+        return Ok(key);
+    }
     // 独立运行的 Engine 也遵循同一初始化与防误删规则。
     if !node().join(".checkpoint-v4").try_exists()? && !keys().try_exists()? {
         prepare_worker()?;
@@ -125,10 +160,14 @@ pub(super) fn resolve(m: &V) -> Result<Key> {
             root,
         });
     }
-    Ring::read()?.get(m["keyID"].as_str().ok_or_else(invalid)?)
+    let id = m["keyID"].as_str().ok_or_else(invalid)?;
+    if id.starts_with("rd-") {
+        return shared()?.filter(|key| key.id == id).ok_or_else(missing);
+    }
+    Ring::read()?.get(id)
 }
 
-fn header(path: &Path) -> Result<V> {
+pub(super) fn header(path: &Path) -> Result<V> {
     if !path.symlink_metadata()?.is_dir() {
         return Err(invalid());
     }
@@ -260,6 +299,9 @@ pub fn command(args: &[String]) -> Result<()> {
             ));
         }
     };
+    if action != "verify" && shared()?.is_some() {
+        return Err(Fault::conflict("节点换密命令不能修改共享恢复域"));
+    }
     let dir = node();
     private(&dir)?;
     // 与 Worker 的整段任期互斥，包括 systemd 前台服务和手工启动的服务。
