@@ -37,3 +37,26 @@ fn gc_protects_shared_blocks_and_fails_closed() {
     assert_eq!(candidates.len(), 2);
     assert!(candidates.contains_key(&orphan) && candidates.contains_key("snapshots/old/manifest"));
 }
+
+#[tokio::test]
+#[ignore = "tests/gc-live.sh supplies a temporary MinIO container"]
+async fn gc_live_object() -> Result<()> {
+    ensure!(env::var(ENDPOINT)? == "http://127.0.0.1:45293" && store::scope().starts_with("opensandbox_test_"), "仅限本地验收");
+    let data = tempfile::NamedTempFile::new()?;
+    let key = format!("blocks/v1/{}", digest(rand::random::<[u8; 32]>()));
+    std::fs::write(data.path(), b"first")?;
+    put_async(&key, data.path()).await?;
+    let mut items = BTreeMap::new();
+    list("blocks/v1/", &mut items).await?;
+    let etag = &items[&key].etag;
+    // 模拟盘点后替换对象，旧计划不能删除新内容。
+    std::fs::write(data.path(), b"second")?;
+    put_async(&key, data.path()).await?;
+    assert!(delete_if_match(&key, etag).await.is_err());
+    assert!(exists_async(&key).await?);
+    items.clear();
+    list("blocks/v1/", &mut items).await?;
+    delete_if_match(&key, &items[&key].etag).await?;
+    assert!(!exists_async(&key).await?);
+    Ok(())
+}

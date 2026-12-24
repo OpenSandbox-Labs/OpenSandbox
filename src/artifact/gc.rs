@@ -161,6 +161,18 @@ fn plan(
     Ok(out)
 }
 
+async fn delete_if_match(key: &str, etag: &str) -> Result<()> {
+    // 部分 MinIO 版本会忽略 DELETE 的 If-Match。离线独占锁内先核对当前 ETag。
+    let head = request(Method::HEAD, key, &digest([]))?.send().await?;
+    ensure!(head.status() == 200 && head.headers().get("etag").is_some_and(|v| v == etag), "制品已变化，停止回收");
+    let res = request(Method::DELETE, key, &digest([]))?
+        .header("if-match", etag)
+        .send()
+        .await?;
+    ensure!(res.status().is_success(), "条件删除失败，停止回收");
+    Ok(())
+}
+
 pub(super) async fn run(args: &[String]) -> Result<()> {
     let apply = match args {
         [] => None,
@@ -245,11 +257,7 @@ pub(super) async fn run(args: &[String]) -> Result<()> {
         for (key, (_, etag, _)) in &candidates {
             // 中断后下轮重新盘点。删除前确认锁仍有效，并拒绝覆盖同名新对象。
             sqlx::query("SELECT 1").execute(&mut *tx).await?;
-            let res = request(Method::DELETE, key, &digest([]))?
-                .header("if-match", etag)
-                .send()
-                .await?;
-            ensure!(res.status().is_success(), "条件删除失败，停止回收");
+            delete_if_match(key, etag).await?;
         }
     }
     tx.commit().await?;
