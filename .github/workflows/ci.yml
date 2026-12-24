@@ -43,7 +43,11 @@ jobs:
           export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
           cargo test --locked --manifest-path client/Cargo.toml
           cargo test --locked --manifest-path guest/Cargo.toml
-          cargo test --locked --bin opensandbox -- --skip engine_tests::
+          cargo build --locked --bin opensandbox
+          cargo test --locked --bin opensandbox -- --skip engine_tests:: --skip ack_artifact_stream
+          # OCI 导入只接受 root 持有的布局，在一次性托管节点上单独执行该用例。
+          test_bin=$(cargo test --locked --bin opensandbox --no-run --message-format=json | jq -r 'select(.profile.test and .executable != null) | .executable')
+          sudo env OPENSANDBOX_NAMESPACE="$OPENSANDBOX_NAMESPACE" OPENSANDBOX_STATE="$(sudo mktemp -d)" "$test_bin" --exact oci::layout::ack_artifact_tests::ack_artifact_stream
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
