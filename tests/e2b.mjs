@@ -28,7 +28,7 @@ const opts = {
   apiKey,
   apiUrl: opensandboxUrl,
   sandboxUrl: opensandboxUrl,
-  requestTimeoutMs: process.env.OPENSANDBOX_EXECUTOR === "kubernetes" ? 240_000 : 30_000,
+  requestTimeoutMs: 30_000,
 }
 
 const runId = randomUUID()

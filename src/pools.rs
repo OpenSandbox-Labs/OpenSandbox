@@ -3,19 +3,7 @@ use crate::{model::*, store::*};
 use openssl::symm::{Cipher, decrypt_aead, encrypt_aead};
 use reqwest::Client;
 use serde_json::{Value as V, json};
-use std::{net::IpAddr, time::Duration};
-
-pub fn executor_namespace() -> Result<String> {
-    let ns = env_or("OPENSANDBOX_K8S_NAMESPACE", "opensandbox-sandboxes");
-    if !(1..=63).contains(&ns.len())
-        || !ns
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-    {
-        return Err(Fault::worker("执行命名空间无效"));
-    }
-    Ok(ns)
-}
+use std::time::Duration;
 
 pub async fn registration(tx: &mut Tx<'_>, node: &str) -> Result<String> {
     // 归属以已登记节点为准，环境变量仅用于第一次注册，不能在重启时绕过管理员的调度策略。
@@ -39,11 +27,7 @@ pub async fn registration(tx: &mut Tx<'_>, node: &str) -> Result<String> {
     let id = existing
         .or(requested)
         .unwrap_or_else(|| "pool-local".to_string());
-    let cluster = crate::ack::enabled();
     if id != "pool-local" {
-        if cluster {
-            return Err(Fault::conflict("Kubernetes 控制器只能注册到内置执行池"));
-        }
         return Ok(id);
     }
     let (kind, cfg): (String, V) =
@@ -51,20 +35,12 @@ pub async fn registration(tx: &mut Tx<'_>, node: &str) -> Result<String> {
             .bind(&id)
             .fetch_one(&mut **tx)
             .await?;
-    let (next, name, config) = if cluster {
-        (
-            "kubernetes",
-            "Kubernetes · gVisor",
-            json!({"namespace":executor_namespace()?}),
-        )
-    } else {
-        ("gvisor", "本机 gVisor", json!({}))
-    };
+    let (next, name, config) = ("gvisor", "本机 gVisor", json!({}));
     if kind == next && cfg == config {
         return Ok(id);
     }
     // 旧版 Docker 内置池实际由本机 gVisor 执行。其他跨后端或命名空间的切换不能接管旧会话与存储。
-    if cluster || kind == "kubernetes" {
+    if !matches!(kind.as_str(), "docker" | "gvisor") {
         let pinned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes n WHERE n.pool=$1 AND (
             (n.heartbeat>$2 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time()))
             OR EXISTS(SELECT 1 FROM sessions s WHERE s.node=n.id AND s.state<>'deleted')
@@ -77,9 +53,16 @@ pub async fn registration(tx: &mut Tx<'_>, node: &str) -> Result<String> {
         }
     }
     // 与节点接管共用事务。只迁移内置配置，保留账号白名单、停调状态、水位阈值和自定义名称。
-    sqlx::query("UPDATE pools SET kind=$2,config=$3,credential=NULL,checked=0,probe='{}',
-        name=CASE WHEN name IN ('本机 Docker','本机 gVisor','Kubernetes · gVisor') THEN $4 ELSE name END WHERE id=$1")
-        .bind(&id).bind(next).bind(config).bind(name).execute(&mut **tx).await?;
+    sqlx::query(
+        "UPDATE pools SET kind=$2,config=$3,credential=NULL,checked=0,probe='{}',
+        name=CASE WHEN name IN ('本机 Docker','本机 gVisor') THEN $4 ELSE name END WHERE id=$1",
+    )
+    .bind(&id)
+    .bind(next)
+    .bind(config)
+    .bind(name)
+    .execute(&mut **tx)
+    .await?;
     Ok(id)
 }
 
@@ -100,7 +83,7 @@ pub(crate) fn seal(st: &Store, uid: &str, token: &str) -> Result<Vec<u8>> {
 }
 pub(crate) fn open(st: &Store, uid: &str, secret: &[u8]) -> Result<String> {
     if secret.len() < 28 {
-        return Err(Fault::bad("请配置 Kubernetes 只读令牌"));
+        return Err(Fault::bad("密文无效"));
     }
     let key = openssl::sha::sha256(format!("pool:{}", st.signer).as_bytes());
     let raw = decrypt_aead(
@@ -113,22 +96,6 @@ pub(crate) fn open(st: &Store, uid: &str, secret: &[u8]) -> Result<String> {
     )
     .map_err(|_| Fault::worker("资源池凭据校验失败"))?;
     String::from_utf8(raw).map_err(|_| Fault::busy())
-}
-fn endpoint(raw: &str) -> Result<String> {
-    let parsed = url::Url::parse(raw).map_err(|_| Fault::bad("请填写完整的 HTTPS 地址"))?;
-    if parsed.scheme() != "https"
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-        || parsed.path() != "/"
-        || parsed.host().is_none()
-    {
-        return Err(Fault::bad(
-            "集群地址须为 HTTPS 源站，不能包含路径、凭据或查询参数",
-        ));
-    }
-    Ok(parsed.origin().ascii_serialization())
 }
 fn ratios(value: &V) -> Result<V> {
     if value.as_object().map(|v| v.len()) != Some(3)
@@ -166,40 +133,19 @@ pub async fn create(st: &Store, u: &User, b: &V, rid: &str) -> Result<V> {
     let key = id("pool");
     let title = label(b, "name", 52)?;
     let provider = label(b, "kind", 16)?;
-    let (cfg, secret) = match provider {
-        "gvisor" => (json!({}), None),
-        "docker" => (json!({"endpoint":"unix:///var/run/docker.sock"}), None),
-        "kubernetes" => {
-            let ep = endpoint(label(b, "endpoint", 250)?)?;
-            let ns = label(b, "namespace", 63)?;
-            if !ns
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            {
-                return Err(Fault::bad("命名空间格式无效"));
-            }
-            let token = label(b, "token", 16384)?;
-            let ca = b["ca"].as_str().unwrap_or("").trim();
-            if !ca.is_empty() {
-                reqwest::Certificate::from_pem(ca.as_bytes())
-                    .map_err(|_| Fault::bad("CA 证书格式无效"))?;
-            }
-            (
-                json!({"endpoint":ep,"namespace":ns,"ca":ca}),
-                Some(seal(st, &key, token)?),
-            )
-        }
+    let cfg = match provider {
+        "gvisor" => json!({}),
+        "docker" => json!({"endpoint":"unix:///var/run/docker.sock"}),
         _ => return Err(Fault::bad("资源池类型无效")),
     };
     let mut tx = st.db.begin().await?;
     sqlx::query(
-        "INSERT INTO pools(id,name,kind,config,credential,created,overcommit) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        "INSERT INTO pools(id,name,kind,config,created,overcommit) VALUES($1,$2,$3,$4,$5,$6)",
     )
     .bind(&key)
     .bind(title)
     .bind(provider)
     .bind(cfg)
-    .bind(secret)
     .bind(now())
     .bind(&overcommit)
     .execute(&mut *tx)
@@ -214,15 +160,14 @@ pub async fn update(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Res
     u.operator()?;
     let reason = label(body, "reason", 300)?;
     let mut tx = st.db.begin().await?;
-    let (mut title, mut mode, mut threshold, mut accounts, kind, mut overcommit): (
+    let (mut title, mut mode, mut threshold, mut accounts, mut overcommit): (
         String,
         String,
         f64,
         V,
-        String,
         V,
     ) = sqlx::query_as(
-        "SELECT name,mode,threshold,accounts,kind,overcommit FROM pools WHERE id=$1 FOR UPDATE",
+        "SELECT name,mode,threshold,accounts,overcommit FROM pools WHERE id=$1 FOR UPDATE",
     )
     .bind(key)
     .fetch_one(&mut *tx)
@@ -258,17 +203,17 @@ pub async fn update(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Res
         }
         accounts = json!(ids);
     }
-    let rotated = if body.get("token").is_some() && kind == "kubernetes" {
-        u.root()?;
-        if key == "pool-local" {
-            return Err(Fault::bad("内置执行池凭据由部署环境提供"));
-        }
-        Some(seal(st, key, label(body, "token", 16384)?)?)
-    } else {
-        None
-    };
-    sqlx::query("UPDATE pools SET name=$2,mode=$3,threshold=$4,accounts=$5,overcommit=$7,credential=coalesce($6,credential),checked=CASE WHEN $6 IS NULL THEN checked ELSE 0 END WHERE id=$1")
-        .bind(key).bind(&title).bind(&mode).bind(threshold).bind(accounts).bind(rotated).bind(&overcommit).execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE pools SET name=$2,mode=$3,threshold=$4,accounts=$5,overcommit=$6 WHERE id=$1",
+    )
+    .bind(key)
+    .bind(&title)
+    .bind(&mode)
+    .bind(threshold)
+    .bind(accounts)
+    .bind(&overcommit)
+    .execute(&mut *tx)
+    .await?;
     audit_tx(
         &mut tx,
         u,
@@ -305,30 +250,8 @@ pub async fn remove(st: &Store, u: &User, key: &str, body: &V, rid: &str) -> Res
     Ok(json!({}))
 }
 
-fn quantity(s: &V) -> f64 {
-    let raw = s.as_str().unwrap_or("0");
-    for (suffix, factor) in [
-        ("Ki", 1024.),
-        ("Mi", 1048576.),
-        ("Gi", 1073741824.),
-        ("Ti", 1099511627776.),
-        ("n", 1e-9),
-        ("u", 1e-6),
-        ("m", 1e-3),
-        ("M", 1e6),
-        ("G", 1e9),
-    ] {
-        if let Some(v) = raw.strip_suffix(suffix) {
-            return v.parse::<f64>().unwrap_or_default() * factor;
-        }
-    }
-    raw.parse().unwrap_or_default()
-}
-async fn query(c: &Client, base: &str, path: &str, token: &str) -> Result<V> {
-    let mut req = c.get(format!("{base}{path}"));
-    if !token.is_empty() {
-        req = req.bearer_auth(token)
-    }
+async fn query(c: &Client) -> Result<V> {
+    let req = c.get("http://localhost/info");
     let mut res = req
         .send()
         .await
@@ -352,9 +275,8 @@ async fn query(c: &Client, base: &str, path: &str, token: &str) -> Result<V> {
     }
     Ok(serde_json::from_slice(&data)?)
 }
-async fn probe(st: &Store, key: &str, kind: &str, cfg: &V, token: Option<Vec<u8>>) -> Result<V> {
-    if kind == "gvisor" || (key == "pool-local" && kind == "kubernetes") {
-        // Kubernetes 的调度对象仍是控制器 Worker；物理节点和指标不可替代其会话路由与租约。
+async fn probe(st: &Store, key: &str, kind: &str) -> Result<V> {
+    if kind == "gvisor" {
         let online: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM nodes WHERE pool=$1 AND heartbeat>$2
              AND heartbeat>=extract(epoch FROM pg_postmaster_start_time())
@@ -362,11 +284,7 @@ async fn probe(st: &Store, key: &str, kind: &str, cfg: &V, token: Option<Vec<u8>
         )
         .bind(key)
         .bind(now() - 15.)
-        .bind(if kind == "kubernetes" {
-            "kubernetes"
-        } else {
-            "local"
-        })
+        .bind("local")
         .fetch_one(&st.db)
         .await?;
         return Ok(json!({"kind":kind,"connected":online>0,"workers":online,
@@ -382,85 +300,13 @@ async fn probe(st: &Store, key: &str, kind: &str, cfg: &V, token: Option<Vec<u8>
             .unix_socket("/var/run/docker.sock")
             .build()
             .map_err(|_| Fault::busy())?;
-        let info = query(&c, "http://localhost", "/info", "").await?;
+        let info = query(&c).await?;
         return Ok(
             json!({"connected":true,"version":info["ServerVersion"],"cores":info["NCPU"],
             "memoryBytes":info["MemTotal"],"containers":info["ContainersRunning"],"driver":info["Driver"]}),
         );
     }
-    let base = cfg["endpoint"].as_str().ok_or_else(Fault::absent)?;
-    // 仅信任部署管理员显式批准的控制面地址。防止用户输入被转发到本机、元数据或其他内网服务。
-    if !env_or("OPENSANDBOX_CLUSTER_ENDPOINTS", "")
-        .split(',')
-        .any(|s| s.trim().trim_end_matches('/') == base)
-    {
-        return Err(Fault::bad(
-            "该地址未加入 OPENSANDBOX_CLUSTER_ENDPOINTS，尚未发送任何凭据",
-        ));
-    }
-    let host = url::Url::parse(base)
-        .unwrap()
-        .host_str()
-        .unwrap()
-        .to_owned();
-    if host
-        .parse::<IpAddr>()
-        .is_ok_and(|ip| ip.is_unspecified() || ip.is_multicast())
-    {
-        return Err(Fault::bad("地址无效"));
-    }
-    let mut builder = builder;
-    if let Some(ca) = cfg["ca"].as_str().filter(|s| !s.is_empty()) {
-        builder = builder.tls_built_in_root_certs(false).add_root_certificate(
-            reqwest::Certificate::from_pem(ca.as_bytes()).map_err(|_| Fault::bad("证书无效"))?,
-        );
-    }
-    let c = builder.build().map_err(|_| Fault::busy())?;
-    let token = open(st, key, &token.unwrap_or_default())?;
-    let ns = cfg["namespace"].as_str().unwrap_or("default");
-    let path = format!("/api/v1/namespaces/{ns}/pods?limit=500");
-    let (nodes, pods) = tokio::try_join!(
-        query(&c, base, "/api/v1/nodes?limit=500", &token),
-        query(&c, base, &path, &token)
-    )?;
-    let mut cores = 0.;
-    let mut mem = 0.;
-    let mut ready = 0;
-    let list = nodes["items"]
-        .as_array()
-        .ok_or_else(|| Fault::bad("节点返回格式无效"))?;
-    for n in list {
-        if n["spec"]["unschedulable"] != true
-            && n["status"]["conditions"].as_array().is_some_and(|a| {
-                a.iter()
-                    .any(|v| v["type"] == "Ready" && v["status"] == "True")
-            })
-        {
-            let a = &n["status"]["allocatable"];
-            cores += quantity(&a["cpu"]);
-            mem += quantity(&a["memory"]);
-            ready += 1;
-        }
-    }
-    let mut data = json!({"connected":true,"cores":cores,"memoryBytes":mem,"nodes":list.len(),"ready":ready,
-        "pods":pods["items"].as_array().map(Vec::len),"partial":!nodes["metadata"]["continue"].is_null() || !pods["metadata"]["continue"].is_null()});
-    if let Ok(metrics) = query(&c, base, "/apis/metrics.k8s.io/v1beta1/nodes", &token).await
-        && let Some(items) = metrics["items"].as_array()
-    {
-        data["actualCpu"] = json!(
-            items
-                .iter()
-                .map(|m| quantity(&m["usage"]["cpu"]))
-                .sum::<f64>()
-        );
-        data["actualMemory"] = json!(
-            items
-                .iter()
-                .map(|m| quantity(&m["usage"]["memory"]))
-                .sum::<f64>()
-        );
-    }
-    Ok(data)
+    Err(Fault::bad("资源池类型无效"))
 }
 pub async fn check(st: &Store, key: &str) -> Result<V> {
     let (kind, cfg, secret): (String, V, Option<Vec<u8>>) =
@@ -468,7 +314,7 @@ pub async fn check(st: &Store, key: &str) -> Result<V> {
             .bind(key)
             .fetch_one(&st.db)
             .await?;
-    let mut result = probe(st, key, &kind, &cfg, secret.clone())
+    let mut result = probe(st, key, &kind)
         .await
         .unwrap_or_else(|e| json!({"connected":false,"message":e.message}));
     result["id"] = json!(key);
@@ -510,7 +356,7 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
             'memoryBytes',coalesce(u.ram,0),'diskBytes',coalesce(u.bytes,0))
             ELSE NULL END) ORDER BY n.id) items FROM nodes n LEFT JOIN used u ON u.node=n.id GROUP BY n.pool)
         SELECT (to_jsonb(p)-'credential'-'config') || jsonb_build_object(
-        'endpoint',config->'endpoint','namespace',config->'namespace','hasCredential',credential IS NOT NULL,
+        'endpoint',config->'endpoint',
         'fresh',p.checked>$2,'nodes',coalesce(m.items,'[]'::jsonb))
         FROM pools p LEFT JOIN members m ON m.pool=p.id ORDER BY created")
         .bind(now()-15.).bind(now()-120.).fetch_all(&st.db).await?;
@@ -536,8 +382,7 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
         let mut missing = 0;
         let mut saturated = 0;
         let mut unavailable = 0;
-        let cluster = row["id"] == "pool-local" && row["kind"] == "kubernetes";
-        let probe_only = row["kind"] != "gvisor" && !cluster;
+        let probe_only = row["kind"] != "gvisor";
         let mut profile = V::Null;
         let policy = if row["mode"] != "ready" {
             "paused"
@@ -640,14 +485,7 @@ pub async fn overview(st: &Store) -> Result<Vec<V>> {
         row["readyNodes"] = json!(ready);
         row["missing"] = json!(missing);
         row["saturatedNodes"] = json!(saturated);
-        // 登记连接只负责发现，不把集群 API 的读权限解释为执行权限。
-        row["execution"] = json!(if probe_only {
-            "probe_only"
-        } else if cluster {
-            "kubernetes"
-        } else {
-            "local"
-        });
+        row["execution"] = json!(if probe_only { "probe_only" } else { "local" });
         row["profile"] = profile;
         row["admission"] = json!(if policy != "ready" {
             policy

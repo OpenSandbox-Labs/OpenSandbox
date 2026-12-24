@@ -24,7 +24,7 @@ try {
   console.log('PASS CLI')
   assert.match(js(first+second),/第二轮 batch-07 260/)
   console.log('PASS pause and resume')
-  if(process.env.OPENSANDBOX_VPA==='1'){
+  if(process.env.OPENSANDBOX_LOCAL_ELASTIC==='1'){
     const result=js(scale)
     const id=result.match(/沙箱 ID (rl-[a-f0-9]+)/)[1]
     const [metrics,release]=blocks('实践教程','javascript').slice(-2)
@@ -35,7 +35,7 @@ try {
     } finally {
       assert.match(onBox(release),/已释放 true/)
     }
-    console.log('PASS VPA')
+    console.log('PASS local scaling')
   }
   assert.match(js(tools),/sandbox_create/)
   console.log('PASS MCP')

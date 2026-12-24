@@ -340,23 +340,7 @@ pub async fn suite() -> anyhow::Result<()> {
             json!({"mode":"ready","accounts":[],"reason":"恢复调度"}),
         )
         .await?;
-    let disconnected=admin.post(root,json!({"name":"无凭据外发验证","kind":"kubernetes","endpoint":"https://cluster.invalid:6443","namespace":"opensandbox","token":"not-a-real-token"})).await?;
-    ensure!(disconnected["connected"] == false);
-    ensure!(
-        !admin
-            .get(root)
-            .await?
-            .to_string()
-            .contains("not-a-real-token")
-    );
-    admin
-        .call(
-            Method::DELETE,
-            &format!("{root}/{}", text(&disconnected, "id")?),
-            json!({"reason":"测试清理"}),
-        )
-        .await?;
-    println!("PASS Docker 连接、水位采集、停调、账号授权和 Kubernetes 未授权地址拒绝");
+    println!("PASS Docker 连接、水位采集、停调、账号授权");
 
     let team = first
         .post("/console/teams", json!({"name":"合作小组"}))
@@ -613,49 +597,6 @@ pub async fn suite() -> anyhow::Result<()> {
                 .is_some_and(|n| n > 0.)
     );
     println!("PASS 内部端口预览、监控采样、实际计量、规则触发、认领和恢复");
-    Ok(())
-}
-
-pub async fn kube_test() -> anyhow::Result<()> {
-    ensure!(scope().starts_with("opensandbox_test_"), "仅隔离测试");
-    let path = std::path::PathBuf::from(std::env::var("OPENSANDBOX_KUBE_TEST")?);
-    let ca = std::fs::read_to_string(path.join("ca"))?;
-    let raw = std::fs::read_to_string(path.join("tokens"))?;
-    let reader = raw.lines().nth(1).unwrap().split(',').next().unwrap();
-    let admin = Api::login(api_port(), "admin").await?;
-    let result = admin
-        .post(
-            "/admin/api/pools",
-            json!({"kind":"kubernetes","name":"隔离测试集群",
-        "endpoint":"https://127.0.0.1:19643","namespace":"default","ca":ca,"token":reader}),
-        )
-        .await?;
-    ensure!(
-        result["connected"] == true,
-        "集群探测失败 {}",
-        result["message"]
-    );
-    ensure!(result["nodes"] == 0 && result["pods"] == 0);
-    let key = text(&result, "id")?;
-    let list = admin.get("/admin/api/pools").await?;
-    ensure!(!list.to_string().contains(reader));
-    let tenant = Api::login(api_port(), "demo").await?;
-    tenant
-        .expect(Method::POST, "/sandboxes", json!({"poolID":key}), 503)
-        .await?;
-    admin
-        .patch(
-            &format!("/admin/api/pools/{key}"),
-            json!({"token":random(30),"reason":"过期令牌验证"}),
-        )
-        .await?;
-    let invalid = admin
-        .post(&format!("/admin/api/pools/{key}/check"), json!({}))
-        .await?;
-    ensure!(invalid["connected"] == false);
-    println!(
-        "PASS kube-apiserver TLS + RBAC 只读节点与 Pod 列表，零执行节点拒绝调度，轮换错误令牌后探测失败"
-    );
     Ok(())
 }
 

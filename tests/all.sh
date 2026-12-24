@@ -17,9 +17,6 @@ report="$PWD/.cache/runs/$run"
 mkdir -m 0700 "$report"
 export OPENSANDBOX_REPORT_DIR="$report"
 revision="${OPENSANDBOX_TEST_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo archive)}"
-# 平台回归直接运行本机 gVisor 的故障注入套件。已安装 ACK 时另跑真实集群全量，二者分别留证。
-ack=0
-if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]];then ack=1; unset OPENSANDBOX_EXECUTOR;fi
 start=$SECONDS
 failures=()
 built=0
@@ -51,7 +48,6 @@ stage scheduler-index cargo test --locked --test scheduler_index
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
 stage worker-mtls bash tests/worker-mtls.sh
-stage ha-manifests bash tests/ha-cluster.sh
 if command -v patchelf >/dev/null && command -v umoci >/dev/null; then stage template-rootfs bash tests/template-rootfs.sh; fi
 stage rust-sdk bash tests/accept.sh rust-sdk
 stage vscode bash tests/accept.sh vscode
@@ -68,9 +64,8 @@ else
 fi
 for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
 stage local-elastic bash tests/accept.sh local-elastic
-stage local-elastic-web bash tests/accept.sh vpa-web
+stage local-elastic-web bash tests/accept.sh local-elastic-web
 stage local-startup bash tests/accept.sh local-startup
-stage volume-stream node tests/volume-stream.mjs
 stage checkpoint-keys bash tests/checkpoint-keys.sh
 suites=$(bash tests/accept.sh list)
 for suite in $suites; do
@@ -84,6 +79,7 @@ done
 for suite in network-sdk network-meter late-network sts-guide m2m-guide network-web official-cli team-guide template-api snapshot-guide file-guide interpreter-guide volume-guide logs-guide metrics-guide logs-web manual-web manual-api manual-operations; do
   stage "$suite" bash tests/accept.sh "$suite"
 done
+stage language bash tests/accept.sh language
 stage manual-reader node tests/manual-reader.mjs
 stage release-busy bash tests/accept.sh release-busy
 stage identity-decline bash tests/accept.sh identity-decline
@@ -101,10 +97,8 @@ stage pool-policy-web bash tests/accept.sh pool-policy-web
 stage scheduling bash tests/fleet.sh scheduling
 stage isolation bash tests/isolation.sh web
 stage recovery bash tests/recovery.sh
-stage kubernetes bash tests/kubernetes.sh
 if [[ -d /run/systemd/system && $(cat /proc/1/comm) == systemd ]];then stage systemd bash tests/systemd.sh;fi
 stage disaster bash tests/disaster.sh
-if (( ack ));then stage ack env OPENSANDBOX_EXECUTOR=kubernetes bash tests/ack.sh; fi
 if (( ${#failures[@]} ));then
   printf '未通过 · %s · %s s · %s\n' "$revision" "$((SECONDS-start))" "${failures[*]}" | tee -a "$report/summary"
   exit 1

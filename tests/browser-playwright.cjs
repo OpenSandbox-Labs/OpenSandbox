@@ -23,7 +23,7 @@ fs.writeFileSync('public/playwright.html',`<!doctype html><meta charset=utf-8>
     args:['--single-process','--no-zygote','--disable-gpu','--disable-software-rasterizer']
   })
   try {
-    const context=await browser.newContext({viewport:{width:720,height:480},serviceWorkers:'block'})
+    const context=await browser.newContext({locale:'zh-CN',viewport:{width:720,height:480},serviceWorkers:'block'})
     await context.route('**/*',r=>r.request().url()===url?r.continue():r.abort())
     const page=await context.newPage()
     page.setDefaultTimeout(3000)

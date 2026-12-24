@@ -42,9 +42,6 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
                     .await?;
             }
             "all" | "replicas" | "smart" | "predict" => {
-                if crate::ack::enabled() {
-                    return Err(Fault::bad("镜像预热仅支持原生 gVisor 节点"));
-                }
                 let pool = placement::check(&c.st, u, &b).await?;
                 if let Some(p) = pool.as_deref() {
                     placement::pool(&mut tx, u, p).await?;

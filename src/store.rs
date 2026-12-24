@@ -55,8 +55,8 @@ pub fn secret(key: &str) -> io::Result<String> {
     let Some(dir) = env::var_os("OPENSANDBOX_CONFIG_DIR") else {
         return Ok(fs::read_to_string(state_root().join(key))?.trim().into());
     };
-    // Kubernetes 会用 ..data 链接原子切换 Secret。跟随链接后只信任已打开的文件，
-    // 组读仅允许 root 在只读挂载上交给 Pod 的 fsGroup。
+    // 跟随链接后只信任已打开的文件，
+    // 组读仅允许 root 在只读挂载上授权。
     let file = fs::File::options()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
@@ -391,10 +391,10 @@ impl Store {
                 s.expires = s.expires.min(end);
             }
         }
-        // VPA 回写已更新内存中的 shape，结算上个区间时从数据库读取变更前的实际规格。
+        // 结算上个区间时从数据库读取变更前的实际规格。
         // 预热空位与交付后的计算分段计量，计量类型取交接前的会话记录。
         if s.metered > 0.
-            && (matches!(action, "delete_stopped" | "vpa_applied")
+            && (action == "delete_stopped"
                 || matches!(
                     state,
                     "paused" | "deleted" | "failed" | "resizing" | "starting"

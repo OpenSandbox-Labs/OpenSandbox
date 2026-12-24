@@ -17,10 +17,9 @@ pub async fn profile(st: &Store, u: &User) -> Result<V> {
         .filter(|p|crate::placement::allowed(p,&u.account))
         .map(|p|json!({"id":p["id"],"name":p["name"],"mode":p["mode"],"execution":p["execution"],"available":p["admission"]=="ready"}))
         .collect();
-    let engine = crate::resize::autoscaling_engine();
     // 仅公开与能力查询一致的地域，集群、命名空间和执行进程身份仍限定在运维接口。
     Ok(
-        json!({"account":account,"teams":teams,"team":u.team,"email":email,"invitations":invitations,"access":u.access,"actor":u.actor,"role":u.role,"pools":pools,"vpaEnabled":engine.is_some(),"autoscalingEngine":engine,"region":crate::placement::region()}),
+        json!({"account":account,"teams":teams,"team":u.team,"email":email,"invitations":invitations,"access":u.access,"actor":u.actor,"role":u.role,"pools":pools,"autoscalingEngine":"local-cgroup","region":crate::placement::region()}),
     )
 }
 

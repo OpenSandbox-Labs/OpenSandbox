@@ -1,12 +1,17 @@
 # Release acceptance
 
+[Home](../../README.md) · [简体中文](README.zh-CN.md)
+
+The [console and built-in manual](../../docs/quickstart.md) default to Simplified Chinese for Chinese browser locales and English otherwise. A manual selection overrides this default.
+
 Each TSV row defines one acceptance criterion. The filename groups criteria by module. The five tab-separated columns are submodule, feature, action and expected result, test stage, and required log text. The Chinese checklist is designed for desktop acceptance. A suite may exercise several criteria in one scenario.
 
 Run the regression on a dedicated Linux installation with its database and Redis running. The test suite exercises service interruption and data recovery. Use a disposable installation and separate state directories for concurrent runs.
 
 ```sh
 sudo env OPENSANDBOX_TEST_COMMIT="$(git rev-parse HEAD)" ./opensandbox test
-node tests/release/report.mjs .cache/runs/<run-id> .cache/acceptance
+# Set RUN_ID to the run directory name printed by the suite.
+node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 ```
 
 Open the resulting HTML locally to filter by module, text, or unresolved results. The CSV contains the same rows. Neither file includes raw logs. Preserve the original run directory privately. A report can be generated during execution and returns a nonzero exit status while release checks remain open.
@@ -27,9 +32,8 @@ Open the resulting HTML locally to filter by module, text, or unresolved results
 | Build and distribution | tests/template-gvisor.sh, tests/template-isolated.sh, tests/template-attest.sh, tests/incremental-image.mjs, tests/lazy-image.sh |
 | Storage | tests/juicefs.sh, tests/gc-live.sh, tests/gc-live.sh minio-data, tests/compose-artifacts.mjs |
 | Recovery | tests/worker-takeover.sh, tests/auto-takeover.sh, tests/worker-artifacts.sh |
-| High availability | tests/ha.sh, tests/redis-sentinel.sh, tests/event-shards-fdw.sh, tests/ha-cluster.sh |
+| High availability | tests/ha.sh, tests/redis-sentinel.sh, tests/event-shards-fdw.sh |
 | Developer tools | tests/accept.sh manual, tests/vscode-host.cjs |
-| Kubernetes | ./opensandbox test-ack on a dedicated deployment |
 | Endurance | [Workload and thresholds](../../docs/endurance.md) |
 
 See [fleet operations](../../docs/platform.md) for prerequisites. A same-host two-worker test cannot certify a physical host outage. The online GC test uses real PostgreSQL and MinIO with a test clock advanced by 25 hours. The production CLI always uses the system clock. SMTP loopback tests do not certify public email delivery.

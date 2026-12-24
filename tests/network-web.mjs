@@ -10,7 +10,7 @@ const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/
 const browser=await chromium.launch({headless:true,executablePath})
 let sid
 try {
- const page=await browser.newPage({viewport:{width:1440,height:900}})
+ const page=await browser.newPage({locale:"zh-CN",viewport:{width:1440,height:900}})
  const {ticket}=await request('/ops/tickets',{'x-api-key':user.opts.apiKey},{})
  await page.goto(root+'/sandbox/instances#login='+ticket)
  const button=(p,name)=>p.getByRole('button',{name,exact:true})

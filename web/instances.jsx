@@ -33,7 +33,7 @@ export function Shape({ f, disabled=false, elastic=false }) {
 export function PoolField({ f }) {
   const {me}=useApp()
   // 多池时标明执行环境，租户只看获授权的池，不暴露节点或内部超卖配置。
-  const kind={kubernetes:"Kubernetes",local:"gVisor",probe_only:"仅探测"}
+  const kind={local:"gVisor",probe_only:"仅探测"}
   const options=me.pools.map(p=>{
     const detail=me.pools.length>1&&kind[p.execution]
     return [p.id,[p.name,detail,!p.available&&"暂不可用"].filter(Boolean).join(" · "),!p.available]
@@ -162,7 +162,7 @@ function VersionField({template,v,patch,chosen}){
 
 function Creation({ source, close, networkOpen }) {
   const {notify,me}=useApp()
-  const elastic=v=>me.vpaEnabled&&!v.snapshot&&v.elastic
+  const elastic=v=>me.autoscalingEngine==="local-cgroup"&&!v.snapshot&&v.elastic
   const builtin=useData("market")
   const custom=useData("templates")
   const snaps=useData("snapshots")
@@ -200,7 +200,7 @@ function Creation({ source, close, networkOpen }) {
           hint={v.visibility==="private"?"快照和克隆也仅自己可用。挂载卷、主动导出的交付物和用量按工作区共享。":undefined}/>
         <Text label="实例名称" placeholder="选填，默认显示实例 ID" maxLength={64} {...f("name")}/>
       </div>
-      {me.vpaEnabled&&!v.snapshot&&<Toggle {...f("elastic")}>按负载自动调整 CPU 和内存</Toggle>}
+      {me.autoscalingEngine==="local-cgroup"&&!v.snapshot&&<Toggle {...f("elastic")}>按负载自动调整 CPU 和内存</Toggle>}
       <Shape f={f} disabled={v.snapshot} elastic={elastic(v)}/>
       {elastic(v)&&<>
         <div className={section}>
@@ -336,7 +336,7 @@ function Info({ row, close, initialTab="summary" }) {
       <div className="grid md:grid-cols-2 gap-x-5 gap-y-3">
         <Facts entries={{
           "沙箱模板":r.templateName,所属账号:r.account,工作区:r.clientID,会话权限:r.visibility==="private"?"创建者独享":"工作区协作",资源池:r.pool,
-          执行环境:({local:"本机 gVisor",kubernetes:"Kubernetes · gVisor"})[execution],执行进程:ops?r.node:undefined,
+          执行环境:({local:"gVisor"})[execution],执行进程:ops?r.node:undefined,
           "运行时进程":typeof r.populated==="boolean"?(r.populated?"存在":"已释放"):"未核实",累计计算:duration(r.computeSeconds),
           恢复点占用:r.state==="paused"||r.snapshotBytes?bytes(r.snapshotBytes):undefined,工具调用:r.calls,代次:r.generation,资源版本:r.revision,
         }}/>

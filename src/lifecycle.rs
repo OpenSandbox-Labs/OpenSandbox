@@ -355,20 +355,16 @@ impl Worker {
         }
         let start = Instant::now();
         let attempt = async {
-            if !crate::ack::enabled() {
-                let cfg = s.cfg.clone();
-                s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg)).await?;
-                if s.cfg.trial && !crate::builds::image::remote() {
-                    // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
-                    sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement,images}', $1) WHERE id=$2 AND instance=$3")
-                        .bind(&crate::placement::health(&self.e.image)["images"])
-                        .bind(&self.st.node).bind(&self.st.instance).execute(&self.st.db).await?;
-                }
+            let cfg = s.cfg.clone();
+            s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg)).await?;
+            if s.cfg.trial && !crate::builds::image::remote() {
+                // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
+                sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement,images}', $1) WHERE id=$2 AND instance=$3")
+                    .bind(&crate::placement::health(&self.e.image)["images"])
+                    .bind(&self.st.node).bind(&self.st.instance).execute(&self.st.db).await?;
             }
             // 就绪记录只供调度排序；启动前再校验本地内容，缺失副本从已授权归档拉取。
-            if !crate::ack::enabled()
-                && let Some(a) = &s.cfg.artifact
-            {
+            if let Some(a) = &s.cfg.artifact {
                 let hit = crate::oci::ensure_local(&self.st, &s.team, a.digest()).await?;
                 s.startup["imageCache"] = json!(if hit { "hit" } else { "pull" });
             }
@@ -851,27 +847,6 @@ impl Worker {
         }
     }
 
-    async fn pod_lost(&self, s: &mut Session, rid: &str) -> Result<bool> {
-        let sid = s.id.clone();
-        if !self.io(move |e| crate::ack::gone(&e, &sid)).await? {
-            return Ok(false);
-        }
-        // 只有同代 Pod 已确认丢失才结束计量。保留未传完的制品和卷占用供人工核对，
-        // 由显式删除或保留期到期释放。写请求按原请求号记录，不重放。
-        let request = s.invocation.take().unwrap_or_else(|| rid.into());
-        self.streams.close(&s.id, None).await;
-        s.inflight = false;
-        s.light_sleep = false;
-        s.expires = now() + s.cfg.retention as f64;
-        crate::observe::incident(
-            &self.st, &s.team, &s.id, "pod_lost", "critical",
-            "执行 Pod 已丢失，未回传的进程、工作盘和卷变更无法恢复。请核对最后一次交接后释放实例，勿重放写请求",
-            &request,
-        ).await?;
-        self.st.save(s, "failed", "pod_lost", &request, 0).await?;
-        Ok(true)
-    }
-
     async fn capture_interrupted(&self, s: &mut Session, rid: &str) -> Result<()> {
         if s.state == "interrupted" {
             return Ok(());
@@ -895,9 +870,6 @@ impl Worker {
         // 失去响应不能认定命令未执行，更不能重放。保留活实例与原盘，事件里关联原始请求。
         let id = s.id.clone();
         let alive = disk::populated(&id) && self.io(move |e| e.ready(&id)).await.is_ok();
-        if !alive && crate::ack::enabled() && self.pod_lost(s, rid).await? {
-            return Ok(());
-        }
         let request = s.invocation.take().unwrap_or_else(|| rid.into());
         s.inflight = false;
         s.last = now();
@@ -973,23 +945,6 @@ impl Worker {
             return Ok(());
         }
         let captured = bundle.join("captured");
-        let missing = !live && s.state == "running";
-        let unfinished = matches!(
-            s.state.as_str(),
-            "pausing" | "copying" | "resizing" | "interrupted"
-        ) && (!snap.join("manifest").is_file()
-            || bundle.join("ack-volumes").is_file());
-        if crate::ack::enabled() && (missing || unfinished) {
-            if self.pod_lost(s, rid).await? {
-                return Ok(());
-            }
-            if missing {
-                // 本地标记缺失，但 API Server 确认原 UID 仍在。核对实际进程后重建标记。
-                self.apply_light(&id, s.light_sleep).await?;
-                std::fs::copy(bundle.join("pod.uid"), bundle.join("active"))?;
-                return Ok(());
-            }
-        }
         // 重启时先按持久状态对齐运行时，不向已冻结的客体发送健康探测。
         if live && s.state == "running" {
             if s.light_sleep {
@@ -998,10 +953,7 @@ impl Worker {
             let sid = s.id.clone();
             self.io(move |e| e.unfreeze(&sid)).await?;
         }
-        if (s.state == "pausing" || (s.state == "interrupted" && crate::ack::enabled()))
-            && captured.is_dir()
-            && !snap.exists()
-        {
+        if s.state == "pausing" && captured.is_dir() && !snap.exists() {
             let copy = s.clone();
             match self.io(move |e| e.publish(&copy)).await {
                 Ok(bytes) => {
@@ -1010,25 +962,6 @@ impl Worker {
                     s.light_sleep = false;
                     s.expires = now() + s.cfg.retention as f64;
                     return self.st.save(s, "paused", "recover_paused", rid, 0).await;
-                }
-                Err(err) if err.reason == "capture_live" => {
-                    // Pod 明确确认尚未捕获且原进程仍在，才撤销意图。通道失败时保留意图继续查询。
-                    self.apply_light(&id, s.light_sleep).await?;
-                    if !s.light_sleep {
-                        let sid = id.clone();
-                        self.io(move |e| e.ready(&sid)).await?;
-                    }
-                    disk::remove(&captured)?;
-                    let action = if s.light_sleep {
-                        "recover_light"
-                    } else {
-                        "recover_live"
-                    };
-                    s.expires = 0.;
-                    return self.st.save(s, "running", action, rid, 0).await;
-                }
-                Err(err) if err.reason == "capture_interrupted" => {
-                    return self.capture_interrupted(s, rid).await;
                 }
                 Err(err) => return Err(err),
             }
@@ -1133,11 +1066,7 @@ impl Worker {
             return self.fail(s, "init_interrupted", rid).await;
         }
         if matches!(&*s.state, "running" | "pausing" | "starting") && live {
-            if let Err(err) = self.io(move |e| e.ready(&id)).await {
-                if crate::ack::enabled() {
-                    // 集群连接超时不等于进程消失，禁止因一次探测失败而删除仍在运行的 Pod。
-                    return Err(err);
-                }
+            if self.io(move |e| e.ready(&id)).await.is_err() {
                 return self.fail(s, "recovery_failed", rid).await;
             }
             if s.state == "starting" {

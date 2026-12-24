@@ -412,7 +412,7 @@ impl Worker {
             .bind(json!([{"id":uid}]))
             .fetch_one(&self.st.db)
             .await?;
-            if busy || (crate::ack::enabled() && crate::ack::volumes::occupied(&self.e, &uid)?) {
+            if busy {
                 continue;
             }
             // 最后一个使用者退出后再切换版本。复制失败保留原挂载和上次成功的副本。
@@ -466,15 +466,6 @@ impl Worker {
                 let Ok(_hold) = self.storage.try_lock() else {
                     continue;
                 };
-                // 会话路径先取实例锁再取存储锁。对账反向持锁时只试一次，不能与暂停或撤挂互等。
-                let _writer = if let Some(sid) = v["_resizePod"]["sid"].as_str() {
-                    let Ok(lock) = self.guard(sid).try_lock() else {
-                        continue;
-                    };
-                    Some(lock)
-                } else {
-                    None
-                };
                 if let Some(current) = sqlx::query_scalar::<_, V>(
                     "SELECT data FROM objects WHERE id=$1
                     AND data->>'status'='resizing' AND data->>'resizeID'=$2",
@@ -483,7 +474,7 @@ impl Worker {
                 .bind(v["resizeID"].as_str())
                 .fetch_optional(&self.st.db)
                 .await?
-                    && let Err(e) = self.settle_volume(current, false).await
+                    && let Err(e) = self.settle_volume(current).await
                 {
                     tracing::warn!(id, reason = e.reason, "volume reconciliation")
                 }
@@ -492,22 +483,13 @@ impl Worker {
         Ok(())
     }
 
-    async fn settle_volume(&self, obj: V, initial: bool) -> Result<V> {
+    async fn settle_volume(&self, obj: V) -> Result<V> {
         let target = obj["targetMB"].as_i64().ok_or_else(Fault::absent)?;
         let before = obj["priorMB"].as_i64().ok_or_else(Fault::absent)?;
         let uid = obj["id"].as_str().unwrap();
         let root = self.e.volume(uid);
-        let writer = obj.get("_resizePod").cloned();
-        let volume = uid.to_owned();
-        // 意图已落库后才改挂载。中断后本地挂载可重放，独立 Pod 只回读，确认实际容量后才释放差额。
         let result = self
-            .io(move |e| {
-                // 在线卷的唯一真实容量在原 Pod 中。即使连接中断，也不能降级为调整控制器缓存。
-                if let Some(owner) = writer {
-                    return crate::ack::volumes::resize(
-                        &e, &volume, &owner, before, target, initial,
-                    );
-                }
+            .io(move |_| {
                 discard_partial(&root)?;
                 let mount = root.join("disk");
                 let trial = root.join("trial");
@@ -553,7 +535,7 @@ impl Worker {
         let recent = json!({"beforeMB":before,"targetMB":target,
             "durationMs":((end-obj["resizeAt"].as_f64().unwrap_or(end)).max(0.)*1000.) as u64,
             "reason":(!result).then_some(failure)});
-        let item:V=sqlx::query_scalar("UPDATE objects SET data=(data-'resizeID'-'priorMB'-'targetMB'-'resizeAt'-'_resizePod')
+        let item:V=sqlx::query_scalar("UPDATE objects SET data=(data-'resizeID'-'priorMB'-'targetMB'-'resizeAt')
             || jsonb_build_object('status','ready','sizeMB',$3::bigint,'updatedAt',$4::float8,'lastResize',$5::jsonb), updated=$4
             WHERE id=$1 AND data->>'resizeID'=$2 RETURNING data")
             .bind(uid).bind(obj["resizeID"].as_str()).bind(if result{target}else{before}).bind(end).bind(recent)
@@ -572,16 +554,7 @@ impl Worker {
             }
             let root = self.e.volume(&j.sid);
             let mounted = root.join("disk");
-            let active = if crate::ack::enabled() {
-                let id = j.sid.clone();
-                self.io(move |e| crate::ack::volumes::inspect(&e, &id))
-                    .await?
-            } else {
-                None
-            };
-            let (actual, used) = if let Some((mb, bytes)) = active {
-                (Some(mb), Some(bytes))
-            } else if disk::mounted(&mounted) {
+            let (actual, used) = if disk::mounted(&mounted) {
                 let (total, free) = disk::space(&mounted)?;
                 (Some(total / MIB), Some(total - free))
             } else if root.join("saved").is_dir() && !root.join("dirty").exists() {
@@ -617,17 +590,6 @@ impl Worker {
         if obj["status"] == "creating" || obj["status"] == "resizing" {
             return Err(Fault::conflict("资源正在创建或变配"));
         }
-        // 交接未完成时仍须保留上一次已确认的卷副本。
-        if j.op == "delete_volume"
-            && crate::ack::enabled()
-            && crate::ack::volumes::occupied(&self.e, &j.sid)?
-        {
-            return Err(Fault::new(
-                409,
-                "volume_in_use",
-                "卷仍挂在执行 Pod，请先撤挂或完成暂停",
-            ));
-        }
         // 后台筛选和获取行锁之间可能刚续期，持锁确认后才能删除。
         if j.rid == "retention"
             && obj["status"] != "deleting"
@@ -654,40 +616,6 @@ impl Worker {
             if target == before {
                 return Ok(public(obj));
             }
-            // 工作区引用与节点占用记录必须一致。启动、交接和多读者场景均不能单方面改副本。
-            let _writer = if crate::ack::enabled() {
-                let owners: Vec<String> = sqlx::query_scalar(
-                    "SELECT id FROM sessions WHERE node=$1 AND team=$2 AND active
-                     AND doc->'cfg'->'mounts' @> $3::jsonb",
-                )
-                .bind(&self.st.node)
-                .bind(&j.team)
-                .bind(json!([{"id":j.sid}]))
-                .fetch_all(&mut *tx)
-                .await?;
-                match owners.as_slice() {
-                    [] if !crate::ack::volumes::occupied(&self.e, &j.sid)? => None,
-                    [sid] if obj["readOnly"] != true => {
-                        let guard = self
-                            .guard(sid)
-                            .try_lock()
-                            .map_err(|_| Fault::conflict("实例正在操作，请稍后调整卷容量"))?;
-                        let s = self.st.get(&j.team, sid).await?;
-                        obj["_resizePod"] =
-                            crate::ack::volumes::writer(&self.e, &s, &j.sid, before)?;
-                        Some(guard)
-                    }
-                    _ => {
-                        return Err(Fault::new(
-                            409,
-                            "volume_in_use",
-                            "卷正在交接或有只读挂载，请先撤挂或完成暂停",
-                        ));
-                    }
-                }
-            } else {
-                None
-            };
             let limits = quota::account_lock(&mut tx, &account, target > before).await?;
             if target > before {
                 let ok=sqlx::query_scalar::<_,bool>("SELECT n.mode='ready' AND p.mode='ready' AND p.checked>$3
@@ -715,7 +643,7 @@ impl Worker {
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
-            return self.settle_volume(obj, true).await;
+            return self.settle_volume(obj).await;
         }
         let path = if kind == "volume" {
             if !volume_references(&mut tx, &j.team, &j.sid)

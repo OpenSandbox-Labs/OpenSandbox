@@ -2,11 +2,13 @@
 
 # OpenSandbox
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [Roadmap](#roadmap)
+[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [路线图](#路线图)
+
+控制台和内置手册支持简体中文与英文。浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
 
 OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 gVisor 中执行命令和代码，拥有独立工作目录。智能体可以暂停沙箱，稍后通过同一个沙箱 ID 接着工作。管控服务和 Worker 均使用 Rust 编写。
 
-一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM 或 Kubernetes 集群。
+一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM。
 
 ## 核心特性
 
@@ -21,7 +23,7 @@ OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 
 
 [启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。[查看 36 次采样](docs/benchmarks/local.json)。
 
-[原生 SDK](sdk/README.md) · [运行与部署](docs/platform.md) · [网络策略](docs/networking.md) · [模板构建](docs/template-builds.md)
+[原生 SDK](sdk/README.zh-CN.md) · [运行与部署](docs/platform.zh-CN.md) · [网络策略](docs/networking.zh-CN.md) · [模板构建](docs/template-builds.zh-CN.md)
 
 ## Docker Compose
 
@@ -33,7 +35,7 @@ docker compose exec api opensandbox link
 docker compose exec api opensandbox admin
 ```
 
-Compose 从当前代码构建镜像。Worker 将 OCI 模板和加密的会话检查点写入 MinIO 私有桶。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.md)。同一台主机请选择一种安装方式。
+Compose 从当前代码构建镜像。Worker 将 OCI 模板和加密的会话检查点写入 MinIO 私有桶。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.zh-CN.md)。同一台主机请选择一种安装方式。
 
 ## 快速入门
 
@@ -63,7 +65,7 @@ unset E2B_API_KEY
 
 预期输出为 `count=3`。[示例脚本](tests/quickstart.mjs) 会在 `finally` 中释放沙箱。具体支持范围和限制请查阅 [E2B 兼容性矩阵](protocol-support.json)。
 
-## Roadmap
+## 路线图
 
 勾选项已合入 `main`。版本号为后续规划，已发布版本请查看 [Releases](https://github.com/OpenSandbox-Labs/OpenSandbox/releases)。
 
@@ -76,16 +78,16 @@ unset E2B_API_KEY
 - [x] **v0.2** 连接池、HTTP/2、WebSocket、长连接 SSE 和流式上传
 - [x] **v0.2** 带宽限制、流量计量与单会话网络诊断
 - [x] **v0.3** 支持 Dockerfile 构建，从 Docker Hub 和 OCI Registry 导入镜像
-- [x] **v0.3** [Rust SDK](docs/sdk.md)、CLI 和 [VS Code 远程开发](docs/vscode.md)
+- [x] **v0.3** [Rust SDK](docs/sdk.zh-CN.md)、CLI 和 [VS Code 远程开发](docs/vscode.zh-CN.md)
 - [x] **v0.4** 同池 Worker 失联后按需接管已暂停的远端检查点
-- [x] **v0.4** [资源池独立超卖、分片调度与压实](docs/scheduling.md)，[多副本控制面和数据库切换](docs/ha.md)
-- [x] **v0.5** [按需挂载与增量分发](docs/lazy.md)、[增量快照、块级去重与离线回收](docs/incremental.md)
-- [x] **v0.5** [冷页主动回收与弹性冷却](docs/memory-reclaim.md)
+- [x] **v0.4** [资源池独立超卖、分片调度与压实](docs/scheduling.zh-CN.md)，[多副本控制面和数据库切换](docs/ha.zh-CN.md)
+- [x] **v0.5** [按需挂载与增量分发](docs/lazy.zh-CN.md)、[增量快照、块级去重与离线回收](docs/incremental.zh-CN.md)
+- [x] **v0.5** [冷页主动回收与弹性冷却](docs/memory-reclaim.zh-CN.md)
 - [x] **v0.6** 混合出网、按域名过滤 DNS、在线更新 TCP 和 UDP 规则、工作区私有 HTTP 服务
 - [x] **v0.7** 隔离构建与扫描签名、OCI 根文件系统、社区配方、模板灰度、Python、TypeScript、Go 和 Rust SDK
 - [x] **v0.8** 定时检查点、历史恢复、维护迁移、JuiceFS 挂载与快照容量配额
 - [x] **v0.9** 位图调度、压力感知超卖、资源池预测与弹性用量分析
-- [x] **v1.0** Worker 双向 TLS、事件跨库迁移与回滚、集群高可用部署清单
+- [x] **v1.0** Worker 双向 TLS、事件跨库迁移与回滚
 - [ ] **v1.0** 跨物理主机故障演练与 72 小时持续负载
 
 ## 系统架构
@@ -101,7 +103,7 @@ E2B SDK / CLI / 控制台
       只读根目录 + 独立工作盘
 ```
 
-默认通过 HTTP(S) 代理访问获准的目标。启用[原生网络](docs/networking.md)后，可按规则直连 TCP 和 UDP 服务。直连流量不经过凭证注入代理。默认工作盘采用 tmpfs，删除沙箱前请将需要长期保存的结果写入持久化存储。
+默认通过 HTTP(S) 代理访问获准的目标。启用[原生网络](docs/networking.zh-CN.md)后，可按规则直连 TCP 和 UDP 服务。直连流量不经过凭证注入代理。默认工作盘采用 tmpfs，删除沙箱前请将需要长期保存的结果写入持久化存储。
 
 ## 开发与测试
 
@@ -116,7 +118,7 @@ E2B SDK / CLI / 控制台
 
 执行 `node tests/protocol.mjs` 可离线检查协议契约。完整回归会启动服务并模拟故障，请在已安装平台的独立 Ubuntu 测试机上执行 `sudo ./opensandbox test`。详见[日常操作与排障](docs/quickstart.zh-CN.md#日常操作与排障)。
 
-[发布验收清单与报告生成工具](tests/release/)
+[发布验收清单与报告生成工具](tests/release/README.zh-CN.md)
 
 ## 许可证
 

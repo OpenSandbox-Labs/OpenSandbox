@@ -6,7 +6,6 @@ import {assert,client,request,root,testReplica,until} from './runtime.mjs'
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(root,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
 const replica=await testReplica()
-const cluster=process.env.OPENSANDBOX_EXECUTOR==='kubernetes'
 const owner=await client(),other=await client('other')
 const suffix=randomBytes(6).toString('hex')
 const volumes=[],boxes=new Set()
@@ -16,7 +15,7 @@ const volume=async (u,prefix,readOnly=false)=>{
   return v
 }
 const create=async options=>{
-  const row=await owner.api('/sandboxes',{timeout:cluster?900:300,idleSeconds:cluster?600:240,...options})
+  const row=await owner.api('/sandboxes',{timeout:300,idleSeconds:240,...options})
   boxes.add(row.sandboxID)
   return Sandbox.connect(row.sandboxID,owner.opts)
 }
@@ -95,12 +94,6 @@ try {
   const peer=await create({volumeMounts:[{name:v.id,path:'/mnt/source'}]})
   assert.equal(await text(peer,'cat /mnt/source/record'),pid)
   await peer.commands.run('cd /mnt/source; mkdir scoped; echo saved >scoped/file; ln -s scoped alias')
-  if(cluster){
-    // Pod 间使用独立副本。写者未交还时，其它 Pod 连只读副本也不能取得。
-    await fail(op(spec),409)
-    await fail(op({...spec,readOnly:true}),409)
-    await close(peer)
-  }
   await fail(op({...spec,subPath:'alias'}),409)
   await fail(op({...spec,subPath:'missing'}),409)
   const scoped={...spec,subPath:'scoped',readOnly:true}
@@ -108,18 +101,14 @@ try {
   assert.equal(await text(box,'cat /mnt/live/reports/file; test ! -e /mnt/live/reports/record'), 'saved')
   await assert.rejects(box.commands.run('echo bad >/mnt/live/reports/file'))
   await assert.rejects(box.commands.run('touch /mnt/live/reports/new'))
-  if(!cluster){
-    await peer.commands.run('echo visible >/mnt/source/scoped/file')
-    assert.equal(await text(box,'cat /mnt/live/reports/file'),'visible')
-  }
+  await peer.commands.run('echo visible >/mnt/source/scoped/file')
+  assert.equal(await text(box,'cat /mnt/live/reports/file'),'visible')
   await op(detach)
   await op(spec)
   await box.commands.run('echo shared >/mnt/live/reports/update')
-  if(!cluster){
-    assert.equal(await text(peer,'cat /mnt/source/update'),'shared')
-    await close(peer)
-  }
-  console.log(cluster?'PASS Pod 间写者互斥，关闭后读到前一写者数据，限制子路径和只读权限':'PASS 同节点两个授权实例双向读写可见，限制子路径，拒绝软链和只读写入')
+  assert.equal(await text(peer,'cat /mnt/source/update'),'shared')
+  await close(peer)
+  console.log('PASS 同节点两个授权实例双向读写可见，限制子路径，拒绝软链和只读写入')
 
   const extra={name:ro.id,path:prefix+'readonly'}
   const [a,b]=await Promise.all([op(extra),second(extra)])

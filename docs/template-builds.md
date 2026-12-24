@@ -1,6 +1,8 @@
-# 隔离构建与模板发布
+# Isolated builds and template publication
 
-管理员在安装好基础镜像和新版 guest 的 Linux 工程目录操作。构建机需要 buildctl、skopeo、umoci、patchelf、Syft、Grype、Cosign 2.x 和 jq。使用专属 rootless BuildKit，保留 OCI 进程隔离，按租户隔离构建节点及缓存。脚本检查 Unix socket 的属主，无法据此证明实际进程权限。部署者应另查宿主 UID、用户映射、挂载、网络和进程隔离。
+[Home](../README.md) · [简体中文](template-builds.zh-CN.md)
+
+Administrators should work from a Linux checkout with the base image and updated guest installed. Install buildctl, skopeo, umoci, patchelf, Syft, Grype, Cosign 2.x and jq. Use dedicated rootless BuildKit with OCI process isolation. Separate nodes and caches by tenant. Socket ownership checks alone cannot establish process privileges. Verify host UID, mappings, mounts, networking and process isolation separately.
 
 ```bash
 export OPENSANDBOX_BUILDKIT_ADDR=unix:///run/user/1001/buildkit/buildkitd.sock
@@ -12,42 +14,42 @@ grype db status
 ./opensandbox template-build --isolated deploy/templates/python python-example linux/amd64
 ```
 
-私有仓库使用构建客户端的 Docker 凭据会话，按需指定 DOCKER_CONFIG。远程缓存可设置 OPENSANDBOX_BUILD_CACHE 为有读写权限的独立仓库标签。mode=max 导出中间层，禁止跨租户共享或把密钥写入构建层。在线任务使用独立空凭据目录和 --no-cache。签名密钥由构建客户端持有，使用绝对路径，密码由安全渠道注入 COSIGN_PASSWORD。勿把密钥放入构建上下文。
+Private registries use the build client's Docker credential session. Set DOCKER_CONFIG as needed. For remote caching point OPENSANDBOX_BUILD_CACHE at a dedicated writable registry tag. mode=max exports intermediate layers. Never share caches across tenants or embed secrets in layers. Online jobs use separate empty credentials and --no-cache. Keep signing keys on the build client outside the context, use absolute paths and inject COSIGN_PASSWORD securely.
 
-首次导入需要 curl 和 [Astral 的独立 CPython 发布包](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)。离线部署可预置 `.cache/cpython-3.12.16+20261215-<架构>-unknown-linux-gnu-install_only_stripped.tar.gz`，架构取 x86_64 或 aarch64。每次读取均校验脚本内固定的 SHA-256。只打包私有解释器库、标准库和实际链接依赖。
+First import requires curl and [Astral standalone CPython](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). Offline installations can prepopulate `.cache/cpython-3.12.16+20261215-<arch>-unknown-linux-gnu-install_only_stripped.tar.gz` for x86_64 or aarch64. Every read verifies the pinned SHA-256. Packaging includes only private interpreter libraries, the standard library and linked dependencies.
 
-构建输出单平台 OCI 目录。导入时保留原镜像层，加入 guest、私有动态加载器和 Python 运行库。镜像必须提供 /bin 目录或指向 usr/bin 的标准链接。沙箱保留 UID 1000 和只读根，允许镜像入口在 guest 内使用 Env、Entrypoint、Cmd 和 WorkingDir。直接执行 `./opensandbox template-import --rootfs SOURCE NAME` 时需主动设置 OPENSANDBOX_ATTEST=1 才会扫描验签。远端 SOURCE 使用仓库名加 @sha256 摘要。省略 --rootfs 保留旧版 /opt/imported 行为。--trust-context 仅供管理员信任的构建上下文使用。
+The build exports a single-platform OCI directory. Import preserves image layers and adds the guest, private loader and Python runtime. Images need /bin or a standard link to usr/bin. Sandboxes retain UID 1000 and a read-only root. The guest honors Env, Entrypoint, Cmd and WorkingDir. Direct `./opensandbox template-import --rootfs SOURCE NAME` requires explicit OPENSANDBOX_ATTEST=1 for scanning and signature verification. Pin remote SOURCE with @sha256. Omitting --rootfs retains legacy /opt/imported behavior. Reserve --trust-context for administrator-trusted inputs.
 
-隔离构建默认对注入后的镜像生成 SPDX JSON，Grype 命中 High 或 Critical 时阻止发布。通过后将 OCI 清单摘要与两份报告的 SHA-256 一起签名，验签成功才发布。证据保存在本机 `.cache/attestations/<镜像摘要>/<扫描编号>/`。使用本地公钥校验，未上传透明日志。此签名覆盖证据文件，未向 Registry 推送 OCI 签名。失败时临时报告随暂存目录清理。
+Isolated builds generate SPDX JSON after injection. Grype findings at High or Critical block publication. Otherwise the system signs the OCI manifest digest together with both report SHA-256 values and verifies before publishing. Local evidence lives under `.cache/attestations/<image-digest>/<scan-id>/`. Verification uses a local public key without transparency log upload. The signature covers evidence files. No OCI signature is pushed to the registry. Failures remove temporary reports with staging files.
 
-## 复测
+## Reproduce the checks
 
-在测试工程执行下列脚本。两者使用临时测试密钥和已更新的本地漏洞库，构建上下文不依赖远程基础镜像。第二项需要能编译静态程序的 cc、unshare 和 chroot，成功后保留内容寻址缓存和证据，删除临时别名。
+Run both scripts in a test checkout with an updated local vulnerability database. They use temporary keys and contexts independent of remote base images. The second requires cc with static linking, unshare and chroot. Success preserves content-addressed cache and evidence and removes temporary aliases.
 
 ```bash
 bash tests/template-attest.sh
 bash tests/template-isolated.sh
 ```
 
-2026-12-25 在独立 Linux amd64 临时目录实测。工具包从各项目官方 GitHub Releases 下载并与 Release API 提供的 SHA-256 核对。BuildKit v0.35.2 运行于独立用户、挂载及网络命名空间，内部 UID 0 映射到宿主 UID 100000，使用 native 快照和 OCI sandbox 进程模式。Syft v1.58.0、Grype v0.124.0、Cosign v2.6.1，漏洞库 v6.1.11 构建于 2026-12-24 06:22 UTC。
+The 2026-12-25 run used a temporary Linux amd64 directory. Official GitHub release assets matched SHA-256 values from the release API. BuildKit v0.35.2 used isolated user, mount and network namespaces, internal UID 0 mapped to host UID 100000, native snapshots and OCI sandbox process mode. Tools included Syft v1.58.0, Grype v0.124.0 and Cosign v2.6.1. Database v6.1.11 was built on 2026-12-24 at 06:22 UTC.
 
-| 验证项 | 结果 | 实际边界 |
+| Check | Result | Scope |
 | --- | --- | --- |
-| Dockerfile COPY、RUN、OCI 导出 | 通过 | 构建中未见 Docker socket 和签名路径变量。未连接私库或远程缓存 |
-| 缺失 BuildKit socket | 通过 | 拒绝构建，未生成别名 |
-| 干净 scratch 文件层 | 通过 | Syft 生成 SPDX，Grype 零匹配，Cosign 验签通过，改写证据后拒绝 |
-| 初测，宿主 BusyBox 和旧 Python | 失败 | Grype 达到拒绝阈值，未发布别名。独立复查相同构建配方的 SBOM 匹配 BusyBox 1.36.1（1 条）、Python 3.12.3（25 条）和 systemd 255.4-1ubuntu8.18（1 条），发行版补丁回补状态尚未核实 |
-| 复测，静态探针与最小 guest | 通过 | rootless 构建、扫描、验签、别名发布、证据篡改拒绝均通过。以 UID 1000 启动 guest，实际执行 Python 3.12.16，成功导入 ssl、sqlite3、hashlib |
-| 官方模板、私库认证和远程缓存 | 未验证 | deploy/templates 的十个目录是构建配方，未逐个构建和验收 |
+| Dockerfile COPY, RUN and OCI export | Passed | Docker socket and signing path variables were absent. No private registry or remote cache. |
+| Missing BuildKit socket | Passed | Build rejected without an alias. |
+| Clean scratch layer | Passed | Syft generated SPDX, Grype found no matches, Cosign verified and tampered evidence failed. |
+| Initial host BusyBox and older Python | Failed | Grype blocked publication. Independent SBOM review of the same recipe matched BusyBox 1.36.1 (1), Python 3.12.3 (25) and systemd 255.4-1ubuntu8.18 (1). Distribution backports remain unverified. |
+| Static probe and minimal guest rerun | Passed | Rootless build, scanning, verification, alias publication and tamper rejection passed. The guest ran Python 3.12.16 as UID 1000 and imported ssl, sqlite3 and hashlib. |
+| Official templates, private authentication and remote caching | Untested | The ten deploy/templates recipe directories were not individually built and verified. |
 
-初次更换依赖后，签名已通过，但 scratch 解包继承了 0700 根目录权限。修复后注入层显式写入根目录元数据，实测根权限 0755。最终发布清单为 `sha256:fd0c50eee3d5f4f3777322839c97b01a7d742eac8d795d9082a1ddea26ecb4b8`，测试完成后已清理临时环境。验证范围为独立 Linux 命名空间中的 chroot，未覆盖 ACK 和 gVisor 调度。
+After dependency replacement the signature passed but scratch extraction inherited root permissions 0700. Explicit root metadata in the injected layer fixed permissions to 0755. The published manifest was `sha256:fd0c50eee3d5f4f3777322839c97b01a7d742eac8d795d9082a1ddea26ecb4b8`. The temporary environment was removed. This check covered chroot in isolated Linux namespaces and excluded gVisor scheduling.
 
-Grype 未匹配到 High 或 Critical，匹配 Medium 28 条、Low 2 条、Negligible 2 条。扫描器提示 Ubuntu 发行版信息不完整，漏洞数据可能缺失。没有使用豁免规则。
+Grype reported zero High or Critical matches, 28 Medium, two Low and two Negligible. Incomplete Ubuntu release information may have reduced coverage. No exemptions were used.
 
-排查时同时核对 guest 携带的运行库和用户镜像。优先更新依赖、复核发行版修复信息，再重建基础镜像并复测。不要为通过测试降低漏洞门禁。
+Check both guest libraries and the user image. Update dependencies, verify distribution fixes, rebuild the base and retest. Keep vulnerability thresholds intact.
 
-## 在线构建脚本与 gVisor 联测
+## Online build integration with gVisor
 
-在已配置专用工具、签名密钥和漏洞数据库的测试工程中，将 OPENSANDBOX_BUILD_BASE 指向按 SHA-256 固定的受信镜像。镜像需提供 /bin/sh、/bin/bash 和 grep。执行 `bash tests/template-gvisor.sh`。脚本对接在线任务使用的 deploy/template-online.sh，按私有构建导入，不生成全局别名。测试为 runsc 创建独立状态目录，退出时删除客体和目录。测试主机需有 .cache/runsc 和基础 guest。计算资源由测试主机提供，该脚本不验证 cgroup 限额。
+Configure dedicated tools, signing keys and vulnerability data. Point OPENSANDBOX_BUILD_BASE at a trusted SHA-256-pinned image containing /bin/sh, /bin/bash and grep. Run `bash tests/template-gvisor.sh`. This exercises deploy/template-online.sh through private import without global aliases. The test creates isolated runsc state and removes the guest and state on exit. Provide .cache/runsc and the base guest on the test host. Host resources are used without checking cgroup limits.
 
-2026-12-25 实测通过。BuildKit 从专用网络命名空间内的临时 Registry 按摘要拉取镜像，执行 COPY、WORKDIR 和断网 RUN。最终镜像 `sha256:191ff0a46821f223ea497efb54ec44905c469c7975bd43dd1a67568f4768ccd5` 通过扫描与本地公钥验签，并以只读根在 runsc release-20260810.0 的 systrap 模式启动。UID 1000 通过 grep 校验 /app/hello.txt，guest RPC 成功执行 Python 3.12.16 并导入 ssl 和 sqlite3。此项未验证私库凭据、远程缓存或 ACK，控制面排队和工作区隔离由 tests/template-online.mjs 另测。
+Passed on 2026-12-25. BuildKit fetched a digest-pinned image from a temporary registry in a dedicated network namespace and ran COPY, WORKDIR and offline RUN. Image `sha256:191ff0a46821f223ea497efb54ec44905c469c7975bd43dd1a67568f4768ccd5` passed scanning and local signature verification, then booted read-only under runsc release-20260810.0 systrap. UID 1000 verified /app/hello.txt with grep. Guest RPC ran Python 3.12.16 and imported ssl and sqlite3. Private credentials and remote caching remain untested. tests/template-online.mjs covers queueing and workspace isolation separately.

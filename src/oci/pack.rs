@@ -24,7 +24,7 @@ pub(super) fn layer(root: &Path, role: &str) -> Result<Vec<u8>> {
     {
         ensure!(i < 2048, "每层最多 2048 项");
         let entry = entry?;
-        // 离线打包从 app/deps 目录读取，ACK 交付从摘要目录读取。归档里只保留角色和相对路径。
+        // 离线打包从 app/deps 目录读取，Worker 分发从摘要目录读取。归档里只保留角色和相对路径。
         let part = entry
             .path()
             .strip_prefix(root)?

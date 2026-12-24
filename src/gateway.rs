@@ -141,7 +141,6 @@ impl Call {
                 | "subtasks"
                 | "volume-mounts"
                 | "fc-volume-mounts"
-                | "ack"
                 | "domains"
                 | "accounts"
                 | "teams"
@@ -542,6 +541,9 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
         let asset = match path {
             // 手册不携带登录态。线上脚本走同源静态路由，保持控制台现有 CSP。
             "/help" => Some(("manual.html", "text/html; charset=utf-8")),
+            "/help/en" => Some(("manual.en.html", "text/html; charset=utf-8")),
+            "/assets/locale.js" => Some(("locale.js", "text/javascript; charset=utf-8")),
+            "/assets/console.en.js" => Some(("console.en.js", "text/javascript; charset=utf-8")),
             "/assets/manual.js" => Some(("manual.js", "text/javascript; charset=utf-8")),
             "/assets/console.js" => Some(("console.js", "text/javascript; charset=utf-8")),
             "/assets/console.css" => Some(("console.css", "text/css; charset=utf-8")),

@@ -4,11 +4,10 @@ import { api, useApp, useData, line, section, desc, mb, bytes, Editor, Modal, Te
 import { decodeFile } from "./filetools"
 
 const title = row => row.metadata?.name || row.sandboxID
-const onCluster = (me,row) => me.pools.find(p=>p.id===row.pool)?.execution==="kubernetes"
 
 export function AttachVolume({row,close}) {
   const source = useData("volumes")
-  const {notify,me}=useApp()
+  const {notify}=useApp()
   const mounted = row.volumeMounts
   const choices = (source.data||[]).filter(v=>v.status==="ready" && !v.mountBlocked && v.pool===row.pool && !mounted.some(m=>m.id===v.id))
   const defaultPath = id => {
@@ -36,16 +35,13 @@ export function AttachVolume({row,close}) {
         <Text label="挂载路径" required maxLength={80} placeholder="/mnt/live/data"
           hint="在 /mnt/live/ 下使用单级目录，支持字母、数字、下划线和连字符。" {...f("path")}/>
         <Toggle {...f("readOnly")} disabled={choices.find(c=>c.id===v.name)?.readOnly}>只读挂载</Toggle>
-        {onCluster(me,row)&&<p className={desc}>{v.readOnly
-          ?"ACK 允许多个实例同时只读挂载。读写挂载前需先卸载所有只读副本。"
-          :"ACK 读写挂载独占整个卷。卸载或暂停完成后，其他实例才能挂载并读取改动。浅休眠仍占用卷。"}</p>}
       </>}
     </>}
   </Editor>
 }
 
 export function Mounts({row,active}) {
-  const {open,me}=useApp()
+  const {open}=useApp()
   const mounts=row.volumeMounts
   const volumes=useData(mounts.length?"volumes":null)
   function detach(m) {
@@ -53,8 +49,7 @@ export function Mounts({row,active}) {
       save={()=>api("/sandboxes/"+row.sandboxID+"/volume-mounts",{
         action:"detach",name:m.id,path:m.path,expectedRevision:row.revision,
       })}>
-      <p>从 {title(row)} 卸载 <code>{m.path}</code>。{onCluster(me,row)&&!m.readOnly
-        ?"卸载成功后，其他实例可挂载并读取最新文件。":"卷内文件会保留。"}</p>
+      <p>从 {title(row)} 卸载 <code>{m.path}</code>。卷内文件会保留。</p>
     </Editor>)
   }
   return <div className="space-y-2">

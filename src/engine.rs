@@ -124,9 +124,7 @@ impl Engine {
         if !safe_id(&image) || !cache.join("images").join(&image).is_dir() {
             return Err(Fault::worker("镜像未初始化"));
         }
-        let image_bytes = if crate::ack::inside() {
-            0
-        } else {
+        let image_bytes = {
             walkdir::WalkDir::new(cache.join("images").join(&image))
                 .into_iter()
                 .flatten()
@@ -184,10 +182,6 @@ impl Engine {
                 "--dcache=0",
                 "--overlay2=none",
             ]);
-        // 在 Pod 中由 kubelet 维护容器 cgroup，禁止嵌套运行时另行创建或修改节点层级。
-        if crate::ack::inside() {
-            cmd.arg("--ignore-cgroups");
-        }
         #[cfg(test)]
         if std::env::var_os("OPENSANDBOX_TRACE_RUNSC").is_some() {
             cmd.arg("--debug")
@@ -251,9 +245,6 @@ impl Engine {
         Ok(output)
     }
     pub fn live(&self) -> Result<Vec<String>> {
-        if crate::ack::enabled() {
-            return crate::ack::live(self);
-        }
         let bytes = self.invoke(&["list", "--format=json"], &[], 10, false)?;
         let list: Option<Vec<V>> = serde_json::from_slice(&bytes)?;
         Ok(list
@@ -265,10 +256,6 @@ impl Engine {
             .collect())
     }
     pub fn rpc(&self, sid: &str, body: &V) -> Result<V> {
-        if crate::ack::enabled() {
-            return crate::ack::rpc(sid, body);
-        }
-        // 本机和 ACK 都在真正持有实例目录的一侧注入，客体进程不取得写入口。
         if body["op"] == "_subtaskInputs" {
             return crate::subtasks::install_inputs(&self.bundle(sid), body);
         }
@@ -305,17 +292,11 @@ impl Engine {
     // 无需改变网络隔离，执行身份与其他 Guest 操作一致。
     pub async fn port_stream(&self, sid: &str, port: u16) -> Result<tokio::process::Child> {
         use tokio::io::AsyncReadExt;
-        let mut cmd = tokio::process::Command::from(if crate::ack::enabled() {
-            crate::ack::port(sid, port)
-        } else {
-            self.cmd(false)
-        });
+        let mut cmd = tokio::process::Command::from(self.cmd(false));
         let bundle = self.bundle(sid);
         let client = bundle.join("client.json");
         let mut spec;
-        if crate::ack::enabled() {
-            // Pod 内桥接进程负责以客体 UID 启动端口读写，沿用下方单字节握手。
-        } else if client.try_exists()? || bundle.join("browser.json").try_exists()? {
+        if client.try_exists()? || bundle.join("browser.json").try_exists()? {
             // 浏览器模板的 PID 1 需要短暂切换身份。端口进程只能继承无能力的普通用户规格。
             let mut doc: V = serde_json::from_reader(File::open(client)?)?;
             doc["args"] = json!(["/bin/opensandbox-guest", "port", port.to_string()]);
@@ -469,12 +450,6 @@ impl Engine {
         Ok(tempfile::TempPath::try_from_path(path)?)
     }
     pub fn start(&self, s: &Session) -> Result<()> {
-        if crate::ack::enabled() {
-            if s.cfg.network.get("transparent").is_some() {
-                return Err(Fault::bad("ACK 不支持透明网络"));
-            }
-            return crate::ack::launch(self, s, None);
-        }
         if s.cfg.network.get("transparent").is_some() {
             return self.cold_start(s);
         }
@@ -536,9 +511,6 @@ impl Engine {
         Ok(())
     }
     pub fn is_paused(&self, sid: &str) -> Result<bool> {
-        if crate::ack::enabled() {
-            return crate::ack::paused(sid);
-        }
         let state: V = serde_json::from_slice(&self.invoke(&["state", sid], &[], 5, false)?)?;
         match state["status"].as_str() {
             Some("paused") => Ok(true),
@@ -547,9 +519,6 @@ impl Engine {
         }
     }
     pub fn resize(&self, sid: &str, target: Shape) -> Result<Stats> {
-        if crate::ack::enabled() {
-            return crate::ack::change(sid, target);
-        }
         // 只挂起客体任务。冻结整个 cgroup 会同时挂起 systrap 工作线程，
         // 后续快照可能无法完成。重启时复用已挂起的安全点，避免二次暂停。
         if !self.is_paused(sid)? {
@@ -564,9 +533,6 @@ impl Engine {
         self.detach(sid)
     }
     pub fn stop(&self, sid: &str) -> Result<()> {
-        if crate::ack::enabled() {
-            return crate::ack::stop(self, sid);
-        }
         self.invoke(&["delete", "--force", sid], &[], 25, false)?;
         // 查询失败不能被当作空组写进删除回执。只有组已移除或明确上报空组，才继续卸载。
         let group = disk::group(sid);
@@ -578,9 +544,6 @@ impl Engine {
         Ok(())
     }
     pub fn detach(&self, sid: &str) -> Result<()> {
-        if crate::ack::enabled() {
-            return Ok(());
-        }
         transparent::detach(&self.bundle(sid))?;
         crate::hotmount::detach(self, sid)?;
         let binds = self.bundle(sid).join("binds");
@@ -596,9 +559,6 @@ impl Engine {
         disk::detach(&self.work(sid))
     }
     pub fn checkpoint(&self, s: &Session) -> Result<u64> {
-        if crate::ack::enabled() {
-            return crate::ack::checkpoint(self, s);
-        }
         let bundle = self.bundle(&s.id);
         let temp = bundle.join("pending");
         disk::remove(&temp)?;
@@ -633,9 +593,6 @@ impl Engine {
         Ok(())
     }
     pub fn publish(&self, s: &Session) -> Result<u64> {
-        if crate::ack::enabled() {
-            return crate::ack::publish(self, s);
-        }
         let stage = self.bundle(&s.id).join("captured");
         let disk = self.work(&s.id);
         if !disk::mounted(&disk) {
@@ -651,27 +608,18 @@ impl Engine {
     }
     // 浅休眠只冻结客体进程，保留挂载、内存与运行时。重试不对同一个客体重复发 pause。
     pub fn freeze(&self, sid: &str) -> Result<()> {
-        if crate::ack::enabled() {
-            return crate::ack::freeze(sid, true);
-        }
         if !self.is_paused(sid)? {
             self.invoke(&["pause", sid], &[], 8, false)?;
         }
         Ok(())
     }
     pub fn unfreeze(&self, sid: &str) -> Result<()> {
-        if crate::ack::enabled() {
-            return crate::ack::freeze(sid, false);
-        }
         if self.is_paused(sid)? {
             self.invoke(&["resume", sid], &[], 8, false)?;
         }
         Ok(())
     }
     pub fn capture_disk(&self, s: &Session, dest: &Path) -> Result<u64> {
-        if crate::ack::enabled() {
-            return crate::ack::copy_disk(s, dest);
-        }
         let work = self.work(&s.id);
         if !disk::mounted(&work) {
             return Err(Fault::worker("原工作盘已丢失"));
@@ -695,9 +643,6 @@ impl Engine {
         generation: u64,
         memory: bool,
     ) -> Result<()> {
-        if crate::ack::enabled() {
-            return crate::ack::launch(self, s, Some((source, origin, generation, memory)));
-        }
         disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
         let temp = tempfile::Builder::new()
             .prefix("unsealing-")

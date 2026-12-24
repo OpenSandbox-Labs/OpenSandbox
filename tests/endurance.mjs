@@ -1,38 +1,23 @@
-// 固定并发闭环。只读列表和依赖就绪探测，故障演练只复用隔离命名空间脚本。
+// 固定并发闭环。只读列表和依赖就绪探测。
 import assert from 'node:assert/strict'
-import { promisify } from 'node:util'
-import { execFile } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const env = process.env
-const run = promisify(execFile)
-const cluster = env.ENDURANCE_FAILOVER === '1'
-const ns = env.OPENSANDBOX_K8S_NAMESPACE
 function integer(name, fallback, min, max) {
   const n = Number(env[name] ?? fallback)
   assert.ok(Number.isSafeInteger(n) && n >= min && n <= max, name)
   return n
 }
-const seconds = integer('ENDURANCE_SECONDS', 3600, cluster ? 900 : 1, 604800)
-const concurrency = integer('ENDURANCE_CLIENTS', 4, 1, cluster ? 8 : 128)
-const interval = integer('ENDURANCE_INTERVAL_MS', cluster ? 1000 : 100, cluster ? 500 : 10, 60000)
+const seconds = integer('ENDURANCE_SECONDS', 3600, 1, 604800)
+const concurrency = integer('ENDURANCE_CLIENTS', 4, 1, 128)
+const interval = integer('ENDURANCE_INTERVAL_MS', 100, 10, 60000)
 const goal = integer('ENDURANCE_MIN_BPS', 9990, 0, 10000)
 const deadline = 8000
 const healthy = x => x.status === 'ready' && x.postgres === 'up' && x.redis === 'up' && x.workers > 0
 let probe
-if (cluster) {
-  assert.match(ns || '', /^os-ha-test-[a-z0-9]+$/)
-  assert.equal(env.CONFIRM_FAILOVER, ns)
-  // 探测目标与删 Pod 的命名空间严格一致，不经外部 URL，不使用业务密钥。
-  const path = '/api/v1/namespaces/' + ns + '/services/http:opensandbox-api:http/proxy/readyz'
-  probe = async () => {
-    const {stdout} = await run('kubectl', ['get', '--raw', path], {timeout: deadline})
-    return healthy(JSON.parse(stdout)) ? 'ok' : 'unready'
-  }
-} else {
+{
   assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
   const { root } = await import('./runtime.mjs')
   const state = env.OPENSANDBOX_STATE || '.state'
@@ -59,8 +44,8 @@ const start = performance.now()
 const elapsed = () => Math.round(performance.now() - start)
 const startedUTC = new Date().toISOString()
 const series = new Map()
-const fault = {enabled:cluster}
-let phase = cluster ? 'before' : 'steady'
+const fault = {enabled:false}
+const phase = 'steady'
 let stopped = false
 process.on('SIGINT', () => { stopped = true })
 function record(label, outcome, ms) {
@@ -87,7 +72,7 @@ function summary(s) {
 function save(complete=false) {
   const metrics = Object.fromEntries([...series].map(([key,s]) => [key, summary(s)]))
   const durationMs = elapsed()
-  const passed = complete && !stopped && (!cluster || (fault.passed && metrics['after.ready'])) &&
+  const passed = complete && !stopped &&
     metrics.all?.availability*10000 >= goal
   const report = {startedUTC, durationMs, seconds, concurrency, interval, deadline, goal, node:process.version,
     complete, stopped, passed:Boolean(passed), fault, metrics, requestsPerSecond:(metrics.all?.requests||0)*1000/Math.max(1,durationMs)}
@@ -97,7 +82,7 @@ function save(complete=false) {
 }
 async function lane(i) {
   while (!stopped && elapsed()<seconds*1000) {
-    const op = cluster || i++%2===0 ? 'ready' : 'list'
+    const op = i++%2===0 ? 'ready' : 'list'
     const label = phase+'.'+op
     const at = performance.now()
     let outcome
@@ -109,21 +94,8 @@ async function lane(i) {
     await sleep(Math.min(interval, Math.max(0,seconds*1000-elapsed())))
   }
 }
-async function inject() {
-  if (!cluster) return
-  while (!stopped && elapsed()<seconds*250) await sleep(500)
-  if (stopped) return
-  phase='failover'
-  fault.startMs=elapsed()
-  try {
-    await run('bash',[fileURLToPath(new URL('./ha-cluster.sh',import.meta.url)),'failover'],{timeout:600000})
-    fault.passed=true
-  } catch { fault.passed=false }
-  fault.endMs=elapsed()
-  phase='after'
-}
 const timer = setInterval(save,30000)
-await Promise.all([inject(), ...Array.from({length:concurrency}, (_,i)=>lane(i))])
+await Promise.all(Array.from({length:concurrency}, (_,i)=>lane(i)))
 clearInterval(timer)
 const report=save(!stopped)
 console.log(file, JSON.stringify(report.metrics.all))

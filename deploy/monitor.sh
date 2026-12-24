@@ -123,12 +123,6 @@ if ! setpriv --reuid "$uid" --regid "$uid" --clear-groups -- test -x "$dir";then
 fi
 cp deploy/monitor/rules.yml "$config/"
 cp deploy/monitor/{runtime,capacity,tenants}.json "$config/dashboards/"
-if [[ ${OPENSANDBOX_EXECUTOR:-local} == kubernetes ]]; then
-  cp deploy/monitor/ack.json "$config/dashboards/"
-else
-  # 升级会复用监控目录。只撤下 OpenSandbox 提供的集群看板，交给 Grafana 同步数据库。
-  rm -f "$config/dashboards/ack.json"
-fi
 render() {
   sed -e "s|@ROOT@|$view|g" -e "s|@PORT@|$port|g" -e "s|@PROM@|$prom|g" -e "s|@GRAFANA@|$grafana|g" \
     -e "s|@AM@|$am|g" -e "s|@EXPORTER@|$exporter|g" -e "s|@NODE@|$node|g" "deploy/monitor/$1" > "$config/$2"

@@ -1,34 +1,36 @@
-# Worker 镜像分发
+# Worker image distribution
 
-普通远端 Worker 沿用对象存储和 umoci。需要在完整镜像下载前启动时，可另外配置共享盘。两条路径都由调度器指定 OCI 清单摘要，ACK 的镜像分发由集群负责。
+[Home](../README.md) · [简体中文](lazy.zh-CN.md)
 
-## 跨版本复用 OCI 层
+Remote workers normally use object storage and umoci. Add shared storage for startup before the entire image downloads. The scheduler pins the OCI manifest digest on both paths.
 
-发布端先按 SHA-256 查询已有对象，只上传缺失的层和配置，最后发布清单。Worker 在首次使用或预热指定版本时读取清单，按摘要检查本机 `.cache/oci-blobs/sha256`。命中后重新计算摘要，在该版本的 OCI 目录建立硬链接。未命中或本地校验失败时，下载到临时文件并校验，再原子替换缓存。缓存与 OCI 目录需要支持硬链接并位于同一文件系统。
+## Reuse OCI layers across versions
 
-将大依赖放在稳定的基础层，更新小文件时只追加覆盖该文件的新层。这样第二版只传新层、配置和清单。重打整个单层会改变其摘要，整层需要重新传输。已存在的旧版布局不会自动导入共享缓存。缓存目前随节点保留，需监控空间和 inode。普通 OCI 路径需要在解包前取齐该版本引用的层。
+The publisher checks SHA-256 objects, uploads missing layers and configs, then publishes the manifest. At first use or prewarming the worker reads the manifest and looks up digests under `.cache/oci-blobs/sha256`. Verified hits are hard-linked into the version's OCI directory. Missing or corrupt blobs download into temporary files and replace cache entries atomically after verification. Both directories require hard-link support on the same filesystem.
 
-在 Linux root 环境安装 Node.js、Rust 工具链、tar 和 umoci 后，从仓库根目录运行：
+Keep large dependencies in stable base layers. Overlay small file changes in new layers to transfer only the new layer, config and manifest. Repacking one large layer changes its digest and forces retransmission. Existing layouts are never automatically imported. Monitor persistent node cache space and inodes. Standard OCI unpacking requires all referenced layers first.
+
+Install Node.js, Rust, tar and umoci on Linux and run as root from the checkout.
 
 ```sh
 node tests/incremental-image.mjs
 ```
 
-测试生成 8 MiB 随机文件和一个版本文件，第二版只覆盖版本文件。真实发布和拉取代码访问本地 HTTP 存储替身，按请求统计 PUT 和 GET 正文字节，不计 HEAD、协议头和 TLS。断言第二版两个方向各只传三个新对象、各小于 64 KiB，两次解包内容正确，两个布局中的基础层 inode 一致。此测试不验证云端鉴权或吞吐。
+The test generates an 8 MiB random file and a version file, then replaces only the version file. Real publish and pull code uses a local HTTP storage substitute. Counts include PUT and GET bodies and exclude HEAD, headers and TLS. Version two must transfer exactly three new objects under 64 KiB total in each direction. Both unpacked layouts must be correct and share a base layer inode. Cloud authentication and throughput remain untested.
 
-## 按块读取 SquashFS
+## Read SquashFS on demand
 
-发布机需要 jq、umoci、squashfs-tools 和 cryptsetup-bin。共享盘应只允许发布机写入，Worker 使用只读挂载。发布机从本地可信 OCI 缓存生成 SquashFS 和 dm-verity 哈希树：
+Install jq, umoci, squashfs-tools and cryptsetup-bin on the publisher. Give only the publisher write access and mount the share read-only on workers. Build SquashFS and a dm-verity hash tree from trusted local OCI cache.
 
 ```sh
 id=$(cat .cache/image)
 bash deploy/lazy-image.sh .cache "$id" /mnt/shared
 ```
 
-通过可信配置渠道将发布机的 `.cache/lazy-pins/$id` 单独分发到 Worker 同一路径。该文件绑定 OCI 摘要与校验树根摘要，禁止从不可信共享盘直接读取。Worker 需保留对象存储配置，另设 `OPENSANDBOX_LAZY_DIR=/mnt/shared`，并具备 root 挂载权限、loop、dm-verity、SquashFS、mount 和 veritysetup。共享盘须支持 loop 文件后端。
+Distribute `.cache/lazy-pins/$id` to the same worker path over a separate trusted configuration channel. It binds the OCI digest to the root hash. Never load it directly from an untrusted share. Keep object storage configured, set `OPENSANDBOX_LAZY_DIR=/mnt/shared` and provide root mount permissions, loop, dm-verity, SquashFS, mount and veritysetup. The share must support loop backing files.
 
-已解包的本地缓存优先。冷节点按根摘要找到共享盘中的镜像，建立只读校验设备并挂载到 `.cache/images/$id`。内核读取访问到的数据和元数据块并校验。构建新标签仍使用完整 OCI 布局。缺少配置、校验设备创建失败或挂载失败时回退普通 OCI。挂载成功后，底层读失败或校验失败直接向调用方报错，不能在运行中悄悄切换文件系统。共享盘中断可能阻塞 I/O，应结合挂载超时和节点摘除策略运维。
+An unpacked local cache takes precedence. Cold nodes locate the image by root hash, create a read-only verification device and mount at `.cache/images/$id`. The kernel verifies accessed data and metadata blocks. Building new tags still requires a complete OCI layout. Missing configuration, device creation failure or mount failure falls back to OCI. After mounting, read and verification failures propagate to callers to prevent live filesystem swaps. Share outages can block I/O. Configure mount timeouts and node removal procedures.
 
-每个 SquashFS 版本在发布端独立制作，不保证发布到共享盘的流量随文件变更量缩小。发布后保留仍有节点引用的版本。先排空使用镜像的实例、停止相关 Worker，再执行 `umount ".cache/images/$id"`。延迟删除会在最后一个引用释放后回收校验设备。
+Each SquashFS version is built independently. Publication traffic may exceed the changed data size. Retain versions still in use. Drain instances and stop affected workers before `umount ".cache/images/$id"`. Deferred removal releases the verification device after its last reference.
 
-在具备上述内核能力的 Linux root 环境运行 `bash tests/lazy-image.sh`。脚本刻意破坏随机冷文件中间的块，检查挂载和热文件读取成功、冷文件读取失败。该用例使用本地目录模拟共享盘，不能证明跨机网络传输量。
+Run `bash tests/lazy-image.sh` as Linux root with the required kernel features. The test corrupts a middle block in a random cold file. Mounting and hot reads must succeed while the cold read fails. A local directory simulates shared storage, so cross-host transfer volume remains unmeasured.

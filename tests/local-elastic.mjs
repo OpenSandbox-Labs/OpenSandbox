@@ -5,7 +5,6 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, save, sleep, until } from './runtime.mjs'
 
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
-assert.notEqual(process.env.OPENSANDBOX_EXECUTOR,'kubernetes')
 const user=await client()
 const admin=await client('admin')
 const savings=async()=> (await admin.ui('pools')).find(p=>p.id==='pool-local').settledSavings

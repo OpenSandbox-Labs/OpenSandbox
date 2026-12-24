@@ -5,7 +5,7 @@ import { api, useApp, Btn, Menu, Select, Text, ErrorLine, line, desc, blobSave }
 const names={navigate:"打开网页",fill:"填写表单",click:"点击",type:"输入文本",scroll:"滚动",key:"按键",dialog:"处理弹窗",newPage:"新页面",viewport:"调整视口",sample:"补录",layout:"开始录制"}
 const sizes=["390x844","1024x720","1280x800","1440x960"]
 const dimensions=value=>{const [width,height]=value.split("x").map(Number);return {width,height}}
-const when=time=>new Date(time).toLocaleTimeString("zh-CN",{hour12:false})
+const when=time=>new Date(time).toLocaleTimeString(document.documentElement.lang,{hour12:false})
 
 // 与控制台接管页面分离。Playwright 通过普通 Shell 工具执行，不能接触私有 CDP 管道。
 export const playwrightExample=`const { chromium } = require('/opt/browser/playwright-core')

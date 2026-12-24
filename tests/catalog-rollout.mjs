@@ -34,11 +34,9 @@ try{
   await check(a,first.id,'two','latest')
   await a.ui(path+'/canary',split,'DELETE')
   await check(a,first.id,'two')
-  if(process.env.OPENSANDBOX_EXECUTOR!=='kubernetes'){
-    const rule=await a.ui(path+'/image-cache',{mode:'predict',expectedBuild:second.build})
-    assert.equal(rule.mode,'predict')
-    assert.ok(rule.desired>=1)
-  }
+  const rule=await a.ui(path+'/image-cache',{mode:'predict',expectedBuild:second.build})
+  assert.equal(rule.mode,'predict')
+  assert.ok(rule.desired>=1)
   console.log('PASS 社区配方、跨工作区导入、换版撤回、灰度分流、固定版本及停止灰度')
 }finally{
   if(copy)await b.ui('templates/'+copy.id,undefined,'DELETE')

@@ -32,7 +32,7 @@ try {
   const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(s=>s&&existsSync(s))
   const browser=await chromium.launch({executablePath,headless:true})
   try {
-    const page=await browser.newPage({viewport:{width:1440,height:900}})
+    const page=await browser.newPage({locale:"zh-CN",viewport:{width:1440,height:900}})
     page.setDefaultTimeout(15000)
     const {ticket}=await api('/ops/tickets',{})
     await page.goto(root+'/sandbox/monitor#login='+ticket)

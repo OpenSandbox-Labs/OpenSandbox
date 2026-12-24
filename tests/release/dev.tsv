@@ -269,7 +269,7 @@ E2B 网络 SDK	Git操作	初始化仓库、配置、提交并检查状态	networ
 手册原文	快速入门 CLI	运行原文应打印hello OpenSandbox	manual	CLI
 手册原文	E2B 会话与列表	运行原文应暂停并恢复apple,pear后列举实例	manual	E2B session and list
 手册原文	实践教程续接	运行两轮示例应输出第二轮 batch-07 260	manual	pause and resume
-手册原文	实践教程弹性示例	创建配置弹性上下限的实例并执行连接、监测及释放	manual-scale	PASS VPA
+手册原文	实践教程弹性示例	创建配置弹性上下限的实例并执行连接、监测及释放	manual-scale	PASS local scaling
 手册原文	实践教程 MCP	运行工具发现原文应含sandbox_create	manual	MCP
 手册原文	执行工具	执行命令、文件和解释器原文分别检查工作目录、hello及260	manual	commands, files and interpreter
 手册原文	开发参考	运行能力查询、创建和列表原文并找到新实例	manual	capabilities, create and list
@@ -277,3 +277,7 @@ Rust SDK	真实实例	独立 Rust 客户端验证生命周期	rust-sdk	test life
 客体进程	晚到读者	单测验证终端最近输出先于退出码返回	guest-test	late_terminal_reader_receives_recent_output_then_exit ... ok
 客体进程	进程表回收	单测验证只回收已排空的进程	guest-test	room_only_evicts_drained_processes ... ok
 客体进程	终端边界	单测校验终端尺寸默认值和边界	guest-test	parses_pty_size_with_defaults_and_bounds ... ok
+多语言	简体中文	中文首选语言下使用控制台并返回手册，登录态保留	language	PASS browser locale zh-CN zh-CN
+多语言	中文地区变体	中文地区变体统一使用简体中文	language	PASS browser locale zh-TW zh-CN
+多语言	英文	遍历租户与运维导航，验证英文手册、锚点及切换语言	language	PASS browser locale en-US en
+多语言	默认回退	其他首选语言进入英文控制台与手册	language	PASS browser locale fr-FR en

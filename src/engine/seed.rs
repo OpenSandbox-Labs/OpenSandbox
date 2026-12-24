@@ -7,8 +7,7 @@ impl Engine {
         let c = &s.cfg;
         let rule = c.warm.as_deref()?;
         // 代理、浏览器及用户初始化可能创建凭据或常驻连接，禁止跨实例克隆。
-        (!crate::ack::inside()
-            && safe_id(rule)
+        (safe_id(rule)
             && rule.starts_with("warm-")
             && !c.build.is_empty()
             && (c.image == self.image || self.cache.join("oci").join(&c.image).is_dir())

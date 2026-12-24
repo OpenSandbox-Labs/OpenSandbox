@@ -23,15 +23,10 @@ pub async fn execute(c: &Call) -> Result<Response> {
     let body = c.body()?;
     let mut task = e2b::cell(&body)?;
     let seconds = task["seconds"].as_f64().unwrap_or(60.);
-    // JS SDK 的 timeoutMs 只设置客户端等待，不随请求发送。节点从零扩容时，
-    // 缺省的 60 秒留给客体执行。显式 seconds 仍是包含排队和唤醒的总预算。
-    let include_wake = !body["seconds"].is_null() || !crate::ack::enabled();
-    if include_wake {
-        task["_deadline"] = json!(c.arrived + seconds);
-    }
+    task["_deadline"] = json!(c.arrived + seconds);
     task["execution_id"] = json!(c.rid);
     let start = c.guest(task).await?;
-    let deadline = if include_wake { c.arrived } else { now() } + seconds;
+    let deadline = c.arrived + seconds;
     let mut data = Vec::new();
     // 内容寻址的旧镜像仍会发送完整 events。不能为了升级协议重跑已经执行过的旧单元。
     if let Some(events) = start["events"].as_array() {

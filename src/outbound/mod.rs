@@ -1,4 +1,4 @@
-//! 规则只在可信 Worker 解密，客体通过隔离回环配对，不授予 Pod 或宿主网络。
+//! 规则只在可信 Worker 解密，客体通过隔离回环配对，不授予宿主网络。
 mod m2m;
 pub(crate) mod meter;
 pub(crate) mod policy;

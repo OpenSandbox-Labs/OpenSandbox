@@ -1,5 +1,9 @@
 # Native clients
 
+[Home](../README.md) · [简体中文](README.zh-CN.md)
+
+The [console and built-in manual](../docs/quickstart.md) default to Simplified Chinese for Chinese browser locales and English otherwise. A manual selection overrides this default.
+
 Use a workspace API key in `E2B_API_KEY`. Set `OPENSANDBOX_URL=http://127.0.0.1:18789` for a local installation. To move the same program to a hosted installation, change the URL to the HTTPS origin and supply that workspace's key. Plain HTTP is limited to numeric loopback addresses. No client launches a worker or runs commands on the caller's machine.
 
 These are source clients. From the repository root, the following live checks each allocate one short-lived sandbox, exercise file transfer and commands, reconnect after a pause and request deletion.

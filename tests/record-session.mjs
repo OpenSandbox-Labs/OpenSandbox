@@ -9,7 +9,7 @@ assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9
 const actor = await client()
 const browser = await chromium.launch({executablePath:process.env.OPENSANDBOX_CHROME || '/usr/bin/google-chrome'})
 const ui = await browser.newPage({viewport:{width:1080,height:810}, locale:'zh-CN',deviceScaleFactor:1.5})
-const screen = await browser.newPage({viewport:{width:1920,height:1080}})
+const screen = await browser.newPage({locale:"zh-CN",viewport:{width:1920,height:1080}})
 const dry = process.env.REHEARSE === '1'
 const wait = ms => sleep(dry ? 350 : ms)
 ui.setDefaultTimeout(6500)

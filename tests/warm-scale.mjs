@@ -1,17 +1,8 @@
 // 只在独立验收命名空间创建规则，跨副本竞争使用同一份已读版本。
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { assert, client, request, testReplica, until } from './runtime.mjs'
 
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
-function podUID(sid){
-  if(process.env.OPENSANDBOX_EXECUTOR!=='kubernetes')return null
-  const rows=JSON.parse(execFileSync(process.env.OPENSANDBOX_KUBECTL||'kubectl',
-    ['-n',process.env.OPENSANDBOX_K8S_NAMESPACE,'get','pods','-l','opensandbox.io/session='+sid,'-o','json'],{encoding:'utf8'})).items
-  assert.equal(rows.length,1)
-  assert.equal(rows[0].status.phase,'Running')
-  return rows[0].metadata.uid
-}
 const twin=await testReplica()
 const [owner,other,admin]=await Promise.all([client(),client('other'),client('admin')])
 const baseline=await owner.quota()
@@ -47,7 +38,6 @@ try {
   assert.equal(ready.length,2)
   const oldest=ready.at(-1).sid
   assert.ok(oldest && oldest!==ready[0].sid)
-  const original=podUID(oldest)
   const body=change(initial,1)
   await reject(()=>other.ui(scale,body),404)
   await reject(()=>request('/console/'+scale,admin.login,body),403)
@@ -68,7 +58,6 @@ try {
   await reject(()=>owner.ui(scale,change(initial,0)),409)
   const same=await owner.ui(scale,change(one,1))
   assert.deepEqual(same.rule,one.rule)
-  assert.equal(podUID(oldest),original)
   const hot=await owner.api('/sandboxes',{templateID:template.id,timeout:600,idleSeconds:480})
   sid=hot.sandboxID
   assert.equal(hot.startup.layer,'warm')
@@ -85,8 +74,6 @@ try {
   await settled(1)
   const zero=await verify(one,await owner.ui(scale,change(one,0)),0)
   assert.equal(await processStart(),identity)
-  assert.equal(podUID(sid),original)
-  if(original)console.log('PASS 缩池、领取、补充、缩零后 Pod UID 不变，后台进程启动时间不变')
   const before=(await events()).length
   await verify(zero,await owner.ui(scale,change(zero,1)),1)
   const after=await events()

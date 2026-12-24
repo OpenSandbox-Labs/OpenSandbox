@@ -1,17 +1,19 @@
-# 本机 Serverless 主动内存回收
+# Proactive memory reclamation on local workers
 
-仅对启用自动伸缩的本机 gVisor 实例生效。ACK 保持 VPA 路径。Worker 优先响应 CPU 和内存 PSI 压力，受压资源可直升预留上限。常规扩容和压力扩容都保留 12 秒，在这段时间内不主动回收或缩容，扩容仍可继续。
+[Home](../README.md) · [简体中文](memory-reclaim.zh-CN.md)
 
-每五轮检查最近 15 秒内同一运行规格的三个采样。连续 CPU 利用率不超过 30%、内存低于 70%、无 PSI 压力且扩容保持期已结束时，尝试写入该实例的 cgroup v2 `memory.reclaim`。冷文件页预算取 inactive_file 与扣除共享内存、脏页和写回页后的文件缓存的较小值。预留 16 MiB，单次请求 4 至 32 MiB，尝试后冷却 30 秒。冷却标记保存在实例目录，避免 Worker 重启后立即重试。
+Only autoscaled local gVisor instances participate. Workers prioritize CPU and memory pressure stall information (PSI) and can raise a constrained resource directly to its reservation ceiling. After any increase, a 12-second hold prevents reclamation and scale-down while allowing further increases.
 
-优先指定 `swappiness=0`。内核不支持参数时仅在 `memory.swap.max=0` 下尝试旧接口。缺少回收能力时保留原有伸缩策略。内核自行选择回收页，可能只完成部分请求。日志记录本次请求量和 memory.current 的净下降量，其他进程同时分配或释放内存也会影响净值。
+Every fifth cycle the worker checks three samples from the last 15 seconds under identical resource settings. With CPU at or below 30%, memory below 70%, no PSI pressure and the hold expired, it tries the instance's cgroup v2 `memory.reclaim`. The cold-page budget is the smaller of inactive_file and file cache excluding shared memory, dirty pages and writeback. The worker reserves 16 MiB and requests 4–32 MiB per attempt. A 30-second cooldown marker in the instance directory survives worker restarts.
 
-主动回收不下调硬上限。实际缩容仍需连续三次内存使用率不超过 30%，挂起客体后重新测量，并为运行时保留至少 32 MiB。无法满足下界就拒绝缩容。业务突发分配超过硬上限仍可能触发 OOM。
+The worker prefers `swappiness=0` and tries the legacy interface only with `memory.swap.max=0` if the parameter is unsupported. Scaling continues without reclaim support. The kernel selects pages and may partially satisfy a request. Logs show requested bytes and the net drop in memory.current, which includes concurrent allocation and release.
 
-在支持 cgroup v2 memory 控制器的 Linux 测试机上，以 root 从磁盘文件系统中的仓库根目录执行：
+Reclamation leaves the hard limit intact. Scale-down requires three consecutive samples at or below 30% memory usage, a fresh measurement with the guest suspended and at least 32 MiB of runtime headroom. Violating this floor prevents scale-down. Bursts above the hard limit can still cause OOM.
+
+Run as root from a disk-backed checkout on a Linux test host with the cgroup v2 memory controller.
 
 ```sh
 bash tests/memory-reclaim.sh
 ```
 
-脚本创建临时子 cgroup，限制 256 MiB，写入并同步 96 MiB 文件。运行真实回收函数，检查实际内存下降、连续调用冷却、硬上限未变化、进程存活、文件完整以及 oom 和 oom_kill 均为零。退出码 77 表示环境缺少能力。完整服务伸缩和业务心跳验证沿用 `tests/local-elastic.mjs`。
+The script creates a temporary 256 MiB child cgroup and writes and syncs a 96 MiB file. It exercises the actual reclaim function and checks memory reduction, cooldown, unchanged hard limit, process survival, file integrity and zero oom and oom_kill events. Exit 77 means missing host capabilities. Use `tests/local-elastic.mjs` for end-to-end scaling and application heartbeats.

@@ -99,16 +99,4 @@ bash deploy/monitor.sh up || {
   grep -hoiE 'permission denied|no such file or directory|address already in use|operation not permitted|no space left on device|read-only file system|invalid argument|error loading rule file' "$OPENSANDBOX_STATE"/monitor-logs/*.log | sort -u >&2 || true
   exit 1
 }
-if [[ ${OPENSANDBOX_EXECUTOR:-} == kubernetes ]]; then
-  # 仅让这个临时 Exporter 无法查询集群，不撤销真实 ServiceAccount 的权限。
-  node tests/ack-monitor.mjs
-  "$bin" exporter-down
-  OPENSANDBOX_KUBECTL=/usr/bin/false "$bin" exporter-up
-  node tests/ack-monitor.mjs failure
-  "$bin" exporter-down
-  "$bin" exporter-up
-  node tests/ack-monitor.mjs
-else
-  node tests/monitor.mjs
-  node tests/ack-monitor.mjs
-fi
+node tests/monitor.mjs

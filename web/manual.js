@@ -1,3 +1,4 @@
+const english=document.documentElement.lang==='en'
 // 目录和正文在发布时生成。线上与离线版共享锚点，浏览器前进和后退可恢复阅读位置。
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 // 只允许返回当前站点的租户路由，离线版不读浏览器存储。
@@ -28,7 +29,7 @@ for(const fig of all('figure')){
   const group=document.createElement('div')
   group.className='languages'
   group.setAttribute('role','group')
-  group.setAttribute('aria-label','SDK 语言')
+  group.setAttribute('aria-label',(english?'SDK language':'SDK 语言'))
   label.replaceWith(group)
   for(const [name,pre] of samples){
     const button=document.createElement('button')
@@ -73,7 +74,7 @@ function render(){
     /^(ram|(?:mount-|append-|dynamic-)?(?:oss|agenticfs|bucket|juice))$/.test(original)?'volumes':original
   const i=Math.max(0,pages.findIndex(p=>p.id===key)), current=pages[i]
   pages.forEach((p,n)=>{p.hidden=n!==i;active(links[n],n===i)})
-  document.title=current.querySelector('h1').textContent+' - OpenSandbox 用户手册'
+  document.title=current.querySelector('h1').textContent+(english?' - OpenSandbox User guide':' - OpenSandbox 用户手册')
   const a=links[i]
   // 页内锚点的 hashchange 可能晚于下一次输入，不能清空读者刚填的筛选词。
   if(a.hidden && document.activeElement!==search){search.value='';filter()}
@@ -119,18 +120,18 @@ document.addEventListener('click',async e=>{
     btn.closest('figure').querySelector('pre:not([hidden]) code').textContent
   try {
     await navigator.clipboard.writeText(value)
-    btn.textContent='已复制'
+    btn.textContent=(english?'Copied':'已复制')
   } catch {
     // 非安全来源或离线浏览器可能拒绝剪贴板，提供可直接全选复制的纯文本。
     const box=document.createElement('textarea')
     box.readOnly=true
     box.value=value
-    box.setAttribute('aria-label','手动复制')
+    box.setAttribute('aria-label',(english?'Copy manually':'手动复制'))
     btn.parentElement.after(box)
     box.select()
     box.onblur=()=>box.remove()
-    btn.textContent='已选中，请复制'
+    btn.textContent=(english?'Selected. Copy now':'已选中，请复制')
   }
-  setTimeout(()=>btn.textContent=markdown?'复制 MD 格式':'复制',1800)
+  setTimeout(()=>btn.textContent=markdown?(english?'Copy Markdown':'复制 MD 格式'):(english?'Copy':'复制'),1800)
 })
 render()

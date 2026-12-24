@@ -6,7 +6,7 @@ const owner=await client()
 const executablePath=[process.env.OPENSANDBOX_CHROME,'/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>p&&existsSync(p))
 const browser=await chromium.launch({headless:true,executablePath})
 try {
-  const ctx=await browser.newContext({viewport:{width:1440,height:900},permissions:['clipboard-read','clipboard-write']})
+  const ctx=await browser.newContext({locale:"zh-CN",viewport:{width:1440,height:900},permissions:['clipboard-read','clipboard-write']})
   const errors=[]
   ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)))
   const page=await ctx.newPage()

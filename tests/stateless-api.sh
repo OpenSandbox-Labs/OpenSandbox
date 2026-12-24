@@ -32,7 +32,7 @@ for n in {1..80}; do
   sleep .1
 done
 
-# 模拟 Kubernetes Secret 的原子切换链接，两个 URL 均来自文件，无 pg-user、redis-token。
+# 模拟 凭据文件 的原子切换链接，两个 URL 均来自文件，无 pg-user、redis-token。
 install -d -m 755 config/..version keys app
 ln -s ..version config/..data
 for name in session.key worker.key demo.key other.key; do

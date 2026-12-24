@@ -55,7 +55,7 @@ pub async fn manage(c: &Call, node: &str, b: &V) -> Result<V> {
         }
         let changed = sqlx::query(
             "INSERT INTO node_identities(node,public_key,pool,port)
-          SELECT $1,$2,id,$4 FROM pools WHERE id=$3 AND kind IN ('gvisor','kubernetes')
+          SELECT $1,$2,id,$4 FROM pools WHERE id=$3 AND kind='gvisor'
           ON CONFLICT(node) DO UPDATE SET public_key=$2,pool=$3,port=$4,revoked=false
           WHERE node_identities.public_key<>$2 OR NOT node_identities.revoked",
         )

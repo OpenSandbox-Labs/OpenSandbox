@@ -37,12 +37,6 @@ cleanup() {
   if ! "$bin" clean-test; then echo "清理失败，保留 $OPENSANDBOX_NAMESPACE" >&2;exit 1; fi
   exit "$ret"
 }
-if [[ $1 = ack-scheduling || ( ( $1 = ack-fairness || $1 = billing ) && ${OPENSANDBOX_EXECUTOR:-} = kubernetes ) ]];then
-  export OPENSANDBOX_TEST_ADMISSION=$1
-  export OPENSANDBOX_TEST_KUBECTL
-  OPENSANDBOX_TEST_KUBECTL=$(command -v "${OPENSANDBOX_KUBECTL:-kubectl}")
-  export OPENSANDBOX_KUBECTL=$PWD/tests/ack-admission.sh
-fi
 trap cleanup EXIT
 echo "验收空间 $OPENSANDBOX_NAMESPACE"
 export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
@@ -59,18 +53,8 @@ second api-up 8>&-
 case "$1" in
   warm-scale) node tests/warm-scale.mjs ;;
   ssh-policy) unset OPENSANDBOX_SSH_FILE OPENSANDBOX_SSH_DUPLICATE; node tests/ssh-policy.mjs; node tests/ssh-web.mjs ;;
-  image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|ack-vpa|vpa-web) node "tests/$1.mjs" ;;
-  ack-oci) node tests/ack-oci.mjs ;;
-  ack-first-use)
-    cargo build --locked --manifest-path client/Cargo.toml --target-dir client/target --bin opensandboxctl
-    node tests/ack-first-use.mjs ;;
-  ack-interruption|ack-live|ack-volume|ack-scheduling|ack-idle|ack-governance|ack-fairness|ack-cycles|ack-sources|ack-revoke) node "tests/$1.mjs" ;;
-  ack-session) node tests/session.mjs ;;
-  ack-recovery) node tests/ack-recovery.mjs ;;
-  ack-web) node tests/ack-web.mjs ;;
-  ack-ops) node tests/ack-admin.mjs ;;
-  ack-scale) node tests/ack-scale.mjs --run ;;
-  identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
+  image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
+  language|identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
   manual-operations) node tests/manual-operations.mjs ;;
   official-cli)
@@ -96,7 +80,7 @@ case "$1" in
   creation) node tests/creation.mjs; node tests/lifetime.mjs ;;
   bench) node tests/benchmark.mjs ;;
   ops) "$bin" exporter-up 8>&-; node tests/operations.mjs ;;
-  web) node tests/browser.mjs; node tests/builds-web.mjs; node tests/filetools-web.mjs; node tests/ack-web.mjs ;;
+  web) node tests/browser.mjs; node tests/builds-web.mjs; node tests/filetools-web.mjs ;;
   oci-web) OPENSANDBOX_OCI_WEB=1 node tests/oci.mjs ;;
   desktop) node tests/desktop.mjs; node tests/desktop-web.mjs ;;
   append-read|cells|governance|performance|ports|keys|placement|catalog-rollout|template-online|elastic-forecast|service|private-network|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount) node "tests/$1.mjs" ;;

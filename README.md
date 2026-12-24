@@ -4,9 +4,11 @@
 
 English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json) · [Roadmap](#roadmap)
 
+The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
+
 OpenSandbox is a self-hosted sandbox runtime for AI agents. It runs commands and code in gVisor, gives each session a private workspace, and lets an agent reconnect after a pause. The control plane and worker are written in Rust.
 
-Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires neither KVM nor a Kubernetes cluster.
+Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires no KVM.
 
 ## Core features
 
@@ -85,7 +87,7 @@ Checked items are available on `main`. Version targets are tentative. See [Relea
 - [x] **v0.7** Scanned and signed isolated builds, OCI root filesystems, community recipes, canary templates and Python, TypeScript, Go and Rust clients
 - [x] **v0.8** Periodic checkpoints, point-in-time restore, maintenance migration, JuiceFS mounts and snapshot quotas
 - [x] **v0.9** Bitmap scheduling, pressure-aware overcommit, capacity forecasts and resource savings
-- [x] **v1.0** Worker mTLS, reversible event migration across databases and HA cluster manifests
+- [x] **v1.0** Worker mTLS and reversible event migration across databases
 - [ ] **v1.0** Cross-host failure drills and a 72-hour endurance run
 
 ## How it works

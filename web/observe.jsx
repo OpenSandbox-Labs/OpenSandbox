@@ -14,7 +14,7 @@ const actions={
   expired:"过期回收",lease_end:"到期释放",snapshot:"快照已保存",snapshot_pause:"捕获快照",snapshot_resume:"完成捕获",code:"执行代码",code_error:"代码异常",
   command:"执行命令",command_error:"命令异常",spawn:"启动进程",signal:"发送信号",input:"终端输入",resize_pty:"调整终端尺寸",write:"写入文件",read:"读取文件",ListDir:"列出目录",Stat:"查询文件",
   MakeDir:"创建目录",Remove:"移除文件",Move:"移动文件",local_autoscale:"自动调整规格",resize_begin:"开始变配",resize:"变配完成",resize_paused:"休眠时变配",resize_failed:"变配失败",resize_refused:"拒绝变配",
-  resize_recovered:"变配已恢复",resize_rollback:"变配回退",update:"调整设置",preview:"预览端口",worker_lost:"进程丢失",pod_lost:"执行 Pod 丢失",recover_live:"接管进程",recover_paused:"接管恢复点",
+  resize_recovered:"变配已恢复",resize_rollback:"变配回退",update:"调整设置",preview:"预览端口",worker_lost:"进程丢失",recover_live:"接管进程",recover_paused:"接管恢复点",
   outcome_unknown:"结果未知",capture_interrupted:"快照中断",transport_failed:"通信中断",recovery_failed:"接管失败",build_failed:"构建失败",
   snapshot_freeze:"保存前冻结",snapshot_thaw:"保存后解冻",light_sleep:"进入浅休眠",light_wake:"唤醒浅休眠",recover_light:"恢复浅休眠",
   lifetime_end:"达到最长寿命",volume_attach:"挂载存储卷",volume_detach:"卸载存储卷",recover_start:"恢复启动",

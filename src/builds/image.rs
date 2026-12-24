@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 
 pub fn remote() -> bool {
-    !crate::ack::enabled() && artifact::enabled()
+    artifact::enabled()
 }
 
 fn sha(id: &str) -> Result<&str> {

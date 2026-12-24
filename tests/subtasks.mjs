@@ -234,7 +234,7 @@ try {
     readOnlyInputs: ['in/raw.bin'], outputs: ['same.txt'], timeoutSeconds: 30,
   })
   const cancelMe = post(endpoint, headers, pair(first, a, 'left', 'right', 28000), second)
-  const keep = run(pair(secondId, b, 'right', 'left', process.env.OPENSANDBOX_EXECUTOR === 'kubernetes' ? 25000 : 6500))
+  const keep = run(pair(secondId, b, 'right', 'left', 6500))
   pending = Promise.allSettled([cancelMe, keep])
   const children = await waiting(2, parent, [cancelMe, keep])
   await sleep(1000)

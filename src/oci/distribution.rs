@@ -1,4 +1,4 @@
-//! 导入源层和 ACK Pod 仍使用原目录。只对 Worker 分发副本做回收。
+//! 导入源层 仍使用原目录。只对 Worker 分发副本做回收。
 use super::{Artifact, layout, sha};
 use crate::{
     model::*,

@@ -111,7 +111,7 @@ fn shared() -> Result<Option<Key>> {
         return Ok(None);
     };
     let path = PathBuf::from(path);
-    if !path.is_absolute() || !crate::artifact::enabled() || crate::ack::enabled() {
+    if !path.is_absolute() || !crate::artifact::enabled() {
         return Err(Fault::conflict(
             "共享恢复域需要绝对密钥路径和 S3 制品存储，仅支持独立 Worker",
         ));
