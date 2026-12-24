@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# 宿主机负责 cgroup 和工作盘。执行端不需要管理员或演示账号密钥。
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+umask 077
+export OPENSANDBOX_STATE="$PWD/.state/compose-worker"
+mkdir -p "$OPENSANDBOX_STATE"
+api() { docker compose exec -T api "$@" </dev/null; }
+for name in pg-user redis-token session.key worker.key; do
+  api cat "/state/$name" > "$OPENSANDBOX_STATE/$name.tmp"
+  test -s "$OPENSANDBOX_STATE/$name.tmp"
+  mv "$OPENSANDBOX_STATE/$name.tmp" "$OPENSANDBOX_STATE/$name"
+done
+for port in PORT PG_PORT REDIS_PORT WORKER_PORT; do
+  value=$(api printenv "OPENSANDBOX_$port")
+  export "OPENSANDBOX_$port=$value"
+done
+./opensandbox build
+exec target/debug/opensandbox worker

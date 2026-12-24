@@ -282,7 +282,7 @@ async fn metrics(State(st): State<Store>) -> String {
     }
     let api = st
         .http
-        .get(format!("{}/readyz", url(api_port())))
+        .get(format!("{}/controlz", url(api_port())))
         .timeout(Duration::from_millis(750))
         .send()
         .await

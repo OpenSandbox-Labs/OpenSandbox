@@ -1,0 +1,103 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Build console and check SDK contracts
+        run: |
+          npm ci --prefix web --ignore-scripts
+          npm run --prefix web build
+          node tests/protocol.mjs
+          git ls-files -z '*.sh' opensandbox | xargs -0 -n1 bash -n
+      - name: Run Rust tests with PostgreSQL and Redis
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+          PYO3_PYTHON: /usr/bin/python3.12
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3.12-dev
+          rustup toolchain install 1.99.1 --profile minimal
+          bash deploy/deps.sh up
+          export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+          cargo test --locked --manifest-path client/Cargo.toml
+          cargo test --locked --manifest-path guest/Cargo.toml
+          cargo test --locked --bin opensandbox -- --skip engine_tests::
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OPENSANDBOX_IMAGE: opensandbox:ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker compose config -q
+      - run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$OPENSANDBOX_IMAGE" .
+      - name: Start the control plane and verify persistence
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          bash tests/compose.sh
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          bash tests/compose.sh
+      - if: always()
+        run: docker compose down -v
+      - if: github.event_name == 'release'
+        run: docker save "$OPENSANDBOX_IMAGE" | gzip > "$RUNNER_TEMP/image.tar.gz"
+      - if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+  publish:
+    if: github.event_name == 'release'
+    needs: [tests, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: docker-hub-publish
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-image
+      - name: Publish tested image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          IMAGE: opensandboxlabs/opensandbox
+        run: |
+          [[ "$TAG" =~ ^[[:alnum:]_][[:alnum:]_.-]{0,127}$ && "$TAG" != latest ]]
+          docker load -i image.tar.gz
+          echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          trap 'docker logout' EXIT
+          tags=("$TAG")
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags+=("${TAG#v}"); fi
+          if [[ "$PRERELEASE" == false ]]; then tags+=(latest); fi
+          for tag in "${tags[@]}"; do
+            docker tag opensandbox:ci "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

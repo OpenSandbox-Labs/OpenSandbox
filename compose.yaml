@@ -1,49 +1,143 @@
-# API 与 Worker 在宿主运行，数据库只对当前主机开放。
+name: opensandbox
+x-host: &host
+  network_mode: host
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+x-app: &app
+  <<: *host
+  image: ${OPENSANDBOX_IMAGE:-opensandboxlabs/opensandbox:latest}
+  environment:
+    OPENSANDBOX_COMPOSE: "1"
+    OPENSANDBOX_STATE: /state
+    OPENSANDBOX_PORT: ${OPENSANDBOX_PORT:-18789}
+    OPENSANDBOX_TLS_PORT: 0
+    OPENSANDBOX_PG_PORT: ${OPENSANDBOX_PG_PORT:-15432}
+    OPENSANDBOX_REDIS_PORT: ${OPENSANDBOX_REDIS_PORT:-16379}
+    OPENSANDBOX_WORKER_PORT: ${OPENSANDBOX_WORKER_PORT:-18790}
+    OPENSANDBOX_EXPORTER_PORT: ${OPENSANDBOX_EXPORTER_PORT:-19101}
+    OPENSANDBOX_PROMETHEUS_PORT: ${OPENSANDBOX_PROMETHEUS_PORT:-19090}
+    OPENSANDBOX_GRAFANA_PORT: ${OPENSANDBOX_GRAFANA_PORT:-13000}
+    OPENSANDBOX_ALERTMANAGER_PORT: ${OPENSANDBOX_ALERTMANAGER_PORT:-19093}
+  cap_drop: [ALL]
+x-init: &init
+  init-config: {condition: service_completed_successfully}
 services:
+  init-config:
+    image: &postgres postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    network_mode: none
+    entrypoint: [sh, /init.sh]
+    environment:
+      API: ${OPENSANDBOX_PORT:-18789}
+      NODE: ${OPENSANDBOX_NODE_EXPORTER_PORT:-19100}
+      PROM: ${OPENSANDBOX_PROMETHEUS_PORT:-19090}
+      AM: ${OPENSANDBOX_ALERTMANAGER_PORT:-19093}
+      EXPORTER: ${OPENSANDBOX_EXPORTER_PORT:-19101}
+    volumes:
+      - ./deploy/compose/init.sh:/init.sh:ro
+      - ./deploy/monitor:/templates:ro
+      - state:/state
+      - postgres-config:/pg
+      - redis-config:/redis
+      - grafana-config:/grafana
+      - alert-config:/am
+      - prom-config:/prom
   pg:
-    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    image: *postgres
     restart: unless-stopped
+    depends_on: *init
+    mem_limit: 2g
+    shm_size: 256m
     environment:
       POSTGRES_DB: opensandbox
       POSTGRES_PASSWORD_FILE: /run/secrets/pg-root
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
-    secrets: [pg-root, pg-user]
+    command: >-
+      postgres -c max_connections=100 -c shared_buffers=256MB
+      -c effective_cache_size=768MB -c work_mem=4MB -c maintenance_work_mem=64MB
+      -c wal_compression=on -c max_wal_size=1GB -c checkpoint_timeout=15min
+      -c checkpoint_completion_target=0.9 -c idle_in_transaction_session_timeout=60s
+    ports: ["127.0.0.1:${OPENSANDBOX_PG_PORT:-15432}:5432"]
     volumes:
-      - opensandbox-db:/var/lib/postgresql/data
+      - postgres-config:/run/secrets:ro
+      - postgres-data:/var/lib/postgresql/data
       - ./deploy/init-pg.sh:/docker-entrypoint-initdb.d/opensandbox.sh:ro
-    ports:
-      - "127.0.0.1:${OPENSANDBOX_PG_PORT:-15432}:5432"
-    mem_limit: 768m
-    cpus: 1.50
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U postgres -h 127.0.0.1 -d opensandbox"]
-      interval: 2s
-      timeout: 3s
-      retries: 35
-    logging: &logs
-      driver: json-file
-      options: { max-size: 8m, max-file: "2" }
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, opensandbox]
+      interval: 3s
+      retries: 30
   redis:
     image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
     restart: unless-stopped
-    command: ["redis-server", "/run/secrets/redis-conf"]
-    secrets: [redis-conf]
-    ports:
-      - "127.0.0.1:${OPENSANDBOX_REDIS_PORT:-16379}:6379"
-    mem_limit: 256m
-    cpus: 0.75
+    depends_on: *init
+    mem_limit: 512m
+    command: [redis-server, /config/redis.conf]
+    ports: ["127.0.0.1:${OPENSANDBOX_REDIS_PORT:-16379}:6379"]
+    volumes: [redis-config:/config:ro, redis-data:/data]
     healthcheck:
-      test: [CMD-SHELL, "redis-cli ping | grep -q NOAUTH"]
-      interval: 2s
+      test: [CMD-SHELL, 'REDISCLI_AUTH=$$(awk "/^requirepass/ {print \$$2}" /config/redis.conf) redis-cli ping | grep -qx PONG']
+      interval: 3s
+      retries: 20
+  api:
+    <<: *app
+    volumes: [state:/state]
+    depends_on:
+      pg: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:${OPENSANDBOX_PORT:-18789}/controlz"]
+      interval: 5s
       timeout: 3s
       retries: 20
-    logging: *logs
-secrets:
-  pg-root:
-    file: ${OPENSANDBOX_STATE:-./.state}/pg-root
-  pg-user:
-    file: ${OPENSANDBOX_STATE:-./.state}/pg-user
-  redis-conf:
-    file: ${OPENSANDBOX_STATE:-./.state}/redis.conf
+  exporter:
+    <<: *app
+    command: [exporter]
+    volumes: [state:/state:ro]
+    depends_on:
+      api: {condition: service_healthy}
+  node-exporter:
+    <<: *host
+    image: prom/node-exporter:v1.11.1
+    command: ["--web.listen-address=127.0.0.1:${OPENSANDBOX_NODE_EXPORTER_PORT:-19100}", "--path.procfs=/host/proc", "--path.sysfs=/host/sys"]
+    volumes: [/proc:/host/proc:ro, /sys:/host/sys:ro]
+  prometheus:
+    <<: *host
+    image: prom/prometheus:v3.17.0
+    depends_on: *init
+    command: ["--config.file=/config/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d", "--storage.tsdb.retention.size=5GB", "--web.listen-address=127.0.0.1:${OPENSANDBOX_PROMETHEUS_PORT:-19090}"]
+    volumes: [prom-config:/config:ro, metrics:/prometheus]
+  alertmanager:
+    <<: *host
+    image: prom/alertmanager:v0.35.1
+    depends_on: *init
+    command: ["--config.file=/config/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address=", "--web.listen-address=127.0.0.1:${OPENSANDBOX_ALERTMANAGER_PORT:-19093}"]
+    volumes: [alert-config:/config:ro, alerts:/alertmanager]
+  grafana:
+    <<: *host
+    image: grafana/grafana:13.4.0
+    depends_on: *init
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: ${OPENSANDBOX_GRAFANA_PORT:-13000}
+      GF_SECURITY_ADMIN_USER: opensandbox-admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /config/grafana.key
+      GF_SECURITY_SECRET_KEY__FILE: /config/grafana.secret
+      GF_PATHS_PROVISIONING: /config/provisioning
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /config/dashboards/runtime.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes: [grafana-config:/config:ro, dashboards:/var/lib/grafana]
 volumes:
-  opensandbox-db:
+  state:
+  postgres-config:
+  redis-config:
+  grafana-config:
+  alert-config:
+  prom-config:
+  postgres-data:
+  redis-data:
+  metrics:
+  alerts:
+  dashboards:

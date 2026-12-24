@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!src
+!src/**
+!deploy/ack/boot.sh
+!deploy/ack/cache.sh
+!tests/acceptance
+!tests/acceptance/**
+!web/*.html
+!web/*.js
+!web/*.css
+!web/*.svg
+!web/*.txt
+!LICENSE

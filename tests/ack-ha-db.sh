@@ -6,8 +6,8 @@ dir=${OPENSANDBOX_HA_SECRETS:?}
 ns=${OPENSANDBOX_K8S_NAMESPACE:?}
 [[ $ns = "opensandbox-ha-${OPENSANDBOX_HA_MARKER:?}" && $OPENSANDBOX_NAMESPACE =~ ^opensandbox_test_[a-f0-9]{12}$ ]] || exit 2
 k(){ kubectl -n "$ns" "$@"; }
-pg=$(awk '/image: postgres:/ {print $2}' compose.yaml)
-redis=$(awk '/image: redis:/ {print $2}' compose.yaml)
+pg=$(awk '/image: postgres:/ {print $2}' compose.deps.yaml)
+redis=$(awk '/image: redis:/ {print $2}' compose.deps.yaml)
 [[ $pg =~ @sha256:[0-9a-f]{64}$ && $redis =~ @sha256:[0-9a-f]{64}$ ]] || exit 2
 for key in demo.key other.key admin.key worker.key session.key alerts.key pg-user pg-root pg-api redis-token; do
   openssl rand -hex 32 >"$dir/$key"

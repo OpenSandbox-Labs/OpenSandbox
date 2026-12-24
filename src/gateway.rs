@@ -520,7 +520,7 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
         if path == "/healthz" {
             return Ok(ok(json!({"status":"ok"})));
         }
-        if path == "/readyz" {
+        if matches!(path, "/readyz" | "/controlz") {
             let ping: String = redis::cmd("PING")
                 .query_async(&mut st.redis.clone())
                 .await?;
@@ -531,7 +531,8 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
             .bind(now() - 15.)
             .fetch_one(&st.db)
             .await?;
-            if ping != "PONG" || online == 0 {
+            // 控制面允许先启动，执行就绪仍要求至少一台在线节点。
+            if ping != "PONG" || (path == "/readyz" && online == 0) {
                 return Err(Fault::busy());
             }
             return Ok(ok(

@@ -81,6 +81,10 @@ pub async fn foreground(role: &str) -> anyhow::Result<()> {
         ensure!(running(role).is_none(), "{role} 已经运行");
         record_pid(role, std::process::id())?;
     }
+    if role == "serve" && std::env::var_os("OPENSANDBOX_COMPOSE").is_some() {
+        fs::create_dir_all(run_root())?;
+        record_pid(role, std::process::id())?;
+    }
     let result = match role {
         "serve" => crate::gateway::serve().await,
         "worker" => {
@@ -233,7 +237,7 @@ async fn link(role: &str) -> anyhow::Result<()> {
     let base = url(api_port());
     let client = http();
     let info = client
-        .get(format!("{base}/readyz"))
+        .get(format!("{base}/controlz"))
         .send()
         .await?
         .error_for_status()?

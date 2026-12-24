@@ -27,7 +27,7 @@ services:
     restart: "no"
 EOF
 docker_local=(docker --host unix:///var/run/docker.sock)
-compose=("${docker_local[@]}" compose --env-file "$work/env" -p "$project" -f "$PWD/compose.yaml" -f "$work/test.yml")
+compose=("${docker_local[@]}" compose --env-file "$work/env" -p "$project" -f "$PWD/compose.deps.yaml" -f "$work/test.yml")
 cleanup() {
   local status=$? failed=0
   trap - EXIT INT TERM

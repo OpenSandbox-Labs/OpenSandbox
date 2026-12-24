@@ -20,11 +20,11 @@ case ${1:-} in
     if [[ ! -f $OPENSANDBOX_STATE/single-node ]] && [[ -e $OPENSANDBOX_STATE/ack || -e $OPENSANDBOX_STATE/runs || -e /etc/kubernetes || -e /etc/rancher/k3s || -e /var/lib/rancher/k3s || -e /etc/systemd/system/k3s.service ]] ; then
       echo "检测到已有部署，请使用全新的 Ubuntu 服务器"; exit 1
     fi ;;
-  local|"")
+  local|compose-worker|"")
     [[ ! -e ${OPENSANDBOX_STATE:-$PWD/.state}/ack/runtime ]] || { echo "已有集群执行池，请先完成停机迁移，或使用原安装方式"; exit 2; }
     export OPENSANDBOX_EXECUTOR=local ;;
   ack) ;;
-  *) echo "用法 sudo bash install.sh [local|single|ack]"; exit 2 ;;
+  *) echo "用法 sudo bash install.sh [local|compose-worker|single|ack]"; exit 2 ;;
 esac
 export DEBIAN_FRONTEND=noninteractive
 packages=(openssh-client build-essential pkg-config libssl-dev openssl libpython3.12-dev python3.12-dev ca-certificates curl git rsync util-linux iproute2 gzip tar unzip jq)
@@ -60,6 +60,7 @@ if ! rustup run 1.99.1 rustc --version 2>/dev/null; then
 fi
 if [[ ${1:-} == single ]]; then exec bash deploy/single.sh; fi
 if [[ ${1:-} == ack ]]; then exec bash deploy/ack/install.sh; fi
+if [[ ${1:-} == compose-worker ]]; then exec bash deploy/compose/worker.sh; fi
 ./opensandbox up
 ./opensandbox doctor
 exec ./opensandbox smoke

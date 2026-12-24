@@ -5,7 +5,7 @@ project=$(<"$OPENSANDBOX_STATE/project")
 [[ $project =~ ^opensandbox-([0-9a-f]{10}|dr-[0-9a-f]{12})$ ]]
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES DOCKER_HOST DOCKER_CONTEXT
 daemon() { docker --host unix:///var/run/docker.sock "$@"; }
-compose() { daemon compose --env-file "$PWD/deploy/recovery/compose.env" -p "$project" -f "$PWD/compose.yaml" "$@"; }
+compose() { daemon compose --env-file "$PWD/deploy/recovery/compose.env" -p "$project" -f "$PWD/compose.deps.yaml" "$@"; }
 
 owned_service() {
   local service=$1 id mount

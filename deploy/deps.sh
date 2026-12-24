@@ -11,7 +11,7 @@ flock 9
 if [[ ! -e "$state/project" ]]; then
   printf 'opensandbox-%s\n' "$(openssl rand -hex 5)" > "$state/project"
 fi
-compose=(docker compose -p "$(cat "$state/project")" -f "$PWD/compose.yaml")
+compose=(docker compose -p "$(cat "$state/project")" -f "$PWD/compose.deps.yaml")
 if [[ "${1:-up}" = up ]]; then
   for secret in pg-root pg-user redis-token worker.key admin.key session.key demo.key other.key; do
     if [[ ! -s "$state/$secret" ]]; then
