@@ -3,7 +3,11 @@ use super::*;
 use std::process::{Command, Stdio};
 
 fn transfer(state: &Path, expected: &str, target: &str, data: &[u8]) -> Result<Option<Vec<u8>>> {
-    let mut child = Command::new("./target/debug/opensandbox")
+    // 制品传输只依赖镜像索引，不执行沙箱。隔离测试目录，避免依赖开发机的预热缓存。
+    fs::create_dir_all(state.join(".cache/images/base"))?;
+    fs::write(state.join(".cache/image"), "base")?;
+    let mut child = Command::new(std::env::current_dir()?.join("target/debug/opensandbox"))
+        .current_dir(state)
         .env_clear()
         .env("OPENSANDBOX_SANDBOX_POD", "1")
         .env("OPENSANDBOX_POD_SESSION", expected)
