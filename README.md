@@ -6,6 +6,18 @@ OpenSandbox is a self-hosted sandbox runtime for AI agents. It runs commands and
 
 Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires neither KVM nor a Kubernetes cluster.
 
+## Docker Compose
+
+On x86-64 Linux with Docker Engine and Compose v2, run these commands from the repository root. This starts the API, consoles, PostgreSQL, Redis, two exporters, Prometheus, Alertmanager and Grafana. The host worker runs separately so the control plane does not require privileged containers.
+
+```bash
+docker compose up -d --wait
+docker compose exec api opensandbox link
+docker compose exec api opensandbox admin
+```
+
+The default image is `opensandboxlabs/opensandbox:v0.1`. To try unreleased changes, [build from source](docs/compose.md#build-from-source). To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
+
 ## Quickstart
 
 Use a fresh Ubuntu 24.04 host with cgroup v2 and outbound internet access. We recommend x86-64, 4 CPU cores, 8 GiB of RAM and 40 GiB of free disk space. The installer runs as root, installs system packages, builds the runtime, starts the services and runs a smoke test.
