@@ -490,7 +490,8 @@ pub(super) async fn tls(first: &Api, other: &Api, sid: &str) -> anyhow::Result<(
     );
     println!("PASS 自定义 TLS 控制域和单文件授权，预览端口拒绝文件链接");
     ensure!(
-        preview()
+        client().http1_only().build()?.get(&server)
+            .header("e2b-traffic-access-token", &token)
             .header("Host", "other.opensandbox.test")
             .send()
             .await?
