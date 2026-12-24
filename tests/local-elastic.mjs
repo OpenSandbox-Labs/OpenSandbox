@@ -130,7 +130,11 @@ try{
   box=await Sandbox.connect(sid,{...user.opts,timeoutMs:600000})
   report.resumeTick=await checkpoint(false)
   assert.ok(report.resumeTick>report.finalTick)
-  await write('pressure',String(target))
+  // 恢复后文件页缓存可能已释放，须按新 cgroup 基线重新施压，确保跨过 70% 阈值。
+  report.resumeLow=await observe('resume-low',min)
+  const resumeTarget=Math.floor(min.memoryMB*.77)-report.resumeLow.usedMB
+  assert.ok(resumeTarget>0)
+  await write('pressure',String(resumeTarget))
   await checkpoint(true)
   report.resumeHigh=await observe('resume-load',max)
   report.pauseReleasedCompute=true
