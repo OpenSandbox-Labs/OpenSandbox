@@ -21,15 +21,32 @@ pub fn upload(prefix: &str, dir: &Path, memory: bool) -> Result<V> {
             .map_err(|_| Fault::worker("上传密封快照失败"))?;
         hashes[part] = json!(sha);
     }
+    let manifest = keys::header(dir)?;
+    if let Some(domain) = keys::domain()? {
+        if manifest["keyID"] == domain {
+            hashes["recoveryDomain"] = json!(domain);
+        }
+    }
     Ok(hashes)
 }
 
 pub fn fetch(prefix: &str, dir: &Path, hashes: &V) -> Result<()> {
-    if hashes.is_null()
-        || PARTS
-            .iter()
-            .all(|part| hashes[*part].is_null() || dir.join(part).is_file())
-    {
+    if hashes.is_null() {
+        return Ok(());
+    }
+    if let Some(domain) = hashes["recoveryDomain"].as_str() {
+        if keys::domain()?.as_deref() != Some(domain) {
+            return Err(Fault::conflict("检查点恢复域不匹配"));
+        }
+    }
+    // 会话回迁时目录可能仍保留上一代快照，必须以数据库提交的摘要判断缓存命中。
+    if PARTS.iter().all(|part| {
+        use sha2::Digest;
+        let Some(expected) = hashes[*part].as_str() else { return true };
+        let Ok(mut file) = regular(&dir.join(part)) else { return false };
+        let mut sha = Sha256::new();
+        io::copy(&mut file, &mut sha).is_ok() && hex::encode(sha.finalize()) == expected
+    }) {
         return Ok(());
     }
     let parent = dir.parent().ok_or_else(invalid)?;

@@ -33,7 +33,7 @@ function PoolRow({row:r,inspect}){
   return <div className="flex flex-col gap-1"><Link onClick={()=>inspect(r)}>{r.name}</Link><span className={desc}>{poolKind(r)} · {r.id}</span></div>
 }
 function Capacity({row:r,threshold=.8}){
-  const total=r.capacity||r.limits
+  const total=r.capacity||r.effectiveLimits||r.limits
   return <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5">
     {Object.entries(resources).map(([key,label])=><Meter key={key} {...{label,threshold}} used={r.allocated[key]} total={total[key]}
        unit={key==="cpuCount"?"核":""} format={key.endsWith("MB")?mb:v=>fmt(v,2)}/>)}
@@ -70,18 +70,23 @@ export function Operations(){
   </>
 }
 
+const ratios=[["cpu","CPU",16],["memory","内存",4],["disk","磁盘",4]]
 function PoolForm({row:r,close,cluster}){
   const {root,notify}=useApp()
   const accounts=useData(r&&root?"accounts":null)
   const register=cluster&&!r
   const initial=r?{...r,threshold:Math.round(100*r.threshold)}:{kind:cluster?"kubernetes":"gvisor",namespace:"default"}
   async function save(v){
-    if(!r)return api("pools",v)
+    // 只读探测池不参与调度，运维角色保存水位时也不回写管理员的超卖策略。
+    const {overcommit,...fields}=v
+    const policy=root&&(r?r.execution!=="probe_only":v.kind==="gvisor")
+      ?{overcommit:Object.fromEntries(ratios.map(([k])=>[k,Number(overcommit?.[k]??1)]))}:{}
+    if(!r)return api("pools",{...fields,...policy})
     return api("pools/"+r.id,{name:v.name,mode:v.mode,threshold:+v.threshold/100,reason:v.reason,
-      ...(root&&{accounts:v.accounts}),...(v.token&&{token:v.token})},"PATCH")
+      ...policy,...(root&&{accounts:v.accounts}),...(v.token&&{token:v.token})},"PATCH")
   }
   return <Editor title={r?"资源池设置":register?"登记只读连接":"新增资源池"} {...{close,initial,save}} confirm={r?"保存":register?"登记":"连接资源池"}
-    message={false} done={out=>out.kind==="gvisor"?notify("资源池已创建，请注册执行进程"):notify(out.message||(!r?"已建立连接":"策略已更新"),out.connected===false)}>
+    message={false} done={out=>!r&&out.kind==="gvisor"?notify("资源池已创建，请注册执行进程"):notify(out.message||(!r?"已建立连接":"策略已更新"),out.connected===false)}>
     {(v,f,patch)=><>
       <Text required label="资源池名称" maxLength={52} {...f("name")}/>
       {!r&&!register&&<Select label="资源类型" options={newKinds} {...f("kind")}/>}
@@ -93,6 +98,10 @@ function PoolForm({row:r,close,cluster}){
         {!r&&<Text label="CA 证书（PEM）" multiline={3} {...f("ca")}/>}
         <p className={desc}>只读探测容量与 Pod 数量，登记后不接收沙箱调度。</p>
       </>}
+      {root&&(r?r.execution!=="probe_only":v.kind==="gvisor")&&<div className="grid sm:grid-cols-3 gap-3">
+        {ratios.map(([k,label,max])=><Text key={k} label={label+" 超卖比"} type="number" min={1} max={max} step="any" required
+          value={v.overcommit?.[k]??1} onChange={x=>patch({overcommit:{...v.overcommit,[k]:x}})}/>)}
+      </div>}
       {r&&<>
         <div className={section}>
           <Select label="调度策略" {...f("mode")} options={mode}/>
@@ -170,9 +179,9 @@ function WorkerJobs({pools,q,addWorker}){
 
 function NodeForm({row:r,pools,close}){
   const {root}=useApp()
-  return <Editor title="进程调度" {...{close}} initial={{pool:r.pool,mode:r.mode,...r.limits}} confirm="保存"
+  return <Editor title="进程调度" {...{close}} initial={{pool:r.pool,mode:r.mode,shard:0,reservePercent:0,...r.limits}} confirm="保存"
     save={v=>api("nodes/"+r.id,{mode:v.mode,revision:r.revision,reason:v.reason,...(root&&{pool:v.pool,
-      limits:Object.fromEntries(Object.keys(resources).map(k=>[k,+v[k]]))})},"PATCH")}>
+      limits:Object.fromEntries([...Object.keys(resources),"shard","reservePercent"].map(k=>[k,+v[k]]))})},"PATCH")}>
     {(_,f)=><>
       <Facts entries={{执行进程:r.id,策略版本:r.revision,运行实例:r.allocated.active,运行环境:r.health?.runtime,可用内存:bytes(r.health?.memoryAvailable),可用存储:bytes(r.health?.storageFree)}}/>
       <div className={section}>
@@ -180,6 +189,8 @@ function NodeForm({row:r,pools,close}){
         {root&&r.health?.placement?.profile?.backend!=="kubernetes"&&<Select label="归属资源池" {...f("pool")} options={pairs(pools.filter(p=>p.kind==="gvisor"||p.id===r.pool))}/>}
       </div>
       {root&&<div className={section}>
+        <Text label="调度分片" type="number" required min={0} max={255} {...f("shard")}/>
+        <Text label="容量预留（%）" type="number" required min={0} max={90} {...f("reservePercent")}/>
         {Object.entries(resources).map(([k,label])=><Text key={k} label={label+"分配上限"+(k.endsWith("MB")?"（MiB）":k==="cpuCount"?"（核）":"")}
           type="number" required min={0} step={k==="cpuCount"?.25:1} {...f(k)}/>)}
       </div>}
@@ -234,7 +245,9 @@ function PoolInfo({row:r,close}){
       准入:admission(r),缺样实例:r.missing,执行进程:r.execution==="probe_only"?undefined:r.readyNodes+" 可调度 / "+r.onlineNodes+" 在线 / "+r.nodes.length+" 已注册",
       实际消耗:r.actual?[fmt(r.actual.cpuCount,2)+" 核",bytes(r.actual.memoryBytes),bytes(r.actual.diskBytes)].join(" / "):"无采样"}}/>
     <ExecutionInfo profile={r.profile}/>
-    <h3 className="font-medium">已分配 / 在线执行进程上限</h3><Capacity row={r} threshold={r.threshold}/>
+    {r.execution!=="probe_only"&&r.overcommit&&<Facts entries={{超卖比:ratios.map(([k,label])=>label+" "+r.overcommit[k]+"×").join(" · "),
+      原始容量:r.baseCapacity&&[fmt(r.baseCapacity.cpuCount,2)+" 核",mb(r.baseCapacity.memoryMB),mb(r.baseCapacity.diskSizeMB)].join(" / ")}}/>}
+    <h3 className="font-medium">已分配 / 调度容量</h3><Capacity row={r} threshold={r.threshold}/>
     {r.execution==="probe_only"&&<><h3 className="font-medium">{poolKind(r)}</h3>
     {probe.connected?<Facts entries={{引擎版本:probe.version,存储驱动:probe.driver,在运行的容器:probe.containers,
       就绪节点:probe.nodes!=null?probe.ready+" / "+probe.nodes:undefined,Pod:probe.pods,

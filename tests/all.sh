@@ -89,6 +89,9 @@ stage operations bash tests/accept.sh ops
 stage monitor bash tests/monitor.sh
 stage s3 bash tests/s3.sh
 stage fleet bash tests/fleet.sh
+stage pool-overcommit bash tests/accept.sh pool-overcommit
+stage pool-policy-web bash tests/accept.sh pool-policy-web
+stage scheduling bash tests/fleet.sh scheduling
 stage isolation bash tests/isolation.sh web
 stage recovery bash tests/recovery.sh
 stage kubernetes bash tests/kubernetes.sh

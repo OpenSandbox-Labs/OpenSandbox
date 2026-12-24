@@ -50,7 +50,9 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         ("GET", ["applications"]) => quota::applications(st, u, None).await?,
         ("POST", ["applications", uid]) => quota::decide(st, u, uid, &body, &c.rid).await?,
         ("GET", ["workers", "identities"]) => crate::node_identity::list(c).await?,
-        ("PUT" | "DELETE", ["workers", "identities", node]) => crate::node_identity::manage(c, node, &body).await?,
+        ("PUT" | "DELETE", ["workers", "identities", node]) => {
+            crate::node_identity::manage(c, node, &body).await?
+        }
         ("POST", ["workers", "ssh"]) => crate::ssh_worker::enroll(c, &body).await?,
         ("GET", ["workers", "ssh"]) => crate::ssh_worker::status(c, None).await?,
         ("GET", ["workers", "ssh", node]) => crate::ssh_worker::status(c, Some(node)).await?,
@@ -266,9 +268,7 @@ async fn node_control(c: &Call, node: &str, b: &V) -> Result<V> {
         .fetch_one(&mut *tx)
         .await?;
         if !ok {
-            return Err(Fault::conflict(
-                "仅 gVisor 执行节点可在 gVisor 池之间迁移",
-            ));
+            return Err(Fault::conflict("仅 gVisor 执行节点可在 gVisor 池之间迁移"));
         }
         let pinned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE node=$1 AND state<>'deleted')
             OR EXISTS(SELECT 1 FROM objects WHERE data->>'node'=$1 AND kind IN ('volume','snapshot'))")
@@ -286,6 +286,12 @@ async fn node_control(c: &Call, node: &str, b: &V) -> Result<V> {
     if let Some(shape) = b["limits"].as_object() {
         c.user.root()?;
         for (k, v) in shape {
+            // 分片与弹性余量属于节点调度策略，仅管理员可改；零值恢复默认行为。
+            if matches!(k.as_str(), "shard" | "reservePercent") {
+                let max = if k == "shard" { 255 } else { 90 };
+                limits[k] = json!(int(v, -1, 0, max)?);
+                continue;
+            }
             if !matches!(&**k, "active" | "cpuCount" | "memoryMB" | "diskSizeMB") {
                 return Err(Fault::bad("未知资源项"));
             }

@@ -34,10 +34,20 @@ cleanup(){
   "$bin" worker-down || ret=1
   "$bin" clean-test
   [[ ! -e "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE" ]]
+  if [[ $suite == failover ]]; then rm -f -- "$OPENSANDBOX_STATE/$OPENSANDBOX_NAMESPACE.recovery"; fi
   exit "$ret"
 }
 trap cleanup EXIT
+suite=fleet
+if [[ ${1:-} == scheduling ]]; then suite=scheduling; fi
+if [[ ${1:-} == failover ]]; then
+  : "${OPENSANDBOX_ARTIFACT_ENDPOINT:?跨节点验收需要共享制品存储}"
+  suite=failover
+  export OPENSANDBOX_RECOVERY_KEY_FILE="$OPENSANDBOX_STATE/$OPENSANDBOX_NAMESPACE.recovery"
+  openssl rand -hex 32 > "$OPENSANDBOX_RECOVERY_KEY_FILE"
+fi
+
 "$bin" worker-up 8>&-
 "$bin" api-up 8>&-
 OPENSANDBOX_PORT="$OPENSANDBOX_SECOND_PORT" "$bin" api-up 8>&-
-node tests/fleet.mjs 8>&-
+node "tests/$suite.mjs" 8>&-

@@ -57,22 +57,42 @@ pub(crate) async fn reserve(
     pool: Option<&str>,
     request: Option<&Config>,
 ) -> Result<Allocation> {
+    select(tx, owner, target, change, sid, pin, pool, request, None).await
+}
+
+async fn select(
+    tx: &mut Tx<'_>,
+    owner: (&str, &str),
+    target: Shape,
+    change: Change,
+    sid: &str,
+    pin: Option<&str>,
+    pool: Option<&str>,
+    request: Option<&Config>,
+    recovery: Option<&str>,
+) -> Result<Allocation> {
     // 先账号再节点，全入口锁序一致。不同账号可独立申请，只有同一节点上的预留互斥。
     let (account, team) = owner;
     let limits = account_lock(tx, account, true).await?;
     let live_request = change != Change::Paused;
     let opening = matches!(change, Change::Create | Change::Wake);
     // 创建、恢复按整机计入滚动窗口，运行中扩容只记新增核数，暂停时改规格推迟到恢复。
-    let growth = match change {
-        Change::Create | Change::Wake => target.cpu,
-        Change::Paused => 0.,
+    let (growth, memory_growth, disk_growth) = match change {
+        Change::Create | Change::Wake => (target.cpu, target.memory, target.disk),
+        Change::Paused => (0., 0, 0),
         Change::Live => {
-            let cpu: f64 = sqlx::query_scalar("SELECT cpu FROM sessions WHERE id=$1 AND team=$2")
-                .bind(sid)
-                .bind(team)
-                .fetch_one(&mut **tx)
-                .await?;
-            (target.cpu - cpu).max(0.)
+            let (cpu, memory, disk): (f64, i64, i64) = sqlx::query_as(
+                "SELECT cpu,memory_mb,disk_mb FROM sessions WHERE id=$1 AND team=$2",
+            )
+            .bind(sid)
+            .bind(team)
+            .fetch_one(&mut **tx)
+            .await?;
+            (
+                (target.cpu - cpu).max(0.),
+                (target.memory - memory).max(0),
+                (target.disk - disk).max(0),
+            )
         }
     };
     // 账号是所有工作区的硬总额，工作区只需再核对显式设置的分额。
@@ -113,13 +133,15 @@ pub(crate) async fn reserve(
         AND ($2::text IS NULL OR n.id=$2) AND n.mode='ready' AND p.mode='ready'
         AND (p.accounts='[]'::jsonb OR p.accounts ? $3) AND ($4::text IS NULL OR p.id=$4)
         AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE";
+    // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
     let nodes: Vec<String> = sqlx::query_scalar(&format!(
         "SELECT n.id {eligible}
         AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6)
-        ORDER BY EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
+        ORDER BY hashtextextended($7::text,coalesce((n.limits->>'shard')::bigint,0)) DESC,
+            EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
             WHERE e.node=n.id AND e.instance=n.instance AND e.team=$7 AND e.template=$8 AND e.build=$9
             AND e.revision=r.revision AND e.status='ready' AND e.touched>$10) DESC,
-            (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active),n.id"
+            (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active) DESC,n.id"
     ))
     .bind(now() - 15.)
     .bind(pin)
@@ -132,11 +154,24 @@ pub(crate) async fn reserve(
     .await?;
     let mut rejection = Fault::capacity();
     let mut missing_runtime = false;
-    for node in nodes {
-        let Some((port,cap,health,pool_id,image,instance))=sqlx::query_as::<_,(i32,V,V,String,String,String)>(
-            &format!("SELECT n.port,n.limits,n.health,n.pool,n.image,n.instance {eligible} FOR UPDATE OF n FOR SHARE OF p"))
-            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).fetch_optional(&mut **tx).await? else {continue};
+    // 首轮不等待其他副本正在预留的节点。只对跳过的节点再阻塞重验，避免把瞬时锁竞争误报为售罄。
+    let mut pending: std::collections::VecDeque<_> = nodes
+        .into_iter()
+        .map(|node| (node, pin.is_none()))
+        .collect();
+    while let Some((node, skip)) = pending.pop_front() {
+        // 候选失败时回滚保存点并释放行锁，避免两个分片按相反顺序遍历时互相等待。
+        let mut attempt = sqlx::Acquire::begin(&mut *tx).await?;
+        let tx = &mut attempt;
+        let lock = if skip { "SKIP LOCKED" } else { "" };
+        let Some((port,cap,health,pool_id,image,instance,ratios))=sqlx::query_as::<_,(i32,V,V,String,String,String,V)>(
+            &format!("SELECT n.port,n.limits,n.health,n.pool,n.image,n.instance,p.overcommit {eligible} FOR UPDATE OF n {lock} FOR SHARE OF p"))
+            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).fetch_optional(&mut **tx).await? else { if skip {pending.push_back((node,false));} continue};
         // 执行能力以节点最近一次心跳为准，连接探测不能替代运行时和镜像就绪检查。
+        // 接管只允许使用同一个显式配置的恢复密钥域。
+        if recovery.is_some_and(|key| health["recoveryDomain"].as_str() != Some(key)) {
+            continue;
+        }
         if health["runtimeAvailable"] == false {
             missing_runtime = true;
             continue;
@@ -145,7 +180,7 @@ pub(crate) async fn reserve(
             rejection.metric = Some("runtime".into());
             continue;
         }
-        if opening && !crate::placement::enough_memory(&health, target.memory) {
+        if memory_growth > 0 && !crate::placement::enough_memory(&health, memory_growth) {
             rejection.metric = Some("memoryMB".into());
             continue;
         }
@@ -159,10 +194,20 @@ pub(crate) async fn reserve(
             rejection.metric = Some("active".into());
             continue;
         }
-        if opening && free < MIN_FREE * (running + 1) as u64 {
+        // 真实存储余量不按超卖比放大，磁盘扩容也须保留每个在运行实例的恢复空间。
+        if (opening || disk_growth > 0)
+            && free < MIN_FREE * (running + 1) as u64 + disk_growth as u64 * MIB
+        {
             rejection.metric = Some("storageFree".into());
             continue;
         }
+        // 预留比例应用于超卖后的额度，真实资源下界和租户配额始终独立执行。
+        let cap = crate::pools::effective_limits(&cap, &ratios);
+        let factor = if change == Change::Create {
+            (100. - allowed(&cap, "reservePercent")) / 100.
+        } else {
+            1.
+        };
         if let Some((key, _, _)) = [
             ("cpuCount", c, target.cpu),
             ("memoryMB", m as f64, target.memory as f64),
@@ -170,14 +215,14 @@ pub(crate) async fn reserve(
         ]
         .iter()
         .find(|(key, used, add)| {
-            (if live_request { *used } else { 0. }) + *add > allowed(&cap, key)
+            (if live_request { *used } else { 0. }) + *add > allowed(&cap, key) * factor
         }) {
             rejection.metric = Some((*key).into());
             continue;
         }
         // 配置缺失时在提交准入与实例之前拒绝，避免生成没有可达执行进程的首单或预热领取。
         let worker = Endpoint::registered(&node, port, instance)?;
-        if growth > 0. {
+        if growth > 0. && recovery.is_none() {
             sqlx::query("INSERT INTO admissions(account,team,ts,cores,resize_sid) VALUES($1,$2,extract(epoch FROM clock_timestamp()),$3,$4)")
                 .bind(account)
                 .bind(team)
@@ -186,6 +231,7 @@ pub(crate) async fn reserve(
                 .execute(&mut **tx)
                 .await?;
         }
+        attempt.commit().await?;
         return Ok(Allocation {
             node,
             worker,
@@ -395,4 +441,79 @@ pub async fn change(
     Store::transition(&mut tx, s, state, event, rid, 0).await?;
     tx.commit().await?;
     Ok(())
+}
+
+// 只转移已停止的实例。新节点收到请求后仍走正常的 Wake 事务，届时才扣额和启动客体。
+pub async fn takeover(st: &Store, job: &crate::worker::Job, old: &str) -> Result<Endpoint> {
+    let offline = || Fault::worker("执行节点已失联，等待原节点恢复");
+    let mut s = st.get(&job.team, &job.sid).await?;
+    if s.node != old
+        || s.state != "paused"
+        || s.inflight
+        || s.expires <= now()
+        || !s.cfg.mounts.is_empty()
+        || s.cfg.source.is_some()
+        // 子任务输入和 OCI 应用挂载依赖源节点目录，检查点不包含这些只读文件。
+        || s.cfg.exclusive.starts_with("subtask:")
+        || s.cfg.artifact.is_some()
+        || s.cfg.trial
+        || s.cfg.warm.is_some()
+        || (job.op == "call"
+            && (!s.cfg.auto_wake
+                || s.disk_paused
+                || job.args["_runningOnly"] == true
+                || job.args.get("_fileLink").is_some()))
+        || !crate::builds::image::remote()
+        || s.cfg.pool.is_none()
+        || !s.checkpoint_hashes["manifest"].is_string()
+        || !s.checkpoint_hashes["work.enc"].is_string()
+        || (!s.disk_paused && !s.checkpoint_hashes["memory.enc"].is_string())
+    {
+        return Err(offline());
+    }
+    let key = s.checkpoint_hashes["recoveryDomain"]
+        .as_str()
+        .filter(|k| !k.is_empty())
+        .ok_or_else(offline)?;
+    let mut tx = st.db.begin().await?;
+    // 心跳超时可能只是进程暂停。必须取得同一任期锁，阻止原 Worker 重注册并发恢复。
+    let fenced: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(st.key(old))
+            .fetch_one(&mut *tx)
+            .await?;
+    if !fenced || sqlx::query_scalar::<_,bool>("SELECT heartbeat>$2 AND heartbeat>=extract(epoch FROM pg_postmaster_start_time()) FROM nodes WHERE id=$1")
+        .bind(old).bind(now()-15.).fetch_one(&mut *tx).await? {
+        return Err(offline());
+    }
+    let alloc = select(
+        &mut tx,
+        (&s.account, &s.team),
+        s.cfg.reserved_shape(),
+        Change::Wake,
+        &s.id,
+        None,
+        s.cfg.pool.as_deref(),
+        Some(&s.cfg),
+        Some(key),
+    )
+    .await?;
+    // 路由列和文档同事务切换，旧任期迟到的写入由 transition 的 revision 校验拒绝。
+    let moved=sqlx::query("UPDATE sessions SET node=$1 WHERE id=$2 AND team=$3 AND node=$4 AND revision=$5 AND state='paused' AND NOT active")
+        .bind(&alloc.node).bind(&s.id).bind(&s.team).bind(old).bind(s.revision).execute(&mut *tx).await?;
+    if moved.rows_affected() != 1 {
+        return Err(Fault::conflict("会话版本变化，请刷新"));
+    }
+    s.node = alloc.node;
+    Store::transition(
+        &mut tx,
+        &mut s,
+        "paused",
+        "checkpoint_takeover",
+        &job.rid,
+        0,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(alloc.worker)
 }

@@ -1,0 +1,80 @@
+x-tool: &tool
+  image: ${HA_TOOL_IMAGE:?}
+  restart: unless-stopped
+  tmpfs: [/tmp]
+x-dcs: &dcs
+  <<: *tool
+  entrypoint: [sh, -ec]
+  command:
+    - |
+      exec etcd --name "$$HOSTNAME" --data-dir /cluster/etcd \
+        --listen-peer-urls http://0.0.0.0:2380 --initial-advertise-peer-urls http://$$HOSTNAME:2380 \
+        --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://$$HOSTNAME:2379 \
+        --initial-cluster dcs1=http://dcs1:2380,dcs2=http://dcs2:2380,dcs3=http://dcs3:2380
+x-pg: &pg
+  <<: *tool
+  depends_on: [dcs1, dcs2, dcs3]
+  entrypoint: [sh, /patroni.sh]
+x-api: &api
+  image: ${OPENSANDBOX_IMAGE:?}
+  restart: unless-stopped
+  volumes: [app:/state:ro]
+  environment:
+    OPENSANDBOX_TLS_PORT: 0
+    OPENSANDBOX_API_BIND: 0.0.0.0
+    OPENSANDBOX_STATELESS_API: "1"
+    OPENSANDBOX_WORKER_ROUTES: '{"node-local":"worker"}'
+    OPENSANDBOX_CONFIG_DIR: /state
+services:
+  dcs1: {<<: *dcs, hostname: dcs1, volumes: [dcs1:/cluster]}
+  dcs2: {<<: *dcs, hostname: dcs2, volumes: [dcs2:/cluster]}
+  dcs3: {<<: *dcs, hostname: dcs3, volumes: [dcs3:/cluster]}
+  pg1: {<<: *pg, hostname: pg1, volumes: [pg1:/cluster, dbkeys:/keys:ro, ./patroni.sh:/patroni.sh:ro]}
+  pg2: {<<: *pg, hostname: pg2, volumes: [pg2:/cluster, dbkeys:/keys:ro, ./patroni.sh:/patroni.sh:ro]}
+  pg3: {<<: *pg, hostname: pg3, volumes: [pg3:/cluster, dbkeys:/keys:ro, ./patroni.sh:/patroni.sh:ro]}
+  proxy:
+    <<: *tool
+    entrypoint: [haproxy, -W, -db, -f, /proxy.cfg]
+    volumes: [./haproxy.cfg:/proxy.cfg:ro]
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: [redis-server, /config/redis.conf]
+    volumes: [cache:/config:ro, redis:/data]
+  api1: *api
+  api2: *api
+  init:
+    image: ${HA_TOOL_IMAGE}
+    user: root
+    entrypoint: [sh, /init.sh]
+    volumes: [app:/state, dbkeys:/keys, cache:/config, ./init.sh:/init.sh:ro]
+  migrate:
+    image: ${OPENSANDBOX_IMAGE}
+    volumes: [app:/state]
+    environment:
+      OPENSANDBOX_TLS_PORT: 0
+      OPENSANDBOX_STATE: /state
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        opensandbox serve &
+        pid=$$!
+        for i in $$(seq 1 60); do
+          if curl -fs http://127.0.0.1:18789/controlz >/dev/null; then kill -TERM $$pid; wait $$pid; exit 0; fi
+          kill -0 $$pid
+          sleep 1
+        done
+        exit 1
+networks:
+  default: {internal: true}
+volumes:
+  pg1: {}
+  pg2: {}
+  pg3: {}
+  dcs1: {}
+  dcs2: {}
+  dcs3: {}
+  app: {}
+  dbkeys: {}
+  cache: {}
+  redis: {}

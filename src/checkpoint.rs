@@ -4,7 +4,7 @@ pub mod remote;
 mod stream;
 use crate::{disk, model::*};
 use hmac::{Hmac, Mac};
-pub use keys::{command, prepare_worker};
+pub use keys::{command, domain, prepare_worker};
 use openssl::symm::{Cipher, decrypt_aead, encrypt_aead};
 use rand::{RngCore, rngs::OsRng};
 use serde_json::{Value as V, json};
