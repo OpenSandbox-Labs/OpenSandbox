@@ -4,6 +4,8 @@
 
 使用 Rust 1.95 或更高版本，检出本仓库。[SDK](../sdk/rust/) 依赖同一仓库中的[客户端](../client/)完成认证、TLS 和 Connect 消息封装。请保留两者的相对位置，在应用的 Cargo.toml 中按检出目录调整路径。
 
+发布后可在应用目录直接执行 `cargo add opensandbox-sdk`，无需检出源码。以下为本地开发配置。
+
 ```toml
 [dependencies]
 opensandbox-sdk = { path = "../OpenSandbox/sdk/rust" }

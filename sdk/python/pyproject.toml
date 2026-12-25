@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opensandbox-labs"
+version = "1.2.1"
+description = "Native Python client for OpenSandbox Labs"
+requires-python = ">=3.10"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
+readme = "README.md"
+
+[project.urls]
+Repository = "https://github.com/OpenSandbox-Labs/OpenSandbox"
+
+[tool.setuptools]
+py-modules = ["opensandbox"]

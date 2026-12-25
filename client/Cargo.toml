@@ -3,7 +3,9 @@ name = "opensandbox-client"
 version = "1.2.1"
 edition = "2024"
 rust-version = "1.95"
-publish = false
+description = "OpenSandbox Labs transport client and opensandboxctl CLI"
+repository = "https://github.com/OpenSandbox-Labs/OpenSandbox"
+license-file = "../LICENSE"
 
 [[bin]]
 name = "opensandboxctl"

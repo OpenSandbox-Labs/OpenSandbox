@@ -26,6 +26,17 @@
 - **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。
 - **开发与运维**。可使用 [E2B 兼容接口](docs/guides/e2b.zh-CN.md)或 [Python、TypeScript、Go、Rust 原生 SDK](sdk/README.zh-CN.md)。在控制台管理工作区配额，通过 Grafana 查看容量。
 
+### 安装原生 SDK
+
+[按语言选择一条命令，未发布的包可从源码运行。](sdk/README.zh-CN.md)
+
+```bash
+python -m pip install opensandbox-labs
+npm install @opensandbox-labs/sdk
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+cargo add opensandbox-sdk
+```
+
 ## 一条命令安装
 
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
