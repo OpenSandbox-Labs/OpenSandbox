@@ -6,13 +6,9 @@ The console and built-in manual default to Simplified Chinese for Chinese browse
 
 Run a sandbox on your own Ubuntu host, then control it from your laptop with the E2B JavaScript SDK. The server and the client can also run on the same machine.
 
-## Runtime capabilities
+This single-host example verifies that files and interpreter state survive a pause. [Cross-host recovery](platform.md) also requires another eligible host in the same pool, shared checkpoints and recovery keys.
 
-Use the E2B SDK with gVisor sandboxes. Cache OCI templates and prewarm blank instances for repeated tasks. Workers scale CPU and memory with demand. Idle sessions can freeze or save encrypted checkpoints, then resume with files and variables intact. The egress proxy injects credentials by rule. Compose stores templates and snapshots in MinIO.
-
-[Startup measurements](../tests/builds.mjs) on one Linux host took **406 ms on demand and 109 ms warm** with MinIO, and **675 ms on demand and 238 ms warm** with local storage. Each pair is a single run timed from the client’s create request to its response. Timing excludes pool preparation and the first command.
-
-[Roadmap](../README.md#roadmap)
+[Scaling and warm starts](implementation/runtime.md) · [Startup measurements](benchmarks/local.json) · [OCI templates](template-builds.md) · [Credential injection](networking.md) · [Native SDKs](../sdk/README.md) · [Operations](operations/README.md)
 
 ## Install the host
 

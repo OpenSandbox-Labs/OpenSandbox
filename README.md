@@ -1,12 +1,10 @@
 <a href="https://opensandbox-labs.github.io/OpenSandbox/"><img src="web/opensandbox.svg" alt="OpenSandbox" width="72"></a>
 
-# OpenSandbox
+# OpenSandbox — A self-hosted, serverless sandbox runtime for AI agents.
 
-English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json) · [Roadmap](#roadmap)
+English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json)
 
-The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
-
-OpenSandbox is a self-hosted sandbox runtime for AI agents. It runs commands and code in gVisor, gives each session a private workspace, and lets an agent reconnect after a pause. The control plane and worker are written in Rust.
+Run agent code in isolated gVisor sessions on your own Linux hosts. The Rust control plane schedules sessions across workers, which scale CPU and memory locally as demand changes.
 
 Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires no KVM.
 
@@ -14,16 +12,15 @@ Start with one Ubuntu machine. The default installer runs gVisor locally and use
 
 | Capability | How it works |
 | --- | --- |
-| **Warm starts** | Across 12 serial rounds on one gVisor host, median creation took **30.9 ms** and median time to first output was **90 ms** from the start of creation. |
-| **Serverless scaling** | Set CPU and memory limits. The worker adjusts resources to local demand, pauses idle sessions and wakes them on access. |
-| **Pause and resume** | Freeze processes for short waits. For longer pauses, encrypt memory and workspace data, release compute and reconnect with the same sandbox ID. |
-| **Isolation and credentials** | Run behind gVisor without KVM. The worker injects credentials into matching HTTP(S) requests so agent code can call services without holding the key. |
-| **E2B compatibility** | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. |
-| **Storage and operations** | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
+| [OCI templates](docs/template-builds.md) | Build from a Dockerfile or import a registry image, then prewarm blank sandboxes for that template. |
+| [Warm starts](docs/implementation/runtime.md) | Across 12 serial rounds on one gVisor host, median creation took **30.9 ms** and median time to first output was **90 ms** from the start of creation. |
+| [Serverless scaling](docs/implementation/runtime.md) | Set CPU and memory limits. The worker adjusts resources to local demand, pauses idle sessions and wakes them on access. |
+| [Pause and resume](docs/platform.md) | Freeze processes for short waits. For longer pauses, encrypt memory and workspace data and release compute. With shared checkpoints and recovery keys, an eligible host in the same pool can restore the session under its original ID. |
+| [Isolation and credentials](docs/networking.md) | Run behind gVisor without KVM. The worker injects credentials into matching HTTP(S) requests so agent code can call services without holding the key. |
+| [E2B compatibility](docs/sdk.md) | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. [Native clients](sdk/README.md) cover Python, TypeScript, Go and Rust. |
+| [Storage and operations](docs/operations/README.md) | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
 
 [Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results. [See all 36 observations](docs/benchmarks/local.json).
-
-[Native SDKs](sdk/README.md) · [Fleet operations](docs/platform.md) · [Networking](docs/networking.md) · [Template builds](docs/template-builds.md)
 
 ## Docker Compose
 
@@ -64,31 +61,6 @@ unset E2B_API_KEY
 ```
 
 Expected output is `count=3`. The [runnable example](tests/quickstart.mjs) releases its sandbox in a `finally` block. See the [compatibility matrix](protocol-support.json) for supported E2B operations and limitations.
-
-## Roadmap
-
-Checked items are available on `main`. Version targets are tentative. See [Releases](https://github.com/OpenSandbox-Labs/OpenSandbox/releases) for published builds.
-
-- [x] E2B SDK, CLI, gVisor isolation, terminal, files and persistent interpreters
-- [x] OCI templates, worker cache, warm pools and encrypted checkpoints in MinIO
-- [x] Serverless CPU and memory scaling, idle pause and automatic wake-up
-- [x] HTTP(S) egress rules, credential injection and authorized port previews
-- [x] Worker enrollment, workspace quotas, audit events, Prometheus and Grafana
-- [x] **v0.2** Transparent egress, TCP/UDP policies and DNS controls
-- [x] **v0.2** Connection pooling, HTTP/2, WebSocket, long-lived SSE and streaming uploads
-- [x] **v0.2** Bandwidth limits, traffic metering and per-session network diagnostics
-- [x] **v0.3** Build from Dockerfiles and import images from Docker Hub and OCI registries
-- [x] **v0.3** [Rust SDK](docs/sdk.md), CLI and [VS Code remote development](docs/vscode.md)
-- [x] **v0.4** On-demand takeover of paused remote checkpoints within a pool after worker loss
-- [x] **v0.4** [Pool overcommit, shard selection and packing](docs/scheduling.md), [replicated APIs and database failover](docs/ha.md)
-- [x] **v0.5** [Lazy mounts and layer reuse](docs/lazy.md), [incremental checkpoints, block deduplication and offline GC](docs/incremental.md)
-- [x] **v0.5** [Cold page reclamation and scaling cooldown](docs/memory-reclaim.md)
-- [x] **v0.6** Hybrid egress, DNS zones, live TCP and UDP rules and private workspace HTTP services
-- [x] **v0.7** Scanned and signed isolated builds, OCI root filesystems, community recipes, canary templates and Python, TypeScript, Go and Rust clients
-- [x] **v0.8** Periodic checkpoints, point-in-time restore, maintenance migration, JuiceFS mounts and snapshot quotas
-- [x] **v0.9** Bitmap scheduling, pressure-aware overcommit, capacity forecasts and resource savings
-- [x] **v1.0** Worker mTLS and reversible event migration across databases
-- [ ] **v1.0** Cross-host failure drills and a 72-hour endurance run
 
 ## [Technical documentation](docs/README.md)
 
