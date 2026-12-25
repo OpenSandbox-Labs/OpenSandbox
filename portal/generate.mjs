@@ -123,6 +123,11 @@ for (const zh of [false, true]) {
                 : all
             const [relative, hash] = url.split('#')
             const target = path.join(path.dirname(file), relative)
+            if (target.startsWith('docs/diagrams/') && target.endsWith('.svg')) {
+              const asset = '/' + path.basename(target)
+              fs.copyFileSync('../' + target, 'generated/public' + asset)
+              return '](' + asset + ')'
+            }
             let link =
               target === 'docs/reference/openapi.json'
                 ? '/openapi.json'
@@ -155,6 +160,7 @@ for (const zh of [false, true]) {
           })
       })
       .join('')
+      .replace(/^!\[([^\]]+)\]\((\/[\w.-]+\.svg)\)$/gm, '[![$1]($2)]($2)')
     fs.mkdirSync('generated' + path.dirname(route), { recursive: true })
     const meta = '---\nsource: ' + JSON.stringify(file) + '\n'
     fs.writeFileSync(

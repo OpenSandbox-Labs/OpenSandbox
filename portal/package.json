@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node generate.mjs && vitepress build && node verify.mjs",
+    "build": "node diagrams.mjs --check && node generate.mjs && vitepress build && node verify.mjs",
     "dev": "node generate.mjs && vitepress dev"
   },
   "dependencies": {

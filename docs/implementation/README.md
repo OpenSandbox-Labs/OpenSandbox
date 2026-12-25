@@ -4,22 +4,11 @@
 
 An agent can create a sandbox through one API replica and use it through another. Both replicas look up the same session in PostgreSQL. The worker that owns the session runs the guest and holds its local files. Replacing an API replica therefore has a different recovery cost from replacing a worker.
 
-```mermaid
-flowchart LR
-    C["E2B client"] --> A["Rust API replica"]
-    A --> S["Scheduler"]
-    S --> P[("PostgreSQL")]
-    A --> P
-    A --> R[("Redis")]
-    A -->|"Job"| W["Rust worker"]
-    W -->|"Heartbeat and state"| P
-    W --> G["gVisor guest"]
-    G --> D[("Workspace")]
-```
+## Follow a create request
+
+![Architecture](../diagrams/routing.svg)
 
 The scheduler runs inside the service. The diagram shows logical responsibilities. The [single-host install](../quickstart.md) places the API and worker on one Linux host. gVisor avoids a KVM dependency. A deployment with separate API replicas needs shared credentials and a configured private route to each worker.
-
-## Follow a create request
 
 1. The [gateway](../../src/gateway.rs) authenticates the caller and dispatches `POST /sandboxes` to the [E2B adapter](../../src/e2b.rs). A qualified snapshot name resolves within the caller's workspace. The [catalog](../../src/catalog.rs) resolves the requested configuration before allocation.
 2. The [scheduler](../../src/scheduler.rs) checks for a previous create, validates placement constraints and can claim a matching prewarmed sandbox. On a cold start it reserves capacity, writes an active `starting` session and records the `scheduled` event in one transaction.

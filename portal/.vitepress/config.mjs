@@ -14,6 +14,7 @@ function locale(zh) {
           text: zh ? '用户手册' : 'User guide',
           link: root + 'manual/prepare.html',
         },
+        { text: zh ? '技术文档' : 'Architecture', link: root + 'architecture/' },
         { text: zh ? '运维' : 'Operations', link: root + 'operations/' },
         {
           text: 'v1.2',

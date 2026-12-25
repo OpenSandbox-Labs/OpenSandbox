@@ -64,7 +64,9 @@ unset E2B_API_KEY
 
 ## 系统架构
 
-<img src="site/runtime.svg" alt="OpenSandbox 运行时架构" width="640">
+[技术文档](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/architecture/) · [用户手册](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/prepare.html)
+
+<img src="docs/diagrams/overview.zh-CN.svg" alt="OpenSandbox 运行时架构" width="900">
 
 Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
 
