@@ -78,3 +78,20 @@ for (const [name, ids] of Object.entries(sections)) {
     }
   }
 }
+
+// 官网特性卡必须直达双语技术章节，避免页面存在但链接落在教程或页首。
+const home = fs.readFileSync('../../../site/index.html', 'utf8')
+const cards = [...home.matchAll(/<article>.*?<h3><a href="\.\/docs\/([^"]+)"/g)]
+assert.equal(cards.length, 9)
+const targetsByName = new Set()
+for (const [, link] of cards) {
+  const [path, id] = link.split('#')
+  assert.match(id, /^topic-/)
+  assert.doesNotMatch(path, /^(manual|guides)\//)
+  for (const prefix of ['', 'zh/']) {
+    const html = fs.readFileSync(prefix + path + (path.endsWith('/') ? 'index.html' : ''), 'utf8')
+    assert.ok(html.includes('id="' + id + '"'), prefix + link)
+  }
+  targetsByName.add(link)
+}
+assert.equal(targetsByName.size, cards.length)

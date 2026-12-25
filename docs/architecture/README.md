@@ -26,6 +26,10 @@ flowchart TB
 
 The [gateway](../../src/gateway.rs) and [E2B adapter](../../src/e2b.rs) handle requests. The scheduler runs inside the service. PostgreSQL holds reservations and ownership. Redis holds short-lived data such as single-use credentials. The [worker](../../src/worker.rs) owns live processes. These are logical boundaries even on a [single host](../quickstart.md).
 
+## Technical documentation
+
+[Request routing and concurrency](../implementation/README.md) · [Scaling and suspension](../implementation/runtime.md) · [Image distribution](../lazy.md) · [Pools and scheduling](../scheduling.md)
+
 ## Create and retry
 
 ```mermaid
@@ -104,3 +108,44 @@ flowchart LR
 ```
 
 By default `--network=none` leaves only loopback. The worker can bridge an authorized port through guest exec pipes. This does not grant outbound access. For HTTP destinations the [proxy](../../src/outbound/proxy.rs) applies [policy](../../src/outbound/policy.rs). Transparent IPv4 uses `--network=sandbox` on configured workers, bypasses seed restore and excludes full memory checkpoints. Choose the [network mode](../networking.md) before designing the resume path.
+
+## Credential injection at the proxy
+
+An agent that can run shell commands can print its environment. Keep upstream credentials in the gateway policy instead. A client can send an unsigned request or a placeholder. The worker proxy builds the authenticated request on the host.
+
+```mermaid
+flowchart LR
+    G[Guest request] --> D{Destination allowed?}
+    D -->|No| X[Reject]
+    D -->|Yes| H[Validate host and port]
+    H --> T[Rewrite headers]
+    P[Destination rules] --> T
+    T --> U[Upstream service]
+```
+
+The [proxy](../../src/outbound/proxy.rs) checks the target against the request authority and removes hop-by-hop headers. A [destination rule](../../src/outbound/policy.rs) can replace a placeholder inside a header or overwrite the entire field. A rule for a specific port takes precedence over the host rule. Injecting a header does not grant network access.
+
+A trusted destination matters. An upstream that echoes headers can return the secret to the guest. Use a scoped credential and verified HTTPS, and exclude debugging endpoints. See [network modes](../networking.md) for the difference between proxied and transparent traffic.
+
+## Recovery after worker loss
+
+The [recovery controller](../../src/recovery.rs) records a recovery point by pausing an eligible session, persisting its checkpoint and resuming it. A busy guest defers capture. A point records the generation, hashes and resource shape. The controller retains up to three points per session.
+
+```mermaid
+flowchart LR
+    A[Original worker] -->|Encrypted checkpoint| S[(Object storage)]
+    A -->|Generation and hashes| P[(PostgreSQL)]
+    R[Recovery controller] -->|Check heartbeat and ownership| P
+    R -->|Relocate| B[Replacement worker]
+    S -->|Verify and restore| B
+```
+
+After 15 seconds without a worker heartbeat, the controller considers running sessions with saved points and no in-flight request. The scheduler arbitrates ownership before sending a connect job to the replacement. Both hosts need compatible runtime artifacts, shared storage and the same recovery key domain. The heartbeat threshold is only the start of detection. Placement, transfer and restore take additional time.
+
+Writes after the selected point may be lost. The service does not replay an ambiguous command. Check external side effects before retrying. See [checkpoint storage](../incremental.md) and the [automatic takeover test](../../tests/auto-takeover.mjs).
+
+## From a request to a dashboard
+
+The [exporter](../../src/exporter.rs) groups session records by state and requests by outcome. It reads timing fields from recorded request traces and computes the 95th percentile for each phase. Prometheus scrapes these series. Grafana displays the time history.
+
+Compare `opensandbox_request_stage_ms` for `queue`, `startup`, `wake` and `execute`. Rising queue times point to placement or capacity pressure. Rising wake times warrant checking checkpoint transfer and restore. These percentiles can come from different requests, so adding them does not give end-to-end P95. Follow one request ID in the [diagnostics guide](../diagnostics.md) and check [alert delivery](../operations/README.md).

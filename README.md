@@ -64,6 +64,8 @@ Try the [pause and reconnect example](tests/quickstart.mjs) to verify that files
 
 ## Architecture
 
+[Technical documentation](https://opensandbox-labs.github.io/OpenSandbox/docs/architecture/) · [User guide](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/prepare.html)
+
 <img src="site/runtime.svg" alt="OpenSandbox runtime architecture" width="640">
 
 The Rust control plane schedules sessions across workers. Each worker runs gVisor sandboxes with a read-only root and a private workspace. The default work disk uses tmpfs, so export important files before deleting a sandbox. Recovery on another eligible worker in the same pool requires shared checkpoints and recovery keys.
