@@ -83,6 +83,7 @@ stage() {
       curl -fsSL --retry 3 "https://github.com/$repo/releases/download/$version/$file" -o "$tmp/$file"
     fi
   done
+  wait "$dep_pid"
   hash=$(awk 'NR==1 {print $1}' "$tmp/$archive.sha256")
   [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail '校验和格式错误'
   printf '%s  %s\n' "$hash" "$tmp/$archive" | sha256sum -c -
@@ -115,6 +116,11 @@ stage() {
       rm -rf ".cache/$tree"
       ln -s "$shared" ".cache/$tree"
     done
+    # 控制面不挂载宿主机目录，校验发行包后再声明完整的模板能力。
+    for tool in usr/bin/java usr/bin/go opt/browser/chrome-headless-shell; do
+      test -x ".cache/images/$digest/$tool"
+    done
+    printf 'OPENSANDBOX_PREBUILT=1\nOPENSANDBOX_IMAGE=opensandbox-release:%s\n' "$version" >.env
     image=${OPENSANDBOX_RELEASE_IMAGE:-opensandboxlabs/opensandbox:$version}
     if [[ -z ${OPENSANDBOX_RELEASE_IMAGE:-} ]]; then docker pull "$image"; fi
     # 按镜像 ID 保存，避免标签漂移导致回滚时误用新镜像。
@@ -135,10 +141,13 @@ activate() {
   export OPENSANDBOX_IMAGE="opensandbox-release:${1##*/}"
   systemctl stop "$service"
   link_release "$1" current
-  docker compose up -d --no-build
+  docker compose up -d --no-build </dev/null
   systemctl start "$service"
   for ((i=0;i<90;i++)); do
-    if systemctl is-active --quiet "$service" && curl -fs --max-time 3 "http://127.0.0.1:${OPENSANDBOX_PORT:-18789}/readyz" >/dev/null; then return 0; fi
+    # 已纳管的远端节点可以让 API 提前就绪，切换版本时必须单独核验本机。
+    if systemctl is-active --quiet "$service" &&
+      curl -fs --max-time 3 "http://127.0.0.1:${OPENSANDBOX_WORKER_PORT:-18790}/readyz" >/dev/null &&
+      curl -fs --max-time 3 "http://127.0.0.1:${OPENSANDBOX_PORT:-18789}/readyz" >/dev/null; then return 0; fi
     sleep 2
   done
   fail '就绪检查失败'
@@ -158,8 +167,12 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
-dependencies
-if [[ $action != rollback && ! -d $target ]]; then stage; fi
+if [[ $action != rollback && ! -d $target ]]; then
+  # 并行准备制品与宿主依赖，防止 apt 读取管道里尚未执行的脚本。
+  dependencies </dev/null &
+  dep_pid=$!
+  stage
+fi
 test -s "$target/.release-image"
 touch "$config"
 mkdir -p "$OPENSANDBOX_STATE"
@@ -189,6 +202,18 @@ systemctl enable "$service"
 # 切换只替换程序。Compose 项目及其命名卷和宿主工作盘沿用原路径。
 switching=1
 activate "$target"
+# 首装用短时实例校验真实挂载和执行环境，不能只依赖节点心跳。
+if [[ -z $current || ! -x /usr/local/sbin/opensandbox-release ]]; then
+  endpoint="http://127.0.0.1:${OPENSANDBOX_PORT:-18789}/sandboxes"
+  probe() {
+    local key
+    key=$(docker compose exec -T api cat /state/demo.key </dev/null)
+    printf 'X-API-Key: %s\n' "$key" | curl -fsS --max-time 45 -H @- "$@"
+  }
+  sid=$(probe -H 'Content-Type: application/json' -d '{"templateID":"python","timeout":30,"autoPause":false}' "$endpoint" | jq -er '.sandboxID')
+  [[ $sid =~ ^rl-[a-zA-Z0-9_-]+$ ]]
+  probe -X DELETE "$endpoint/$sid" >/dev/null
+fi
 install -m 755 deploy/install-release.sh /usr/local/sbin/opensandbox-release
 if [[ -n $current && $current != "$target" ]]; then link_release "$current" previous; fi
 switching=0

@@ -13,17 +13,20 @@ use serde_json::{Value as V, json};
 const START: &str = "mkdir -p public downloads && chmod 0710 . && chmod 0770 downloads && exec /bin/busybox httpd -f -p 127.0.0.1:8000 -h public";
 
 pub fn template() -> Option<V> {
-    let cache = crate::store::home().join(".cache");
-    let image = std::fs::read_to_string(cache.join("image")).ok()?;
-    let id = image.trim();
-    if !safe_id(id)
-        || !cache
-            .join("images")
-            .join(id)
-            .join("opt/browser/chrome-headless-shell")
-            .is_file()
-    {
-        return None;
+    // 发行包在安装时核验浏览器，Compose API 无需访问 Worker 的文件系统。
+    if std::env::var("OPENSANDBOX_PREBUILT").as_deref() != Ok("1") {
+        let cache = crate::store::home().join(".cache");
+        let image = std::fs::read_to_string(cache.join("image")).ok()?;
+        let id = image.trim();
+        if !safe_id(id)
+            || !cache
+                .join("images")
+                .join(id)
+                .join("opt/browser/chrome-headless-shell")
+                .is_file()
+        {
+            return None;
+        }
     }
     Some(
         json!({"id":"browser","name":"browser","title":"Chromium 浏览器","group":"Web",

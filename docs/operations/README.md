@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [简体中文](README.zh-CN.md)
 
-Run from the repository root on the installed Linux host. Preserve deployment state path, namespace and port overrides. Examples use host defaults. For containers check [Compose mappings](../compose.md).
+For the Compose release use the [release commands](../quickstart.md#operate-the-host). The `./opensandbox` commands below target native installations. Run from the repository root on the installed Linux host. Preserve deployment state path, namespace and port overrides. Examples use host defaults. For containers check [Compose mappings](../compose.md).
 
 ## Shift checks
 

@@ -24,34 +24,16 @@
 
 ## 使用 Docker Compose 快速入门
 
-**推荐使用 Docker Compose 部署。** Compose 启动 API、用户控制台、管理控制台、PostgreSQL、Redis、MinIO 和监控组件。同一台 Linux 主机上的 gVisor Worker 负责执行沙箱任务。
-
-在已安装 Docker Engine 和 Compose v2.40 或更高版本的 Ubuntu 24.04 x86-64 主机上，打开终端 1。
+推荐在独立的 Ubuntu 24.04 x86-64 服务器上使用 Docker Compose。安装器启动控制面、存储与监控组件，并将预编译的 gVisor Worker 注册为系统服务。无需安装 Rust 或开启 KVM。
 
 ```bash
-git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
-cd OpenSandbox
-echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
-docker pull opensandboxlabs/opensandbox:v1.0
-docker compose up -d --no-build --wait
-curl -fsS http://127.0.0.1:18789/controlz
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1
+sudo opensandbox-release admin
 ```
 
-在同一台主机的终端 2 启动 Worker，保持终端开启。
+在浏览器中打开一次性链接，按向导创建管理员令牌、工作区和 API Key。可直接使用 Python、Node.js、Java、Go 和 Chromium 模板。
 
-```bash
-cd OpenSandbox
-sudo bash install.sh compose-worker
-```
-
-回到终端 1，确认 Worker 就绪后打开登录链接。
-
-```bash
-curl -fsS http://127.0.0.1:18789/readyz
-docker compose exec api opensandbox link
-```
-
-[快速入门与 SSH 访问](docs/quickstart.zh-CN.md) · [Compose 配置](docs/compose.zh-CN.md) · [原生安装与远程节点](docs/deployment/README.zh-CN.md#b-原生安装)
+[安装、SSH 扩容与版本回滚](docs/quickstart.zh-CN.md) · [从源码部署](docs/compose.zh-CN.md) · [Playground](https://opensandbox-labs.github.io/OpenSandbox/#playground)
 
 ## 使用 E2B SDK 执行任务
 

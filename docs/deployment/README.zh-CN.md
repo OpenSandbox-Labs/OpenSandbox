@@ -6,11 +6,11 @@
 
 | 目标 | 部署方式 | 执行边界 |
 | --- | --- | --- |
-| 首次运行（推荐） | Compose + 宿主机 Worker | 单机 MinIO，单独管理前台 Worker |
-| 通过 SSH 扩容 | 原生安装 | API 和 gVisor Worker 在宿主机运行，PostgreSQL 和 Redis 由 Compose 启动 |
+| 首次运行与 SSH 扩容（推荐） | [Compose 发行版](../quickstart.zh-CN.md) | 单机 MinIO、systemd 管理的宿主机 Worker，可增加远程 Worker |
+| 宿主机运行 API | 原生安装 | API 和 gVisor Worker 在宿主机运行，PostgreSQL 和 Redis 由 Compose 启动 |
 | 演练数据库故障切换 | [高可用实验](../ha.zh-CN.md) | 独立管控层，不发布宿主机端口，也不提供执行节点 |
 
-每台机器只选一种安装方式。服务端与客户端检出同一版本，命令均在仓库根目录执行。建议使用独立的 Ubuntu 24.04 x86-64 主机，具备 systemd、sudo 权限和外网访问能力，预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。gVisor 无需 KVM。确认下方输出含 cpu、memory 和 pids。选择 Compose 方案时先准备 Docker Engine 和 Compose v2.40 及以上版本。
+每台机器只选一种安装方式。源码部署时，服务端与客户端检出同一版本，命令均在仓库根目录执行。建议使用独立的 Ubuntu 24.04 x86-64 主机，具备 systemd、sudo 权限和外网访问能力，预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。gVisor 无需 KVM。确认下方输出含 cpu、memory 和 pids。从源码启动 Compose时先准备 Docker Engine 和 Compose v2.40 及以上版本。
 
 ```bash
 cat /sys/fs/cgroup/cgroup.controllers
@@ -18,7 +18,7 @@ cat /sys/fs/cgroup/cgroup.controllers
 
 ## A. Compose 与宿主机 Worker
 
-使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
+以下源码构建仅供开发使用，请在独立主机上操作。 使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
 
 ```bash
 export OPENSANDBOX_IMAGE=opensandbox:local

@@ -4,7 +4,7 @@
 
 使用专用 x86-64 Linux 主机，安装 Docker Engine 和 Compose v2.40 或更高版本，至少准备 8 GiB 内存。在与发行版本匹配的检出目录中运行命令。服务使用 Linux 宿主网络，监听回环地址。PostgreSQL、Redis 和 MinIO 仅向回环地址发布端口。请勿在默认端口上同时运行原生安装服务。
 
-推荐直接使用 [Docker Hub 发行镜像](quickstart.zh-CN.md)，按快速入门启动控制面和本机 Worker。需要修改源码时，再使用下方构建方式。
+按 [v1.1 发行版快速入门](quickstart.zh-CN.md)完成安装、网页初始化和 SSH 扩容。发行版目录为 `/opt/opensandbox/current`，配置文件为 `/etc/opensandbox/opensandbox.env`，Worker 状态保存在 `/var/lib/opensandbox/compose-worker`。下文源码目录和前台 Worker 命令仅用于源码部署。
 
 ## 从源码构建
 
@@ -41,7 +41,7 @@ bash tests/compose.sh
 sudo bash install.sh compose-worker
 ```
 
-等待 `curl -fsS http://127.0.0.1:18789/readyz` 显示在线 Worker，再按 [SDK 快速入门](quickstart.zh-CN.md#运行-sdk-示例)操作。此模式支持本机 Worker。通过 SSH 注册 Worker 请采用原生部署。禁止向 API 暴露 Docker 套接字。
+等待 `curl -fsS http://127.0.0.1:18789/readyz` 显示在线 Worker，再按 [SDK 快速入门](quickstart.zh-CN.md#运行-sdk-示例)操作。禁止向 API 暴露 Docker 套接字。
 
 ## 制品存储
 

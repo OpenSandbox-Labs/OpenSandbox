@@ -29,7 +29,7 @@ pub fn builtins() -> Vec<V> {
             "mkdir -p public; echo 'Ready' > public/index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000 -h public",
             "wget -qO- http://127.0.0.1:8000/"),
     ].into_iter().filter(|(key,..)| match *key {
-        "java" | "go" => root.as_ref().is_some_and(|dir| dir.join(key).is_file()),
+        "java" | "go" => std::env::var("OPENSANDBOX_PREBUILT").as_deref() == Ok("1") || root.as_ref().is_some_and(|dir| dir.join(key).is_file()),
         _ => true,
     }).map(|(key,title,group,description,start,ready)|merge(
         if matches!(key,"java"|"go") { json!({"cpuCount":1,"memoryMB":768,"diskSizeMB":256}) } else { Shape::default().value() },

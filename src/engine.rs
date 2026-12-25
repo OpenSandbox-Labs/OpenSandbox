@@ -356,7 +356,8 @@ impl Engine {
         if !safe_id(&s.id) || !s.id.starts_with("rl-") || !safe_id(&c.image) {
             return Err(Fault::bad("无效的运行标识"));
         }
-        let image = self.cache.join("images").join(&c.image);
+        // runsc 校验挂载目标的真实路径，跨版本共享的镜像目录是符号链接。
+        let image = self.cache.join("images").canonicalize()?.join(&c.image);
         if !image.is_dir() {
             return Err(Fault::worker("节点缺少指定版本的镜像"));
         }

@@ -17,7 +17,7 @@
 </nav></header>
 <main>
 <section class="hero">
-<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.0"><i></i> v1.0 <span>↗</span></a>
+<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.1"><i></i> v1.1 <span>↗</span></a>
 <h1>OpenSandbox — <span>A self-hosted, <em>serverless</em> sandbox runtime for AI agents.</span></h1>
 <p>Run code on your Linux hosts. Scale each session with demand and resume work from an encrypted checkpoint.</p>
 <div class="actions"><a class="primary" href="#start">Get started <span>→</span></a><a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md">Read the docs ↗</a></div></div>
@@ -53,19 +53,14 @@ console.log('Total:', total)</textarea>
 <iframe hidden sandbox="allow-scripts" referrerpolicy="no-referrer" id="runner" title="JavaScript runner"></iframe>
 </section>
 <script type="module" src="playground.js"></script>
-<section id="start"><div><h2>Quickstart</h2><p>We recommend Docker Compose v2.40+ on Ubuntu 24.04 x86-64. In a second terminal, start a gVisor worker from the same checkout.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/compose.md">Deployment guide ↗</a> · <a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md#run-the-sdk-example">Create an API key ↗</a></div>
-<div class="terminal"><div class="tabs"><button aria-pressed="true">Control plane</button><button aria-pressed="false">Worker</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
-<pre><code>git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+<section id="start"><div><h2>Quickstart</h2><p>Install Docker Compose services and a prebuilt gVisor worker on Ubuntu 24.04 x86-64. Choose Python, Node.js, Java, Go or Chromium.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md">Deployment guide ↗</a> · <a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md#run-the-sdk-example">Create an API key ↗</a></div>
+<div class="terminal"><div class="tabs"><button aria-pressed="true">Install</button><button aria-pressed="false">First login</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1</code></pre>
+<pre hidden><code>sudo opensandbox-release admin
+# Open the private link and save your workspace API key.</code></pre>
+<pre hidden><code># On the client with Node.js 22+ and port 18789 forwarded
+git clone --branch v1.1 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' &gt;&gt; .env
-docker pull opensandboxlabs/opensandbox:v1.0
-docker compose up -d --no-build --wait
-curl -fsS http://127.0.0.1:18789/controlz</code></pre>
-<pre hidden><code>cd OpenSandbox
-sudo bash install.sh compose-worker</code></pre>
-<pre hidden><code># Back in terminal 1, create an API key using the link below.
-curl -fsS http://127.0.0.1:18789/readyz
-docker compose exec api opensandbox link
 read -rsp "Workspace API key: " E2B_API_KEY &amp;&amp; echo
 export E2B_API_KEY
 npm ci --prefix tests --ignore-scripts
