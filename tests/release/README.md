@@ -37,3 +37,11 @@ Open the resulting HTML locally to filter by module, text, or unresolved results
 | Endurance | [Workload and thresholds](../../docs/endurance.md) |
 
 See [fleet operations](../../docs/platform.md) for prerequisites. A same-host two-worker test cannot certify a physical host outage. The online GC test uses real PostgreSQL and MinIO with a test clock advanced by 25 hours. The production CLI always uses the system clock. SMTP loopback tests do not certify public email delivery.
+
+## External acceptance
+
+Use dedicated resources. Keep the log and stage summary with the matching run and retain failed attempts separately.
+
+- **gmail-live**. Configure a Gmail sender on an isolated deployment. Request a login code for a controlled inbox. Match the time, recipient and subject. Record `PASS Gmail 验证码投递且收件箱已确认` only after the recipient or inbox confirms delivery. Record the time and confirmation method, never the code. Test namespaces use loopback mail and cannot satisfy this check.
+- **ssh-fleet**. Prepare a disposable Ubuntu worker. Independently verify its address and SSH host key. Keep a mode-0600 JSON file with `ip`, `port`, `username` and `password` outside the repository. Set `OPENSANDBOX_SSH_FILE` to its path and `OPENSANDBOX_DISPOSABLE_SSH_IP` to the verified IPv4 address. Run `bash tests/accept.sh ssh-fleet`. This installs services, pauses scheduling and disconnects the test tunnel. Destroy the host and credentials after the drills.
+- **physical-takeover**. Use two dedicated hosts in separate failure domains. On the receiving host, place the source instance ID, IPv4 address, SSH key, verified host key and receiving instance ID in `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`. Restrict access to the operator. Run `bash tests/physical-takeover.sh` after the SSH drill with the verified image cache still available. The script starts a private object store. For each power request in `.cache/physical-<source ID>/`, check the instance against your disposable inventory, stop or start it out of band, wait for the cloud status, then copy the corresponding `.request` to `.ack`. Never acknowledge a simulated outage.

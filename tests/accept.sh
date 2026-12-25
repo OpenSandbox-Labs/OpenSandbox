@@ -11,6 +11,14 @@ case "${1:-all}" in
   list) printf '%s\n' "${core[@]}"; exit ;;
   all) for suite in "${core[@]}"; do bash tests/accept.sh "$suite"; done; exit ;;
 esac
+# SSH 安装会改写目标机的 systemd 服务，必须单独指定可销毁的目标，不加入 all。
+if [[ "$1" = ssh-fleet ]]; then
+  [[ -n "${OPENSANDBOX_SSH_FILE:-}" && -n "${OPENSANDBOX_DISPOSABLE_SSH_IP:-}" ]] || {
+    echo "请提供专用可销毁 Worker 的 SSH 文件及独立确认的 IPv4 地址" >&2; exit 2;
+  }
+  export OPENSANDBOX_EXECUTOR=local OPENSANDBOX_STATELESS_API=0
+  unset OPENSANDBOX_SSH_DUPLICATE OPENSANDBOX_SSH_TEST_POOL OPENSANDBOX_SSH_NODE
+fi
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)"
 export OPENSANDBOX_PORT=19787 OPENSANDBOX_WORKER_PORT=19790 OPENSANDBOX_TLS_PORT=19443 OPENSANDBOX_SECOND_PORT=19789 OPENSANDBOX_TEST_SMTP=19793
 # 分支回归使用不同端口段。共享同一执行节点时仍按状态目录互斥。
@@ -52,6 +60,7 @@ fi
 second api-up 8>&-
 case "$1" in
   warm-scale) node tests/warm-scale.mjs ;;
+  ssh-fleet) bash tests/ssh-fleet.sh ;;
   ssh-policy) unset OPENSANDBOX_SSH_FILE OPENSANDBOX_SSH_DUPLICATE; node tests/ssh-policy.mjs; node tests/ssh-web.mjs ;;
   image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
   language|identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;

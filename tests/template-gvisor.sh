@@ -41,3 +41,4 @@ echo '{"op":"code","code":"import sys, ssl, sqlite3; print(sys.version)"}' |
   r exec --user=1000:1000 "$name" /bin/opensandbox-guest |
   jq -e '.failed==false and any(.events[];.type=="stdout" and (.text|startswith("3.12.16")))'
 echo "通过 gVisor 只读根目录、应用文件检查与 Python 执行 $id"
+bash tests/template-proof.sh "$id"
