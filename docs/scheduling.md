@@ -18,6 +18,8 @@ Replace example revisions with current values. Pool changes and limits require i
 
 ## How placement works
 
+![Architecture](./diagrams/placement.svg)
+
 1. PostgreSQL checks account and workspace quotas. Explicit poolID restricts placement to that authorized pool even at capacity. Otherwise any available authorized pool is eligible. The instance records the selected pool. Volume, snapshot and local artifact affinity still apply.
 2. Node shard is an integer from 0 to 255, default 0. PostgreSQL hashes workspace ID and shard number to rank shards consistently across API replicas, highest first. Failure, lock contention or insufficient capacity can shift placement to another eligible shard. Authorization and quotas enforce tenant isolation.
 3. Within a shard, prefer nodes caching the current image version, then pack by descending active instance count with node ID as tiebreaker. This leaves idle nodes available for draining. Existing processes stay in place.

@@ -21,7 +21,7 @@
 <h1>OpenSandbox — <span>A self-hosted, <em>serverless</em> sandbox runtime for AI agents.</span></h1>
 <p>Run code on your Linux hosts. Scale each session with demand and resume work from an encrypted checkpoint.</p>
 <div class="actions"><a class="primary" href="#start">Get started <span>→</span></a><a href="./docs/quickstart.html">Read the docs ↗</a></div></div>
-<figure><img src="runtime.svg" alt="An isolated execution environment above the gVisor and Linux host layers."></figure>
+<figure><a href="./docs/architecture/"><img src="./docs/overview.svg" alt="OpenSandbox control plane, shared state, Linux workers and observability"></a></figure>
 </section>
 <section id="features"><h2 id="runtime">Core features</h2>
 <div class="measure"><strong>30.9 ms</strong><div><b>Median warm start</b><p>In 12 serial rounds on one gVisor host, warm creation took 44.3 ms at P95. Median time from SDK create to first output was 90 ms. Timings exclude pool preparation. <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/local-startup.mjs">Reproduce the test ↗</a> · <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json">Raw samples ↗</a></p></div></div>

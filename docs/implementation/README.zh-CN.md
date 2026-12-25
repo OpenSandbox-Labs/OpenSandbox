@@ -4,22 +4,11 @@
 
 Agent 可以在一个 API 副本上创建沙箱，再通过另一个副本操作它。两个副本都从 PostgreSQL 查询同一条会话记录。负责该会话的 Worker 运行沙箱进程并持有本地文件。因此，更换 API 副本和恢复执行节点需要处理的状态不同。
 
-```mermaid
-flowchart LR
-    C["E2B 客户端"] --> A["Rust API 副本"]
-    A --> S["调度器"]
-    S --> P[("PostgreSQL")]
-    A --> P
-    A --> R[("Redis")]
-    A -->|"任务"| W["Rust Worker"]
-    W -->|"心跳和状态"| P
-    W --> G["gVisor 沙箱"]
-    G --> D[("工作盘")]
-```
+## 从创建到执行
+
+![技术架构](../diagrams/routing.zh-CN.svg)
 
 图中按职责划分组件，调度器在服务进程内运行。[单机安装](../quickstart.zh-CN.md)将 API 和 Worker 部署在同一台 Linux 主机上，使用 gVisor 可以免去 KVM 依赖。独立部署多个 API 副本时，各副本需要共享凭据，并配置到各 Worker 的私网路由。
-
-## 从创建到执行
 
 1. [网关](../../src/gateway.rs)验证调用者身份，将 `POST /sandboxes` 交给 [E2B 适配层](../../src/e2b.rs)。如果指定快照全名，只在当前工作区查找。[资源目录](../../src/catalog.rs)先解析出运行配置，再发起分配。
 2. [调度器](../../src/scheduler.rs)检查是否重复创建，核对放置约束，有匹配的预热实例时可以直接认领。冷启动时，调度器在同一事务中预留容量、写入已占用资源的 `starting` 会话，并记录 `scheduled` 事件。

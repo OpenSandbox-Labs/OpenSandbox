@@ -6,6 +6,8 @@ Remote workers normally use object storage and umoci. Add shared storage for sta
 
 ## Reuse OCI layers across versions
 
+![Architecture](./diagrams/layers.svg)
+
 The publisher checks SHA-256 objects, uploads missing layers and configs, then publishes the manifest. At first use or prewarming the worker reads the manifest and looks up digests under `.cache/oci-blobs/sha256`. Verified hits are hard-linked into the version's OCI directory. Missing or corrupt blobs download into temporary files and replace cache entries atomically after verification. Both directories require hard-link support on the same filesystem.
 
 Keep large dependencies in stable base layers. Overlay small file changes in new layers to transfer only the new layer, config and manifest. Repacking one large layer changes its digest and forces retransmission. Existing layouts are never automatically imported. Monitor persistent node cache space and inodes. Standard OCI unpacking requires all referenced layers first.

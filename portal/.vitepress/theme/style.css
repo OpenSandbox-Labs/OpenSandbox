@@ -54,3 +54,5 @@
   display: block;
   scroll-margin-top: 80px;
 }
+
+.vp-doc a:has(> img[src$=".svg"]) { cursor: zoom-in; display: block; }

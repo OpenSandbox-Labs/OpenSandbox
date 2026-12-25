@@ -19,6 +19,8 @@ See [template management](../templates.md), [layer distribution](../lazy.md) and
 
 ## What a pause preserves
 
+![Architecture](../diagrams/checkpoint.svg)
+
 Read `GET /sandboxes/{sandboxID}` using an authorized workspace API key. Inspect the mode alongside the state. The following fields describe the HTTP response. See the [SDK matrix](../../protocol-support.json) before relying on an SDK to expose extension fields.
 
 | Response | Runtime and storage | Resume behavior |
@@ -47,6 +49,8 @@ For an idle session with no protected activity, the worker can freeze after one 
 The [light-sleep handler](../../src/shallow.rs) checks the runtime state after freezing or thawing. [Deep pause](../../src/lifecycle.rs) closes streams, records `pausing`, captures state and persists the checkpoint before marking the instance paused. The full path reserves temporary space for two copies of measured memory plus used work disk and 96 MiB. The disk-only path omits the memory term. Transparent networking does not support a full memory checkpoint.
 
 ## Local resource decisions
+
+![Architecture](../diagrams/scaling.svg)
 
 The [reservation](../../src/model.rs) accounts for the configured CPU and memory ceilings. [Scaling](../../src/resize.rs) runs on the worker. Usage accounting follows the applied shape. The worker skips scaling during light sleep and in-flight operations.
 

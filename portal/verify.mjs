@@ -81,6 +81,7 @@ for (const [name, ids] of Object.entries(sections)) {
 
 // 官网特性卡必须直达双语技术章节，避免页面存在但链接落在教程或页首。
 const home = fs.readFileSync('../../../site/index.html', 'utf8')
+assert.ok(home.includes('src="./docs/overview.svg"') && fs.existsSync('overview.svg'))
 const cards = [...home.matchAll(/<article>.*?<h3><a href="\.\/docs\/([^"]+)"/g)]
 assert.equal(cards.length, 9)
 const targetsByName = new Set()
