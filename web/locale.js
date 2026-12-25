@@ -15,8 +15,8 @@ if (document.getElementById("root")) {
   const bundle = document.createElement("script")
   bundle.src = lang === "en" ? "/assets/console.en.js" : "/assets/console.js"
   document.head.append(bundle)
-} else {
-  const target = preferredLanguage() === "en" ? "/help/en" : "/help"
-  if (location.pathname !== target) location.replace(target + location.hash)
-  document.getElementById("language").onclick = switchLanguage
+}
+
+function docsUrl(lang) {
+  return "https://opensandbox-labs.github.io/OpenSandbox/docs/" + (lang === "zh-CN" ? "zh/" : "")
 }

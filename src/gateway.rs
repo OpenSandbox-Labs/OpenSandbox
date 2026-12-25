@@ -539,12 +539,13 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
             ));
         }
         let asset = match path {
-            // 手册不携带登录态。线上脚本走同源静态路由，保持控制台现有 CSP。
-            "/help" => Some(("manual.html", "text/html; charset=utf-8")),
-            "/help/en" => Some(("manual.en.html", "text/html; charset=utf-8")),
+            // 旧书签的片段只在浏览器可见，由同源脚本按白名单转换。
+            "/help" | "/help/en" | "/help/zh" | "/help/zh-CN" | "/help.html" | "/help.en.html"
+            | "/manual" | "/manual/en" | "/manual/zh" | "/manual/zh-CN" | "/manual.html"
+            | "/manual.en.html" => Some(("docs-redirect.html", "text/html; charset=utf-8")),
             "/assets/locale.js" => Some(("locale.js", "text/javascript; charset=utf-8")),
             "/assets/console.en.js" => Some(("console.en.js", "text/javascript; charset=utf-8")),
-            "/assets/manual.js" => Some(("manual.js", "text/javascript; charset=utf-8")),
+            "/assets/docs-redirect.js" => Some(("docs-redirect.js", "text/javascript; charset=utf-8")),
             "/assets/console.js" => Some(("console.js", "text/javascript; charset=utf-8")),
             "/assets/console.css" => Some(("console.css", "text/css; charset=utf-8")),
             "/assets/opensandbox.svg" | "/favicon.ico" => Some(("opensandbox.svg", "image/svg+xml")),

@@ -23,4 +23,4 @@ for (const name of [...new Set([...deps, "tailwindcss"])].sort()) {
   if (license) console.log(fs.readFileSync(dir + "/" + license, "utf8").trimEnd())
 }
 JS
-node build-manual.cjs
+esbuild legacy-docs.js --bundle --minify --target=es2022 --outfile=docs-redirect.js

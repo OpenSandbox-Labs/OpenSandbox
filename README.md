@@ -2,93 +2,102 @@
 
 # OpenSandbox — A self-hosted, serverless sandbox runtime for AI agents.
 
-English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK compatibility](protocol-support.json)
+[![CI](https://github.com/OpenSandbox-Labs/OpenSandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenSandbox-Labs/OpenSandbox/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OpenSandbox-Labs/OpenSandbox)](https://github.com/OpenSandbox-Labs/OpenSandbox/releases)
+[![License](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/OpenSandbox-Labs/OpenSandbox)](https://github.com/OpenSandbox-Labs/OpenSandbox/stargazers)
+[![Docker pulls](https://img.shields.io/docker/pulls/opensandboxlabs/opensandbox)](https://hub.docker.com/r/opensandboxlabs/opensandbox)
 
-Run agent code in isolated gVisor sessions on your own Linux hosts. The Rust control plane schedules sessions across workers, which scale CPU and memory locally as demand changes.
+English · [简体中文](README.zh-CN.md) · [Website](https://opensandbox-labs.github.io/OpenSandbox/) · [Documentation](https://opensandbox-labs.github.io/OpenSandbox/docs/) · [Examples](examples/README.md) · [E2B compatibility](protocol-support.json)
 
-Start on one Ubuntu host with Docker Compose and a local gVisor worker. No KVM is required.
+Give each agent a private Linux workspace to run code, edit files and drive Chromium. Start on one Ubuntu host without KVM, then add workers as more agents come online.
 
-## Core features
+![OpenSandbox demo](site/demo.gif)
 
-| Capability | How it works |
-| --- | --- |
-| [OCI templates](docs/template-builds.md) | Build from a Dockerfile or import a registry image, then prewarm blank sandboxes for that template. |
-| [Warm starts](docs/implementation/runtime.md) | Across 12 serial rounds on one gVisor host, median creation took **30.9 ms** and median time to first output was **90 ms** from the start of creation. |
-| [Serverless scaling](docs/implementation/runtime.md) | Set CPU and memory limits. The worker adjusts resources to local demand, pauses idle sessions and wakes them on access. |
-| [Pause and resume](docs/platform.md) | Freeze processes for short waits. For longer pauses, encrypt memory and workspace data and release compute. With shared checkpoints and recovery keys, an eligible host in the same pool can restore the session under its original ID. |
-| [Isolation and credentials](docs/networking.md) | Run behind gVisor without KVM. The worker injects credentials into matching HTTP(S) requests so agent code can call services without holding the key. |
-| [E2B compatibility](docs/sdk.md) | Use the E2B SDK to run commands and code, transfer files and reconnect to a session. [Native clients](sdk/README.md) cover Python, TypeScript, Go and Rust. |
-| [Storage and operations](docs/operations/README.md) | Compose includes MinIO for templates and snapshots. Manage workers, workspaces and quotas in the console and monitor them with Prometheus and Grafana. |
+## Why OpenSandbox?
 
-[Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results. [See all 36 observations](docs/benchmarks/local.json).
+A coding agent may spend seconds running tests and minutes waiting for a review. Keeping a process alive throughout that wait ties up memory. Starting over loses the interpreter state. OpenSandbox can checkpoint the session, release compute and resume under the same sandbox ID. You control where the code runs and where the checkpoint lives.
 
-## Quickstart with Docker Compose
+## Features
 
-On a dedicated Ubuntu 24.04 x86-64 server, use the recommended Docker Compose installer. It starts the control plane, storage and monitoring, then registers the prebuilt gVisor worker with systemd. No Rust toolchain or KVM required.
+- **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or registry images and prewarm a pool for frequently used templates.
+- **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
+- **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.
+- **SDKs and operations.** Use supported [E2B operations](docs/guides/e2b.md) or [native SDKs](sdk/README.md) for Python, TypeScript, Go and Rust. Manage workspace quotas in the console and track capacity in Grafana.
+
+## Install in one command
+
+Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1
-sudo opensandbox-release admin
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2/deploy/install-release.sh | sudo bash -s -- install v1.2
 ```
 
-Open the private one-time link. Follow the wizard to create an administrator token, a workspace and an API key. Start with Python, Node.js, Java, Go or Chromium.
+Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.
 
-[Setup, SSH workers and rollback](docs/quickstart.md) · [Build from source](docs/compose.md) · [Playground](https://opensandbox-labs.github.io/OpenSandbox/#playground)
+## Run a task with E2B
 
-## Run a task with the E2B SDK
-
-From a client checkout, [create a workspace API key](docs/quickstart.md#run-the-sdk-example) and install the pinned SDK packages. The example writes a file, runs a shell command and stores a JavaScript variable. It pauses the sandbox, reconnects to the same ID and checks that the file and variable agree.
+In an empty directory with Bash and Node.js 22+, run the following. It writes a file, counts its lines and prints `count=3`, then releases the sandbox.
 
 ```bash
-npm ci --prefix tests --ignore-scripts
-export OPENSANDBOX_URL=http://127.0.0.1:18789
+npm install e2b@2.55.0
 read -rsp 'Workspace API key: ' E2B_API_KEY && echo
-export E2B_API_KEY
-node tests/quickstart.mjs
+E2B_API_KEY="$E2B_API_KEY" node --input-type=module <<'JS'
+import { Sandbox } from 'e2b'
+
+const url = 'http://127.0.0.1:18789'
+const box = await Sandbox.create('node', {
+  apiKey: process.env.E2B_API_KEY, apiUrl: url, sandboxUrl: url
+})
+try {
+  await box.files.write('items.txt', '120\n80\n60\n')
+  const result = await box.commands.run('wc -l < items.txt')
+  console.log('count=' + result.stdout.trim())
+} finally {
+  await box.kill()
+}
+JS
 unset E2B_API_KEY
 ```
 
-Expected output is `count=3`. The [runnable example](tests/quickstart.mjs) releases its sandbox in a `finally` block. See the [compatibility matrix](protocol-support.json) for supported E2B operations and limitations.
+Try the [pause and reconnect example](tests/quickstart.mjs) to verify that files and interpreter variables survive a pause.
 
-## [Technical documentation](docs/README.md)
+## Architecture
 
-| Guide | Topics |
-| --- | --- |
-| [Deployment](docs/deployment/README.md) | Choose a native or Compose installation, enroll SSH workers and verify it with E2B. |
-| [Operations](docs/operations/README.md) | Monitor alerts and capacity, drain workers, back up data and roll back upgrades. |
-| [Troubleshooting](docs/troubleshooting/README.md) | Use probes, request IDs, logs and metrics to investigate creation failures, stalled requests and storage errors. |
-| [Implementation](docs/implementation/README.md) | Trace an API request into gVisor and explore quota reservations, placement, [session scaling and recovery](docs/implementation/runtime.md). |
+<img src="site/runtime.svg" alt="OpenSandbox runtime architecture" width="640">
 
-## How it works
+The Rust control plane schedules sessions across workers. Each worker runs gVisor sandboxes with a read-only root and a private workspace. The default work disk uses tmpfs, so export important files before deleting a sandbox. Recovery on another eligible worker in the same pool requires shared checkpoints and recovery keys.
 
-```text
-E2B SDK / CLI / console
-           │
-      Rust gateway ───── PostgreSQL + Redis
-           │
-       Worker pool ───── HTTP(S) egress proxy
-           │
-     gVisor sandbox
-     read-only root + private workspace
-```
+## Startup benchmarks
 
-By default, HTTP(S) clients reach permitted destinations through the proxy. Optional [native networking](docs/networking.md) allows direct TCP and UDP traffic. Direct connections bypass proxy credential injection. The default work disk uses tmpfs. Save important outputs to durable storage before deleting a sandbox.
+![Startup latency by launch method](site/benchmark.svg)
 
-## Development
+| Launch method | Create P50 | Create P95 | First output P50 | First output P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Warm pool | 30.9 ms | 44.3 ms | 90 ms | 104.7 ms |
+| Cached image | 255.4 ms | 297.4 ms | 339.2 ms | 364.6 ms |
+| Filesystem snapshot | 255.6 ms | 279.6 ms | 325.1 ms | 363.1 ms |
 
-| Path | Contents |
-| --- | --- |
-| [src/](src/) | API, scheduler, worker, network proxy and lifecycle management |
-| [guest/](guest/) | In-sandbox command, file and interpreter services |
-| [client/](client/) | Rust client and `opensandboxctl` |
-| [web/](web/) | User console, administrator console and built-in help |
-| [deploy/](deploy/) | Node provisioning, monitoring and service management |
-| [tests/](tests/) | SDK, browser, integration and recovery tests |
+The [E2B benchmark](tests/local-startup.mjs) ran 12 serial rounds on one Linux host with gVisor, two API processes and concurrent regression traffic. Both timers start at SDK creation and stop at creation completion or the first nonempty stdout callback. Image distribution and pool preparation are excluded. [All 36 samples](docs/benchmarks/local.json).
 
-Run `node tests/protocol.mjs` for an offline contract check. On a dedicated installed Ubuntu host, run `sudo ./opensandbox test` for the full regression suite. It starts services and exercises failure recovery. See [native installation](docs/deployment/README.md#b-native-installation).
+**Control-plane concurrency.** On the same host, eight clients alternated between `/readyz` and `/v2/sandboxes` for 120 seconds. All 7,655 requests succeeded, with 16 ms P95 and 28 ms P99 latency. This [load test](docs/endurance.md) covers readiness and list requests only.
 
-[Release acceptance checklist and report generator](tests/release/)
+On a dedicated test host with a native installation, run `sudo ./opensandbox benchmark` to measure [pause latency, first execution after wake and throttling under contention](tests/benchmark.mjs). See the [memory reclamation test](docs/memory-reclaim.md) for resource checks.
+
+## Use cases
+
+- [Coding agent](examples/coding_agent.py) — Edit a module, inspect a failing test and verify the fix.
+- [Browser automation](examples/browser_agent.py) — Interact with a private test page and save a screenshot.
+- [Custom toolchains](examples/build_template.py) — Package project dependencies into a reusable template.
+
+## Documentation
+
+[Guides](https://opensandbox-labs.github.io/OpenSandbox/docs/) · [Deployment](docs/deployment/README.md) · [Operations](docs/operations/README.md) · [Troubleshooting](docs/troubleshooting/README.md) · [Implementation](docs/implementation/README.md)
+
+## Contributing
+
+Include a reproducible example with each [bug report](https://github.com/OpenSandbox-Labs/OpenSandbox/issues). For changes to the runtime, add a regression case in [tests/](tests/). Run `node tests/protocol.mjs` offline or `sudo ./opensandbox test` on a dedicated Ubuntu test host. The full suite starts services and exercises failure recovery.
 
 ## License
 
-[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) includes restrictions on use by Anthropic and other excluded parties. Third-party components retain their [original licenses](web/THIRD_PARTY.txt).
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) restricts use by Anthropic and other excluded parties. Third-party components retain their [original licenses](web/THIRD_PARTY.txt).

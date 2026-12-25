@@ -4,7 +4,7 @@
 
 Use a dedicated x86-64 Linux host with Docker Engine, Compose v2.40 or later and at least 8 GiB RAM. Run commands from the checkout matching your release. The services use Linux host networking and listen on loopback. PostgreSQL, Redis and MinIO publish only to loopback. Do not run the native installer alongside this stack on the default ports.
 
-Follow the [v1.1 release quickstart](quickstart.md) for installation, web setup and SSH enrollment. The release uses `/opt/opensandbox/current`, `/etc/opensandbox/opensandbox.env` and worker state in `/var/lib/opensandbox/compose-worker`. The checkout and foreground worker commands below apply to source builds only.
+Follow the [v1.2 release quickstart](quickstart.md) for installation, web setup and SSH enrollment. The release uses `/opt/opensandbox/current`, `/etc/opensandbox/opensandbox.env` and worker state in `/var/lib/opensandbox/compose-worker`. The checkout and foreground worker commands below apply to source builds only.
 
 ## Build from source
 

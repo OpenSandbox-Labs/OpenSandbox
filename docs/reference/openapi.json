@@ -1,0 +1,2240 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenSandbox core HTTP API",
+    "version": "1.2"
+  },
+  "security": [
+    {
+      "Workspace": []
+    }
+  ],
+  "paths": {
+    "/capabilities": {
+      "get": {
+        "summary": "Discover limits and placement",
+        "operationId": "getCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Discover limits and placement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operations/{operationID}": {
+      "get": {
+        "summary": "Poll creation",
+        "operationId": "getOperationsOperationID",
+        "parameters": [
+          {
+            "name": "operationID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Poll creation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Cancel pending creation",
+        "operationId": "deleteOperationsOperationID",
+        "parameters": [
+          {
+            "name": "operationID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Existing operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes": {
+      "post": {
+        "summary": "Create sandbox",
+        "operationId": "postSandboxes",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Prefer",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "respond-async"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Existing operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Create sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create"
+              }
+            }
+          },
+          "required": false
+        }
+      },
+      "get": {
+        "summary": "List sandboxes",
+        "operationId": "getSandboxes",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "nextToken",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List sandboxes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sandbox"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "x-next-token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}": {
+      "get": {
+        "summary": "Inspect sandbox",
+        "operationId": "getSandboxesSandboxID",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Replace metadata",
+        "operationId": "patchSandboxesSandboxID",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replace metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Update"
+              }
+            }
+          },
+          "required": false
+        }
+      },
+      "delete": {
+        "summary": "Delete sandbox",
+        "operationId": "deleteSandboxesSandboxID",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Delete sandbox"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/connect": {
+      "post": {
+        "summary": "Connect",
+        "operationId": "postSandboxesSandboxIDConnect",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lease"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/resume": {
+      "post": {
+        "summary": "Resume",
+        "operationId": "postSandboxesSandboxIDResume",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resume",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lease"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/pause": {
+      "post": {
+        "summary": "Pause",
+        "operationId": "postSandboxesSandboxIDPause",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Pause"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pause"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/timeout": {
+      "post": {
+        "summary": "Renew lease",
+        "operationId": "postSandboxesSandboxIDTimeout",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Renew lease"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lease"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/metrics": {
+      "get": {
+        "summary": "Read samples",
+        "operationId": "getSandboxesSandboxIDMetrics",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read samples",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Sample"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/activity": {
+      "get": {
+        "summary": "Inspect activity",
+        "operationId": "getSandboxesSandboxIDActivity",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect activity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/commands": {
+      "get": {
+        "summary": "Inspect processes",
+        "operationId": "getSandboxesSandboxIDCommands",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect processes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/commands/{pid}/logs": {
+      "get": {
+        "summary": "Read process logs",
+        "operationId": "getSandboxesSandboxIDCommandsPidLogs",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "stdoutOffset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "stderrOffset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read process logs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/volume-mounts": {
+      "post": {
+        "summary": "Attach or detach a volume",
+        "operationId": "postSandboxesSandboxIDVolumeMounts",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attach or detach a volume",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Mount"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/fc-volume-mounts": {
+      "post": {
+        "summary": "Append named volumes",
+        "operationId": "postSandboxesSandboxIDFcVolumeMounts",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Append named volumes"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamedMounts"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/resources": {
+      "patch": {
+        "summary": "Resize sandbox",
+        "operationId": "patchSandboxesSandboxIDResources",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resize sandbox",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Resize"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/network": {
+      "get": {
+        "summary": "Inspect egress",
+        "operationId": "getSandboxesSandboxIDNetwork",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect egress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Replace egress policy",
+        "operationId": "putSandboxesSandboxIDNetwork",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replace egress policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Network"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/snapshots": {
+      "post": {
+        "summary": "Save snapshot",
+        "operationId": "postSandboxesSandboxIDSnapshots",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Save snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSnapshot"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/sandboxes/{sandboxID}/fork": {
+      "post": {
+        "summary": "Fork and inspect each result",
+        "operationId": "postSandboxesSandboxIDFork",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Fork and inspect each result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ForkResult"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fork"
+              }
+            }
+          },
+          "required": false
+        }
+      }
+    },
+    "/snapshots": {
+      "get": {
+        "summary": "List snapshots",
+        "operationId": "getSnapshots",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nextToken",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000000
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List snapshots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Snapshot"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "x-next-token": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/snapshots/{tag}": {
+      "get": {
+        "summary": "Inspect snapshot",
+        "operationId": "getSnapshotsTag",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Edit snapshot",
+        "operationId": "patchSnapshotsTag",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Edit snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSnapshot"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "summary": "Delete snapshot",
+        "operationId": "deleteSnapshotsTag",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Delete snapshot"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/templates/{tag}": {
+      "delete": {
+        "summary": "Delete snapshot",
+        "operationId": "deleteTemplatesTag",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Delete snapshot"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/ops": {
+      "get": {
+        "summary": "Workspace summary",
+        "operationId": "getOps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Workspace summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Workspace metrics",
+        "operationId": "getMetrics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Workspace metrics",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Check running guest",
+        "operationId": "getHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Check running guest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ]
+      }
+    },
+    "/execute": {
+      "post": {
+        "summary": "Stream code events",
+        "operationId": "postExecute",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Stream code events",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cell"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/contexts": {
+      "post": {
+        "summary": "Create context",
+        "operationId": "postContexts",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Create context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Context"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          },
+          {
+            "SandboxId": [],
+            "Traffic": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContext"
+              }
+            }
+          },
+          "required": false
+        }
+      },
+      "get": {
+        "summary": "List contexts",
+        "operationId": "getContexts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List contexts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Context"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          },
+          {
+            "SandboxId": [],
+            "Traffic": []
+          }
+        ]
+      }
+    },
+    "/contexts/{ctx}": {
+      "delete": {
+        "summary": "Remove context",
+        "operationId": "deleteContextsCtx",
+        "parameters": [
+          {
+            "name": "ctx",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Remove context"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          },
+          {
+            "SandboxId": [],
+            "Traffic": []
+          }
+        ]
+      }
+    },
+    "/contexts/{ctx}/restart": {
+      "post": {
+        "summary": "Restart context",
+        "operationId": "postContextsCtxRestart",
+        "parameters": [
+          {
+            "name": "ctx",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Restart context"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          },
+          {
+            "SandboxId": [],
+            "Traffic": []
+          }
+        ]
+      }
+    },
+    "/contexts/{ctx}/cancel": {
+      "post": {
+        "summary": "Cancel execution",
+        "operationId": "postContextsCtxCancel",
+        "parameters": [
+          {
+            "name": "ctx",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancel execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cancel"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/filesystem.Filesystem/Stat": {
+      "post": {
+        "summary": "Stat",
+        "operationId": "postFilesystemFilesystemStat",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Stat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePath"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/filesystem.Filesystem/Remove": {
+      "post": {
+        "summary": "Remove",
+        "operationId": "postFilesystemFilesystemRemove",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Remove",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePath"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/filesystem.Filesystem/MakeDir": {
+      "post": {
+        "summary": "MakeDir",
+        "operationId": "postFilesystemFilesystemMakeDir",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "MakeDir",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePath"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/filesystem.Filesystem/ListDir": {
+      "post": {
+        "summary": "ListDir",
+        "operationId": "postFilesystemFilesystemListDir",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "ListDir",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePath"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/filesystem.Filesystem/Move": {
+      "post": {
+        "summary": "Move",
+        "operationId": "postFilesystemFilesystemMove",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Move",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "SandboxId": [],
+            "Envd": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Move"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Workspace": {
+        "type": "apiKey",
+        "name": "X-API-Key",
+        "in": "header"
+      },
+      "SandboxId": {
+        "type": "apiKey",
+        "name": "E2B-Sandbox-ID",
+        "in": "header"
+      },
+      "Envd": {
+        "type": "apiKey",
+        "name": "X-Access-Token",
+        "in": "header"
+      },
+      "Traffic": {
+        "type": "apiKey",
+        "name": "E2B-Traffic-Access-Token",
+        "in": "header"
+      }
+    },
+    "schemas": {
+      "Fault": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "reason"
+        ]
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "operationID": {
+            "type": "string"
+          },
+          "sandboxID": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "succeeded",
+              "failed",
+              "unknown",
+              "cancelling",
+              "cancelled"
+            ]
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operationID",
+          "status",
+          "sandboxID"
+        ]
+      },
+      "Sandbox": {
+        "type": "object",
+        "properties": {
+          "sandboxID": {
+            "type": "string"
+          },
+          "templateID": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 16
+          },
+          "cpuCount": {
+            "type": "number"
+          },
+          "memoryMB": {
+            "type": "integer"
+          },
+          "diskSizeMB": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sandboxID"
+        ]
+      },
+      "Connection": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Sandbox"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "envdAccessToken": {
+                "type": "string"
+              },
+              "trafficAccessToken": {
+                "type": "string"
+              },
+              "domain": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "Snapshot": {
+        "type": "object",
+        "properties": {
+          "snapshotID": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "snapshotID"
+        ]
+      },
+      "Context": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        }
+      },
+      "Sample": {
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "cpuUsedPct": {
+            "type": "number"
+          },
+          "memUsed": {
+            "type": "integer"
+          },
+          "memTotal": {
+            "type": "integer"
+          },
+          "diskUsed": {
+            "type": "integer"
+          },
+          "diskTotal": {
+            "type": "integer"
+          }
+        }
+      },
+      "Capabilities": {
+        "type": "object",
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "placement": {
+            "type": "object"
+          },
+          "sandbox": {
+            "type": "object"
+          },
+          "errors": {
+            "type": "object"
+          }
+        }
+      },
+      "Activity": {
+        "type": "object",
+        "properties": {
+          "busy": {
+            "type": "boolean"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "state": {
+            "type": "string"
+          },
+          "inflight": {
+            "type": "boolean"
+          },
+          "lastActivityAt": {
+            "type": "string"
+          }
+        }
+      },
+      "Create": {
+        "type": "object",
+        "properties": {
+          "templateID": {
+            "type": "string",
+            "default": "base"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800,
+            "default": 300
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 16
+          },
+          "cpuCount": {
+            "type": "number"
+          },
+          "memoryMB": {
+            "type": "integer"
+          },
+          "diskSizeMB": {
+            "type": "integer"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "private"
+            ]
+          },
+          "envVars": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "autoPause": {
+            "type": "boolean"
+          },
+          "idleSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          },
+          "protectBackground": {
+            "type": "boolean"
+          },
+          "pausedRetentionSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          }
+        }
+      },
+      "Update": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 16
+          },
+          "expectedRevision": {
+            "type": "integer"
+          }
+        }
+      },
+      "Lease": {
+        "type": "object",
+        "properties": {
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          }
+        }
+      },
+      "Pause": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "filesystem",
+              "disk"
+            ]
+          },
+          "memory": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Resize": {
+        "type": "object",
+        "properties": {
+          "cpuCount": {
+            "type": "number"
+          },
+          "memoryMB": {
+            "type": "integer"
+          },
+          "diskSizeMB": {
+            "type": "integer"
+          }
+        }
+      },
+      "Mount": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "attach",
+              "detach"
+            ]
+          },
+          "expectedRevision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ]
+      },
+      "NamedMounts": {
+        "type": "object",
+        "properties": {
+          "namedVolumeMounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "readOnly": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "path"
+              ]
+            }
+          }
+        },
+        "required": [
+          "namedVolumeMounts"
+        ]
+      },
+      "Network": {
+        "type": "object",
+        "properties": {
+          "allowOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "transparent": {
+            "type": "object"
+          }
+        }
+      },
+      "SaveSnapshot": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "filesystem",
+              "disk"
+            ]
+          },
+          "memory": {
+            "type": "boolean"
+          },
+          "retentionSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 2592000
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 16
+          }
+        }
+      },
+      "EditSnapshot": {
+        "type": "object",
+        "properties": {
+          "retentionSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 2592000
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 16
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "Fork": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "filesystem",
+              "disk"
+            ]
+          },
+          "memory": {
+            "type": "boolean"
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          }
+        }
+      },
+      "ForkResult": {
+        "type": "object",
+        "properties": {
+          "sandbox": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "sandboxID": {
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/Fault"
+          }
+        }
+      },
+      "Cell": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "python",
+              "python3",
+              "js",
+              "javascript",
+              "ts",
+              "typescript",
+              "bash"
+            ]
+          },
+          "context_id": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 600,
+            "default": 60
+          },
+          "code": {
+            "type": "string",
+            "description": "At most 65536 UTF-8 bytes"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "not": {
+          "required": [
+            "language",
+            "context_id"
+          ]
+        }
+      },
+      "Cancel": {
+        "type": "object",
+        "properties": {
+          "execution_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "execution_id"
+        ]
+      },
+      "NewContext": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        }
+      },
+      "FilePath": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "Move": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "HTTP error. See reason and optional metric.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Fault"
+            }
+          }
+        }
+      }
+    }
+  }
+}

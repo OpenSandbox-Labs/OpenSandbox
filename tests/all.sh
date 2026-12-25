@@ -80,6 +80,8 @@ for suite in network-sdk network-meter late-network sts-guide m2m-guide network-
   stage "$suite" bash tests/accept.sh "$suite"
 done
 stage language bash tests/accept.sh language
+stage portal-install npm ci --prefix portal --ignore-scripts --no-audit --no-fund
+stage portal-build npm run --prefix portal build
 stage manual-reader node tests/manual-reader.mjs
 stage release-busy bash tests/accept.sh release-busy
 stage identity-decline bash tests/accept.sh identity-decline

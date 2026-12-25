@@ -1,0 +1,117 @@
+{
+  "E2B操作指南": [
+    "e2b"
+  ],
+  "接口调用准备": [
+    "setup"
+  ],
+  "应用与用量": [
+    "browser",
+    "objects",
+    "images",
+    "cost"
+  ],
+  "快速入门": [
+    "prepare",
+    "sdk",
+    "cli"
+  ],
+  "工作区": [
+    "keys",
+    "members",
+    "switch",
+    "quota"
+  ],
+  "实例": [
+    "create",
+    "pause",
+    "auto",
+    "resize",
+    "delete",
+    "template",
+    "pool"
+  ],
+  "执行工具": [
+    "compat",
+    "commands",
+    "files",
+    "code",
+    "opensandboxctl"
+  ],
+  "数据与网络": [
+    "network",
+    "preview",
+    "domains",
+    "headers",
+    "volumes",
+    "mount",
+    "snapshot",
+    "monitor",
+    "events"
+  ],
+  "沙箱操作": [
+    "new",
+    "connect",
+    "list",
+    "kill",
+    "timeout",
+    "env",
+    "metadata",
+    "git"
+  ],
+  "运行工具": [
+    "run",
+    "stream",
+    "background",
+    "pty",
+    "stop",
+    "read",
+    "transfer",
+    "stat",
+    "file-metadata",
+    "watch",
+    "run-code",
+    "contexts",
+    "results",
+    "analysis",
+    "code-stream",
+    "languages",
+    "charts"
+  ],
+  "网络操作": [
+    "http",
+    "custom-domain",
+    "private",
+    "audit",
+    "update-network"
+  ],
+  "凭证管理": [
+    "credential-limits"
+  ],
+  "管理操作": [
+    "qos",
+    "market",
+    "build",
+    "install",
+    "auth",
+    "cli-kill",
+    "cli-run",
+    "log-config"
+  ],
+  "持久化存储": [
+    "append-volume",
+    "storage-errors"
+  ],
+  "实践教程": [
+    "resume",
+    "scale",
+    "mcp"
+  ],
+  "开发参考": [
+    "api",
+    "lifecycle",
+    "data",
+    "options",
+    "errors"
+  ]
+}

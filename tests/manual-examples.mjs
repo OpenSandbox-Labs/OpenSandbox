@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(process.env.OPENSANDBOX_URL,'http://127.0.0.1:'+process.env.OPENSANDBOX_PORT)
-const blocks=(page,lang)=>[...readFileSync('web/help/'+page+'.md','utf8').matchAll(/^```(\w+)\n([\s\S]*?)^```/gm)].filter(m=>m[1]===lang).map(m=>m[2])
+const blocks=(page,lang)=>[...readFileSync('portal/manual-source/'+page+'.md','utf8').matchAll(/^```(\w+)\n([\s\S]*?)^```/gm)].filter(m=>m[1]===lang).map(m=>m[2])
 const [sdk]=blocks('快速入门','js')
 const [first,second,scale,tools]=blocks('实践教程','js')
 const cwd=mkdtempSync(resolve('tests/.manual-'))

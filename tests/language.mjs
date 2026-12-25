@@ -1,4 +1,4 @@
-// 真实控制台登录并切换语言，确认只替换界面文本，手册往返不丢会话。
+// 真实控制台登录并切换语言，确认只替换界面文本，官网文档跟随所选语言。
 import {chromium} from 'playwright-core'
 import {assert, client, root} from './runtime.mjs'
 const browser=await chromium.launch({executablePath:process.env.OPENSANDBOX_CHROME})
@@ -29,22 +29,19 @@ try {
       }
       if(!admin){
         const original=page.url()
-        await page.getByRole('button',{name:zh?'用户手册':'User guide',exact:true}).click()
-        await page.waitForURL(root+(zh?'/help':'/help/en'))
-        await page.locator('article:visible h1').waitFor()
-        assert.equal(await page.locator('nav a').count(),83)
-        if(!zh)assert.doesNotMatch(await page.locator('main').textContent(),/[\u3400-\u9fff]/)
-        await page.evaluate(()=>{location.hash='headers'})
-        await page.locator('#headers:visible').waitFor()
-        await page.locator('#language').click()
-        await page.waitForURL(root+(zh?'/help/en':'/help')+'#headers')
-        await page.locator('#headers:visible').waitFor()
-        await page.locator('#back').click()
-        await page.waitForURL(original)
-        await nav.waitFor()
-        assert.equal(await page.locator('html').getAttribute('lang'),zh?'en':'zh-CN')
-        await page.getByRole('button',{name:zh?'简体中文':'English',exact:true}).click()
-        await page.locator('html[lang="'+lang+'"] nav').first().waitFor()
+        const docs='https://opensandbox-labs.github.io/OpenSandbox/docs/'
+        const ctx=page.context()
+        await ctx.route('https://opensandbox-labs.github.io/**',route=>route.fulfill({contentType:'text/html',body:'<title>Docs</title>'}))
+        for(const chinese of [zh,!zh]){
+          const pending=ctx.waitForEvent('page')
+          await page.getByRole('button',{name:chinese?'用户手册':'User guide',exact:true}).click()
+          const help=await pending
+          await help.waitForURL(docs+(chinese?'zh/':''))
+          await help.close()
+          assert.equal(page.url(),original)
+          await page.getByRole('button',{name:chinese?'English':'简体中文',exact:true}).click()
+          await page.locator('html[lang="'+(chinese?'en':'zh-CN')+'"] nav').first().waitFor()
+        }
       }
       assert.equal(await page.locator('html').getAttribute('lang'),lang)
       await account.logout()

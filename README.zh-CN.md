@@ -2,93 +2,102 @@
 
 # OpenSandbox — A self-hosted, serverless sandbox runtime for AI agents.
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [技术文档](docs/README.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json)
+[![CI](https://github.com/OpenSandbox-Labs/OpenSandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenSandbox-Labs/OpenSandbox/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OpenSandbox-Labs/OpenSandbox)](https://github.com/OpenSandbox-Labs/OpenSandbox/releases)
+[![License](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/OpenSandbox-Labs/OpenSandbox)](https://github.com/OpenSandbox-Labs/OpenSandbox/stargazers)
+[![Docker pulls](https://img.shields.io/docker/pulls/opensandboxlabs/opensandbox)](https://hub.docker.com/r/opensandboxlabs/opensandbox)
 
-在自己的 Linux 主机上使用 gVisor 隔离运行智能体代码。Rust 管控服务负责调度会话，Worker 根据本机负载动态调整每个会话的 CPU 和内存。
+[English](README.md) · 简体中文 · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [文档](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/) · [示例](examples/README.md) · [E2B 兼容性](protocol-support.json)
 
-推荐在一台 Ubuntu 主机上使用 Docker Compose 部署控制面，本机运行 gVisor Worker，无需 KVM。
+给每个智能体一个独立的 Linux 工作区，用来执行代码、修改文件和操作 Chromium。单台 Ubuntu 主机即可启动，无需 KVM。并发增加时可加入更多 Worker。
 
-## 核心特性
+![OpenSandbox 操作演示](site/demo.gif)
 
-| 能力 | 工作方式 |
-| --- | --- |
-| [OCI 模板](docs/template-builds.zh-CN.md) | 从 Dockerfile 构建或从镜像仓库导入，按模板预热空白沙箱。 |
-| [启动性能](docs/implementation/runtime.zh-CN.md) | 单机 gVisor 连续 12 轮，预热池创建 P50 为 **30.9 ms**，从发起创建到收到首条输出 P50 为 **90 ms**。 |
-| [Serverless 弹性](docs/implementation/runtime.zh-CN.md) | 设定 CPU 和内存上下限，Worker 根据本机负载自动调整资源。空闲时可暂停，下一次访问时唤醒。 |
-| [暂停与恢复](docs/platform.zh-CN.md) | 浅暂停冻结进程，深暂停将内存和工作盘保存为加密检查点并释放计算资源。若检查点和恢复密钥可共享，同池符合条件的其他主机可按原 ID 恢复会话。 |
-| [隔离与凭证注入](docs/networking.zh-CN.md) | gVisor 隔离执行环境，无需 KVM。Worker 仅向匹配规则的 HTTP(S) 请求注入凭证，沙箱代码无需持有密钥。 |
-| [E2B 兼容](docs/sdk.zh-CN.md) | 使用 E2B SDK 执行命令、读写文件并重连。另提供 [Python、TypeScript、Go 和 Rust SDK](sdk/README.zh-CN.md)。 |
-| [存储与运维](docs/operations/README.zh-CN.md) | Compose 自带 MinIO，存储模板与快照。通过控制台管理节点、工作区和配额，通过 Prometheus 与 Grafana 观测运行状态。 |
+## 为什么选择 OpenSandbox？
 
-[启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。[查看 36 次采样](docs/benchmarks/local.json)。
+编程智能体跑测试可能只要几秒，等待人工确认却要几分钟。一直保留进程会占用内存，重新创建环境又会丢失解释器变量。OpenSandbox 可以把会话保存为检查点，释放计算资源，等用户确认后沿用原沙箱 ID 继续运行。代码在哪执行、检查点存在哪，都由你决定。
 
-## 使用 Docker Compose 快速入门
+## 核心能力
 
-推荐在独立的 Ubuntu 24.04 x86-64 服务器上使用 Docker Compose。安装器启动控制面、存储与监控组件，并将预编译的 gVisor Worker 注册为系统服务。无需安装 Rust 或开启 KVM。
+- **环境复用**。从 Dockerfile 或镜像仓库构建 [OCI 模板](docs/template-builds.zh-CN.md)，为高频模板预热一批空白沙箱。
+- **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
+- **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。
+- **开发与运维**。可使用 [E2B 兼容接口](docs/guides/e2b.zh-CN.md)或 [Python、TypeScript、Go、Rust 原生 SDK](sdk/README.zh-CN.md)。在控制台管理工作区配额，通过 Grafana 查看容量。
+
+## 一条命令安装
+
+准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1
-sudo opensandbox-release admin
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2/deploy/install-release.sh | sudo bash -s -- install v1.2
 ```
 
-在浏览器中打开一次性链接，按向导创建管理员令牌、工作区和 API Key。可直接使用 Python、Node.js、Java、Go 和 Chromium 模板。
+在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。
 
-[安装、SSH 扩容与版本回滚](docs/quickstart.zh-CN.md) · [从源码部署](docs/compose.zh-CN.md) · [Playground](https://opensandbox-labs.github.io/OpenSandbox/#playground)
+## 用 E2B 执行任务
 
-## 使用 E2B SDK 执行任务
-
-在控制台[创建工作区 API Key](docs/quickstart.zh-CN.md#运行-sdk-示例)，随后在客户端的仓库根目录安装锁定版本的 SDK。示例会写入文件、执行 Shell 命令并在 JavaScript 解释器中保存变量。暂停后，脚本通过原 ID 重新连接，核对文件内容和变量值。
+在空目录中使用 Bash 和 Node.js 22+ 执行以下命令。示例写入文件、统计行数，输出 `count=3` 后释放沙箱。
 
 ```bash
-npm ci --prefix tests --ignore-scripts
-export OPENSANDBOX_URL=http://127.0.0.1:18789
-read -rsp '工作区 API Key：' E2B_API_KEY && echo
-export E2B_API_KEY
-node tests/quickstart.mjs
+npm install e2b@2.55.0
+read -rsp 'Workspace API key: ' E2B_API_KEY && echo
+E2B_API_KEY="$E2B_API_KEY" node --input-type=module <<'JS'
+import { Sandbox } from 'e2b'
+
+const url = 'http://127.0.0.1:18789'
+const box = await Sandbox.create('node', {
+  apiKey: process.env.E2B_API_KEY, apiUrl: url, sandboxUrl: url
+})
+try {
+  await box.files.write('items.txt', '120\n80\n60\n')
+  const result = await box.commands.run('wc -l < items.txt')
+  console.log('count=' + result.stdout.trim())
+} finally {
+  await box.kill()
+}
+JS
 unset E2B_API_KEY
 ```
 
-预期输出为 `count=3`。[示例脚本](tests/quickstart.mjs) 会在 `finally` 中释放沙箱。具体支持范围和限制请查阅 [E2B 兼容性矩阵](protocol-support.json)。
-
-## [技术文档](docs/README.zh-CN.md)
-
-| 模块 | 内容 |
-| --- | --- |
-| [部署](docs/deployment/README.zh-CN.md) | 选择单机或 Compose 方案，接入 SSH Worker，用 E2B 验证运行环境。 |
-| [运维](docs/operations/README.zh-CN.md) | 监控告警、容量巡检、节点排空、数据备份与升级回滚。 |
-| [问题定位](docs/troubleshooting/README.zh-CN.md) | 从健康检查、请求 ID、日志和指标定位创建失败、执行卡顿和存储异常。 |
-| [技术实现](docs/implementation/README.zh-CN.md) | 跟踪 API 到 gVisor 的请求路径，了解配额预留、调度和[会话弹性与恢复](docs/implementation/runtime.zh-CN.md)。 |
+运行[暂停与重连示例](tests/quickstart.mjs)，验证暂停后能否继续读取文件和解释器变量。
 
 ## 系统架构
 
-```text
-E2B SDK / CLI / 控制台
-           │
-       Rust 网关 ───── PostgreSQL + Redis
-           │
-      Worker 资源池 ── HTTP(S) 出站代理
-           │
-      gVisor 沙箱
-      只读根目录 + 独立工作盘
-```
+<img src="site/runtime.svg" alt="OpenSandbox 运行时架构" width="640">
 
-默认通过 HTTP(S) 代理访问获准的目标。启用[原生网络](docs/networking.zh-CN.md)后，可按规则直连 TCP 和 UDP 服务。直连流量不经过凭证注入代理。默认工作盘采用 tmpfs，删除沙箱前请将需要长期保存的结果写入持久化存储。
+Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
 
-## 开发与测试
+## 启动性能
 
-| 目录 | 内容 |
-| --- | --- |
-| [src/](src/) | API、调度器、Worker、网络代理和生命周期管理 |
-| [guest/](guest/) | 沙箱内部的命令、文件和解释器服务 |
-| [client/](client/) | Rust 客户端及 `opensandboxctl` |
-| [web/](web/) | 用户控制台、管理员控制台和内置帮助 |
-| [deploy/](deploy/) | 节点部署、监控和服务管理 |
-| [tests/](tests/) | SDK、浏览器、集成和故障恢复测试 |
+![不同启动方式的延迟](site/benchmark.svg)
 
-执行 `node tests/protocol.mjs` 可离线检查协议契约。完整回归会启动服务并模拟故障，请在已安装平台的独立 Ubuntu 测试机上执行 `sudo ./opensandbox test`。详见[原生安装](docs/deployment/README.zh-CN.md#b-原生安装)。
+| 启动方式 | 创建 P50 | 创建 P95 | 首次输出 P50 | 首次输出 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 预热池 | 30.9 ms | 44.3 ms | 90 ms | 104.7 ms |
+| 已缓存镜像 | 255.4 ms | 297.4 ms | 339.2 ms | 364.6 ms |
+| 文件系统快照 | 255.6 ms | 279.6 ms | 325.1 ms | 363.1 ms |
 
-[发布验收清单与报告生成工具](tests/release/README.zh-CN.md)
+[E2B 测试](tests/local-startup.mjs)在单台 Linux 主机上串行执行 12 轮，使用 gVisor 和两个 API 进程，期间有其他回归测试流量。两项指标均从 SDK 发起创建时计时，分别到创建完成和首次收到非空标准输出为止，不含镜像分发和预热准备时间。[查看全部 36 次采样](docs/benchmarks/local.json)。
+
+**管控面并发**。在同一主机上，8 个客户端交替请求 `/readyz` 和 `/v2/sandboxes`，持续 120 秒。7,655 次请求全部成功，P95 为 16 ms，P99 为 28 ms。此结果只涵盖[健康检查和列表查询](docs/endurance.zh-CN.md)。
+
+在完成原生安装的专用测试机上运行 `sudo ./opensandbox benchmark`，测量[暂停、唤醒后的首次执行和并发限流](tests/benchmark.mjs)。另见[内存回收验证步骤](docs/memory-reclaim.zh-CN.md)。
+
+## 应用场景
+
+- [编程智能体](examples/coding_agent.py) — 修改模块，读取测试失败信息，修复后再次验证。
+- [浏览器自动化](examples/browser_agent.py) — 操作沙箱内的测试页面并保存截图。
+- [自定义工具链](examples/build_template.py) — 把项目依赖打包成可复用的模板。
+
+## 文档
+
+[文档中心](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/) · [部署](docs/deployment/README.zh-CN.md) · [运维](docs/operations/README.zh-CN.md) · [故障排查](docs/troubleshooting/README.zh-CN.md) · [实现原理](docs/implementation/README.zh-CN.md)
+
+## 参与贡献
+
+提交 [Issue](https://github.com/OpenSandbox-Labs/OpenSandbox/issues) 时请附上复现示例。修改运行时时，在 [tests/](tests/) 补充回归用例。可运行 `node tests/protocol.mjs` 离线检查协议。在专用 Ubuntu 测试机上执行 `sudo ./opensandbox test` 可运行完整回归，期间会启动服务并模拟故障恢复。
 
 ## 许可证
 
-[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) 对 Anthropic 等特定主体的使用作出限制。第三方组件沿用[各自的许可证](web/THIRD_PARTY.txt)。
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) 限制 Anthropic 及其他被排除主体使用。第三方组件沿用[各自的许可证](web/THIRD_PARTY.txt)。
