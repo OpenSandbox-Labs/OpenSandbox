@@ -84,7 +84,7 @@ try {
   for(const child of children) if (!(child instanceof Error)) boxes.push(child)
   assert.equal(boxes.length,count+2)
   for(const box of boxes) assert.equal(await run(box,touch),expected)
-  const rows = boxes.map(sample)
+  const rows = boxes.map(box=>sample(box))
   assert.equal(new Set(rows.map(r=>r.key)).size,1)
   report.rssKiB = rows.map(r=>r.rss)
   report.pssKiB = rows.map(r=>r.pss)
@@ -102,6 +102,9 @@ try {
   boxes[2] = resumed
   // 写后恢复必须仍能映射未触碰的文件页，不应为一个字节复制整个文件。
   assert.equal(await run(resumed,touch),String(Number(expected)+56))
+  // smaps 的 Shared 取决于采样当下有多少进程驻留同一页。暂停期间旧映射已撤销，
+  // 恢复后也要重新读满独立的只读参照组，避免拿已回收的页表做比较。
+  assert.equal(await run(other,touch),expected)
   report.remainingSharedKiB = sample(resumed,true).shared
   assert.ok(report.remainingSharedKiB >= size/1024 - 2048)
   // 保留完整只读视图，另开一页私有窗口；只修改这个窗口，原视图保持原值。
@@ -111,7 +114,10 @@ try {
   boxes[3] = await Sandbox.connect(window.sandboxId,opts)
   assert.equal(await run(boxes[3],'(patch[0], data[page])'),'(76, 41)')
   assert.equal(await run(boxes[3],touch),expected)
-  report.windowSharedKiB = sample(boxes[3]).shared
+  assert.equal(await run(other,touch),expected)
+  const windowMap = sample(boxes[3])
+  assert.equal(windowMap.key,rows[0].key)
+  report.windowSharedKiB = windowMap.shared
   assert.equal(report.windowSharedKiB,size/1024)
   // 同一组实例已读热页缓存，再各读取一份到 Python 堆；统计增量，不混入启动成本。
   const memory = () => boxes.map(b=>Number(read(group(b)+'memory.current')))
