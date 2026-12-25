@@ -2,15 +2,14 @@
 
 [返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](sdk.md)
 
-使用 Rust 1.95 或更高版本，检出本仓库。[SDK](../sdk/rust/) 依赖同一仓库中的[客户端](../client/)完成认证、TLS 和 Connect 消息封装。请保留两者的相对位置，在应用的 Cargo.toml 中按检出目录调整路径。
+使用 Rust 1.95 或更高版本，在应用目录从 crates.io 安装，无需检出源码。
 
-发布后可在应用目录直接执行 `cargo add opensandbox-sdk`，无需检出源码。以下为本地开发配置。
-
-```toml
-[dependencies]
-opensandbox-sdk = { path = "../OpenSandbox/sdk/rust" }
-tokio = { version = "1", features = ["rt", "macros"] }
+```bash
+cargo add opensandbox-sdk
+cargo add tokio --features rt,macros
 ```
+
+v1.3.0 支持在上网权限已开启的沙箱内执行 `s.git().clone(url, "repo").await?`。参见[原生 Git API 和凭据规则](../sdk/README.zh-CN.md)。
 
 将 `OPENSANDBOX_URL` 设为 API 服务地址，例如 `http://127.0.0.1:18789`。访问非回环地址时使用 HTTPS。通过密钥管理服务提供 `E2B_API_KEY`，如需自定义证书，可将 `OPENSANDBOX_CA_CERT` 指向 PEM 证书包。
 

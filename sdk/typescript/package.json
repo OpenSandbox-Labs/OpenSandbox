@@ -1,6 +1,6 @@
 {
   "name": "@opensandbox-labs/sdk",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Native OpenSandbox client for Node.js",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {

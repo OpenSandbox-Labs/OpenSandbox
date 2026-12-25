@@ -11,7 +11,7 @@
 在服务器上执行一次。安装程序会补齐 Docker 和 Compose 依赖，按 SHA-256 校验 Worker 发行包并拉取同版本 API 镜像。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2.1/deploy/install-release.sh | sudo bash -s -- install v1.2.1
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.3.0/deploy/install-release.sh | sudo bash -s -- install v1.3.0
 ```
 
 ## 启动宿主机 Worker
@@ -46,7 +46,7 @@ sudo opensandbox-release admin
 使用初始化时的工作区密钥，或在 **API Keys** 中创建具备元数据读取、生命周期管理、执行和文件读写权限的工作区密钥。在本机空目录中使用 Git、Bash 和 Node.js 22 或更高版本执行。
 
 ```bash
-git clone --branch v1.2.1 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.3.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
 npm ci --prefix tests --ignore-scripts
 export OPENSANDBOX_URL=http://127.0.0.1:18789

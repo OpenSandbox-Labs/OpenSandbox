@@ -56,6 +56,18 @@ mkdir -p "$root"/{bin,tmp,dev,proc,etc,home/user,usr/bin,usr/lib,mnt,sys}
 printf 'user:x:1000:1000::/home/user:/bin/bash\n' > "$root/etc/passwd"
 printf 'user:x:1000:\n' > "$root/etc/group"
 printf '127.0.0.1 localhost\n' > "$root/etc/hosts"
+# 使用与宿主测试工具相同的固定 npm 归档；不把宿主配置或登录信息打进模板。
+npm_hash='tFABtwt8S5KDs6DKs4p8uQ+u+8Hpx4ReD6bmkrPzPI0hsYkRWIkY/esz6ZtHyHvqVOltTB9DM/812Lx++SIXRw=='
+if [[ ! -s "$cache/npm.tgz" ]]; then
+  curl -fsSL --retry 3 --max-time 180 https://registry.npmjs.org/npm/-/npm-10.9.5.tgz -o "$stage/npm.tgz"
+  mv "$stage/npm.tgz" "$cache/npm.tgz"
+fi
+[[ "$(openssl dgst -sha512 -binary "$cache/npm.tgz" | openssl base64 -A)" == "$npm_hash" ]] || exit 1
+mkdir -p "$root/usr/lib/npm"
+tar xzf "$cache/npm.tgz" --strip-components=1 --no-same-owner -C "$root/usr/lib/npm"
+ln -s ../../bin/env "$root/usr/bin/env"
+ln -s ../lib/npm/bin/npm-cli.js "$root/usr/bin/npm"
+ln -s ../lib/npm/bin/npx-cli.js "$root/usr/bin/npx"
 cp /usr/bin/busybox /bin/bash "$root/bin/"
 cp "$guest" "$root/bin/opensandbox-guest"
 for t in sh cat cp mv rm mkdir ls head tail wc cut sort uniq id stat env printf echo pwd sed grep awk find xargs tr du df ps sleep date uname touch base64 sha256sum tar gzip tee dirname basename ln chmod diff seq timeout whoami top which true false yes readlink dd od free vi wget nc httpd kill xxd realpath tty stty setsid; do

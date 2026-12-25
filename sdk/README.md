@@ -8,7 +8,7 @@ Use a workspace API key in `E2B_API_KEY`. Set `OPENSANDBOX_URL=http://127.0.0.1:
 
 ## Installation
 
-Choose one command. Use a fresh virtual environment for Python and ES modules for Node.js. Until a package is published, use the source examples below.
+Choose one command to install from a public registry without a checkout. Use a fresh virtual environment for Python and ES modules for Node.js.
 
 ```bash
 python -m pip install opensandbox-labs
@@ -16,6 +16,41 @@ npm install @opensandbox-labs/sdk
 go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
 cargo add opensandbox-sdk
 ```
+
+## Native Git API (v1.3.0)
+
+Use a sandbox with Git and outbound access to the target host. These methods belong to the native clients. See the [E2B guide](../docs/guides/e2b.md) for the separate official SDK.
+
+```python
+from opensandbox import Client
+
+box = Client().create(network={"allowOut": ["github.com:443"]})
+box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git")
+box.git.branch("agent-review")
+print(box.git.log(limit=3))
+box.destroy()
+```
+
+```js
+import { Client } from "@opensandbox-labs/sdk";
+
+const box = await new Client().create("base", 300, {network: {allowOut: ["github.com:443"]}});
+await box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git");
+await box.git.branch("agent-review");
+console.log(await box.git.log("repo", 3));
+await box.destroy();
+```
+
+Use `box.Git().Clone(url, "repo")` in Go and `box.git().clone(url, "repo").await?` in Rust. Branch operations create and switch, check out or list branches. `diff` returns a binary patch against HEAD, excluding untracked files. `apply` applies a patch. Review the working tree before `commit`, which runs `git add -A` first.
+
+For a private repository, store the complete read-only `Basic …` header value as workspace secret `agent--git`. Use a key with secret access and pass these creation options. Use a server running v1.3.0 or later. Keep credentials, queries and fragments out of the HTTPS URL. The proxy injects only Authorization for the exact host, port 443 and repository path. Only the two reads below qualify. Push and other repository paths are rejected.
+
+```json
+{"metadata":{"fc.sandbox.identity.name":"agent"},"network":{"allowOut":["git.example.org:443"],"rules":{"git.example.org:443":[{"transform":{"headers":{"fc.sandbox.network.git-repository":"/org/repo.git","Authorization":"${fc.sandbox.identity.apiKey:git}"}}}]}}}
+```
+
+- `GET /org/repo.git/info/refs?service=git-upload-pack`
+- `POST /org/repo.git/git-upload-pack`
 
 ## Check from source
 

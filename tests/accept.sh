@@ -76,6 +76,7 @@ case "$1" in
   manual) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" PATH="$PWD/client/target/debug:$PATH" node tests/manual-examples.mjs ;;
   endurance) node tests/endurance.mjs ;;
   mtls) bash tests/mtls.sh ;;
+  git-private) node tests/sdk/git-private.mjs ;;
   native-sdk) bash tests/sdk-live.sh ;;
   sdk) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/e2b.mjs ;;
   pool-overcommit|pool-policy-web) node "tests/$1.mjs" ;;

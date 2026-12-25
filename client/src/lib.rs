@@ -244,9 +244,22 @@ impl Client {
         lease_secs: u64,
         idempotency_key: Option<&str>,
     ) -> Result<Reply<Sandbox>> {
-        let mut req = self
-            .control(Method::POST, "sandboxes")
-            .json(&json!({"templateID":template,"timeout":lease_secs}));
+        self.create_with_network(template, lease_secs, idempotency_key, Value::Null)
+            .await
+    }
+    // 不指定网络策略时保持原请求体，避免改变默认隔离行为。
+    pub async fn create_with_network(
+        &self,
+        template: &str,
+        lease_secs: u64,
+        idempotency_key: Option<&str>,
+        network: Value,
+    ) -> Result<Reply<Sandbox>> {
+        let mut body = json!({"templateID":template,"timeout":lease_secs});
+        if !network.is_null() {
+            body["network"] = network;
+        }
+        let mut req = self.control(Method::POST, "sandboxes").json(&body);
         if let Some(key) = idempotency_key {
             req = req.header(
                 "idempotency-key",

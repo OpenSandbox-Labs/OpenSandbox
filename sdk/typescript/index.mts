@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { env } from "node:process";
 
@@ -90,6 +91,7 @@ export class Client {
   }
 }
 export class Sandbox {
+  readonly git = new Git(this);
   readonly id: string;
   #request: Request;
   #headers: Record<string, string>;
@@ -175,5 +177,72 @@ export class Sandbox {
         stderr.push(Buffer.from(event.data.stderr, "base64"));
     }
     throw Error("incomplete command stream");
+  }
+}
+
+export class Git {
+  private readonly box: Sandbox;
+  constructor(box: Sandbox) { this.box = box; }
+
+  async #run(...args: string[]) {
+    const result = await this.box.run(["git", ...args]);
+    if (result.exitCode) throw Error(result.stderr.toString() || "git failed");
+    return result.stdout;
+  }
+
+  async clone(httpsUrl: string, dir = "repo") {
+    // 凭据由出口代理注入，不能留在进程参数或远端配置中。
+    if (!/^https:\/\/[^/]/.test(httpsUrl) || /[@?#\\\r\n]/.test(httpsUrl) || !URL.canParse(httpsUrl))
+      throw Error("expected credential-free HTTPS repository URL");
+    await this.#run("clone", "--", httpsUrl, dir);
+    return dir;
+  }
+
+  diff(dir = "repo") {
+    return this.#run("-C", dir, "diff", "--binary", "HEAD", "--");
+  }
+
+  async apply(patch: Uint8Array, dir = "repo") {
+    // 文件接口和命令共用沙箱主目录，-C 后须使用绝对路径。
+    const file = "/home/user/.patch-" + randomUUID();
+    try {
+      await this.box.write(file, patch);
+      await this.#run("-C", dir, "apply", "--", file);
+    } finally {
+      if ((await this.box.run(["rm", "-f", "--", file])).exitCode)
+        throw Error("failed to remove patch");
+    }
+  }
+
+  async branch(name: string, dir = "repo") {
+    await this.#run("-C", dir, "switch", "-c", name);
+    return name;
+  }
+
+  async checkout(name: string, dir = "repo") {
+    await this.#run("-C", dir, "switch", "--", name);
+    return name;
+  }
+
+  async branches(dir = "repo") {
+    const data = await this.#run("-C", dir, "branch", "--format=%(refname:short)");
+    return data.toString().split("\n").filter(Boolean);
+  }
+
+  async log(dir = "repo", limit = 20) {
+    const data = await this.#run("-C", dir, "log", "--oneline", "--max-count=" + limit);
+    return data.toString().split("\n").filter(Boolean);
+  }
+
+  async commit(message: string, dir = "repo") {
+    await this.#run("-C", dir, "add", "-A");
+    // 只为本次提交补齐缺失的作者信息，不写入仓库配置。
+    const keys = (await this.#run("-C", dir, "config", "--name-only", "--list"))
+      .toString().split("\n");
+    const options: string[] = [];
+    if (!keys.includes("user.name")) options.push("-c", "user.name=OpenSandbox");
+    if (!keys.includes("user.email")) options.push("-c", "user.email=agent@opensandbox.invalid");
+    await this.#run("-C", dir, ...options, "commit", "-m", message);
+    return (await this.#run("-C", dir, "rev-parse", "HEAD")).toString().trim();
   }
 }

@@ -270,7 +270,13 @@ async fn forward(
     strip(headers);
     headers.remove(header::HOST);
     headers.remove(header::CONTENT_LENGTH);
-    let Ok(skip) = transform(net, host, *port, headers) else {
+    let Ok(skip) = transform(
+        net,
+        host,
+        *port,
+        (tls && !ws && *port == 443).then_some((&parts.method, path)),
+        headers,
+    ) else {
         return Err(403);
     };
     // 托管令牌仅可发往绑定的、校验证书的 HTTPS 上游。

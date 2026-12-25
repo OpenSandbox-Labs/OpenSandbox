@@ -84,6 +84,7 @@ try {
         "live",
         "--",
         "--ignored",
+        "lifecycle",
       ],
       "",
     ],

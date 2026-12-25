@@ -27,6 +27,7 @@ node --experimental-strip-types tests/sdk/native.mts
 echo 'PASS TypeScript lifecycle'
 (cd sdk/go && go run ../../tests/sdk/native.go)
 echo 'PASS Go lifecycle'
+bash tests/sdk/git-live.sh
 cargo test --locked --manifest-path sdk/rust/Cargo.toml --test live -- --ignored
 echo 'PASS Rust lifecycle'
 "$python" examples/coding_agent.py

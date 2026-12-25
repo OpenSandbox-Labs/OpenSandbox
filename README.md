@@ -28,7 +28,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 ### Install a native SDK
 
-[Choose one command or use the source examples for unpublished packages.](sdk/README.md)
+[Choose one command to install from a public registry without a checkout.](sdk/README.md)
 
 ```bash
 python -m pip install opensandbox-labs
@@ -37,12 +37,14 @@ go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
 cargo add opensandbox-sdk
 ```
 
+The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2B example below installs the official E2B SDK separately.
+
 ## Install in one command
 
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2.1/deploy/install-release.sh | sudo bash -s -- install v1.2.1
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.3.0/deploy/install-release.sh | sudo bash -s -- install v1.3.0
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.

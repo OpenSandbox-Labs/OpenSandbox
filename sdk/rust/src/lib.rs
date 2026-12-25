@@ -58,11 +58,22 @@ impl Client {
         lease: Duration,
         idempotency_key: Option<&str>,
     ) -> Result<Reply<Sandbox>> {
+        self.create_with_network(template, lease, idempotency_key, Value::Null)
+            .await
+    }
+    // 不指定网络策略时保持原请求体，避免改变默认隔离行为。
+    pub async fn create_with_network(
+        &self,
+        template: &str,
+        lease: Duration,
+        idempotency_key: Option<&str>,
+        network: Value,
+    ) -> Result<Reply<Sandbox>> {
         if lease.is_zero() || lease.subsec_nanos() != 0 {
             return Err(Error::local("input", "租期应为正整数秒"));
         }
         self.0
-            .create(template, lease.as_secs(), idempotency_key)
+            .create_with_network(template, lease.as_secs(), idempotency_key, network)
             .await?
             .map(|session| Ok(self.bind(session)))
     }
@@ -139,6 +150,139 @@ fn decode(value: Value) -> Result<Output> {
         stdout: bytes("stdout")?,
         stderr: bytes("stderr")?,
     })
+}
+
+/// 在当前沙箱执行 Git，复用沙箱的网络出口策略。
+pub struct Git<'a>(&'a Sandbox);
+impl Sandbox {
+    pub fn git(&self) -> Git<'_> {
+        Git(self)
+    }
+}
+impl Git<'_> {
+    async fn command(&self, args: &[&str]) -> Result<Reply<Vec<u8>>> {
+        let reply = self.0.run(args, Duration::from_secs(30)).await?;
+        if reply.data.exit_code != 0 {
+            let mut error = Error::local(
+                "git",
+                &format!(
+                    "{} exited {}: {}",
+                    args[0],
+                    reply.data.exit_code,
+                    String::from_utf8_lossy(&reply.data.stderr)
+                ),
+            );
+            error.request_id = Some(reply.request_id);
+            return Err(error);
+        }
+        reply.map(|o| Ok(o.stdout))
+    }
+    pub async fn clone(&self, remote: &str, dir: &str) -> Result<Reply<()>> {
+        let host = remote
+            .strip_prefix("https://")
+            .unwrap_or_default()
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        if host.is_empty()
+            || host.contains('@')
+            || remote.contains(['?', '#', '\\'])
+            || remote.chars().any(|c| c.is_control() || c.is_whitespace())
+        {
+            return Err(Error::local("input", "需要无凭据的 HTTPS 仓库地址"));
+        }
+        self.command(&["git", "clone", "--", remote, dir])
+            .await?
+            .map(|_| Ok(()))
+    }
+    pub async fn diff(&self, dir: &str) -> Result<Reply<Vec<u8>>> {
+        // 对比 HEAD，同时包含暂存和未暂存的已跟踪文件。
+        self.command(&["git", "-C", dir, "diff", "--binary", "HEAD", "--"])
+            .await
+    }
+    pub async fn apply(&self, patch: &[u8], dir: &str) -> Result<Reply<()>> {
+        // 文件接口相对工作目录寻址，git -C 切换目录后需要绝对路径。
+        let temp = self
+            .command(&["/bin/busybox", "mktemp", ".git-patch.XXXXXX"])
+            .await?;
+        let path = std::str::from_utf8(&temp.data)
+            .map_err(|_| Error::local("protocol", "临时路径无效"))?
+            .trim_end_matches('\n');
+        let result = async {
+            self.0.write(path, patch).await?;
+            let abs = self.command(&["realpath", path]).await?;
+            let absolute = std::str::from_utf8(&abs.data)
+                .map_err(|_| Error::local("protocol", "绝对路径无效"))?
+                .trim_end_matches('\n');
+            self.command(&["git", "-C", dir, "apply", "--", absolute])
+                .await?
+                .map(|_| Ok(()))
+        }
+        .await;
+        let cleanup = self.command(&["rm", "-f", "--", path]).await;
+        let reply = result?;
+        cleanup?;
+        Ok(reply)
+    }
+    pub async fn branch(&self, name: &str, dir: &str) -> Result<Reply<()>> {
+        self.command(&["git", "-C", dir, "switch", "-c", name])
+            .await?
+            .map(|_| Ok(()))
+    }
+    pub async fn checkout(&self, name: &str, dir: &str) -> Result<Reply<()>> {
+        self.command(&["git", "-C", dir, "switch", "--", name])
+            .await?
+            .map(|_| Ok(()))
+    }
+    pub async fn branches(&self, dir: &str) -> Result<Reply<Vec<String>>> {
+        self.command(&["git", "-C", dir, "branch", "--format=%(refname:short)"])
+            .await?
+            .map(|b| {
+                Ok(String::from_utf8_lossy(&b)
+                    .lines()
+                    .map(String::from)
+                    .collect())
+            })
+    }
+    pub async fn log(&self, dir: &str, limit: usize) -> Result<Reply<String>> {
+        if limit == 0 {
+            return Err(Error::local("input", "日志条数必须为正数"));
+        }
+        self.command(&[
+            "git",
+            "-C",
+            dir,
+            "log",
+            "--oneline",
+            &format!("--max-count={limit}"),
+        ])
+        .await?
+        .map(|b| Ok(String::from_utf8_lossy(&b).into_owned()))
+    }
+    pub async fn commit(&self, message: &str, dir: &str) -> Result<Reply<()>> {
+        // 仅对本次提交补齐缺失身份，保留已有的仓库和用户配置。
+        let mut args = vec!["git", "-C", dir];
+        for (key, setting) in [
+            ("user.name", "user.name=OpenSandbox"),
+            ("user.email", "user.email=sandbox@localhost"),
+        ] {
+            let config = self
+                .0
+                .run(
+                    &["git", "-C", dir, "config", "--get", key],
+                    Duration::from_secs(30),
+                )
+                .await?;
+            match config.data.exit_code {
+                0 => (),
+                1 => args.extend(["-c", setting]),
+                _ => return Err(Error::local("git", "读取 Git 身份失败")),
+            }
+        }
+        self.command(&["git", "-C", dir, "add", "-A"]).await?;
+        args.extend(["commit", "-m", message]);
+        self.command(&args).await?.map(|_| Ok(()))
+    }
 }
 
 #[cfg(test)]

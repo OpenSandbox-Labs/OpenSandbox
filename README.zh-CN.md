@@ -28,7 +28,7 @@
 
 ### 安装原生 SDK
 
-[按语言选择一条命令，未发布的包可从源码运行。](sdk/README.zh-CN.md)
+[按语言选择一条命令，从公共包源安装，无需检出源码。](sdk/README.zh-CN.md)
 
 ```bash
 python -m pip install opensandbox-labs
@@ -37,12 +37,14 @@ go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
 cargo add opensandbox-sdk
 ```
 
+[原生 Git API（v1.3.0）](sdk/README.zh-CN.md)使用沙箱内的 Git。下方 E2B 示例单独安装官方 SDK。
+
 ## 一条命令安装
 
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2.1/deploy/install-release.sh | sudo bash -s -- install v1.2.1
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.3.0/deploy/install-release.sh | sudo bash -s -- install v1.3.0
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。

@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import struct
+import uuid
 from urllib.parse import urlencode, urlsplit
 
 
@@ -61,6 +62,7 @@ class Sandbox:
         self.id = info["sandboxID"]
         self._path = _path(self.id)
         self._token = info["envdAccessToken"]
+        self.git = Git(self)
 
     def _data(self, method, path, body=None, **headers):
         return self._client._request(method, path, body, {
@@ -120,3 +122,61 @@ class Sandbox:
     def screenshot(self):
         page = self._client._request("GET", self._path + "/browser")
         return base64.b64decode(page["data"], validate=True)
+
+
+class Git:
+    def __init__(self, box):
+        self._box = box
+
+    def _run(self, *args):
+        result = self._box.run(["git", *args])
+        if result["exitCode"]:
+            raise RuntimeError(result["stderr"].decode(errors="replace") or "git failed")
+        return bytes(result["stdout"])
+
+    def clone(self, https_url, dir="repo"):
+        # 凭据由出口代理注入，不能留在进程参数或远端配置中。
+        url = urlsplit(https_url)
+        if not https_url.startswith("https://") or not url.hostname or any(c in https_url for c in "@?#\\\r\n"):
+            raise ValueError("expected credential-free HTTPS repository URL")
+        self._run("clone", "--", https_url, dir)
+        return dir
+
+    def diff(self, dir="repo"):
+        return self._run("-C", dir, "diff", "--binary", "HEAD", "--")
+
+    def apply(self, patch, dir="repo"):
+        # 文件接口和命令共用沙箱主目录，-C 后须使用绝对路径。
+        path = f"/home/user/.patch-{uuid.uuid4()}"
+        try:
+            self._box.write(path, patch)
+            self._run("-C", dir, "apply", "--", path)
+        finally:
+            if self._box.run(["rm", "-f", "--", path])["exitCode"]:
+                raise RuntimeError("failed to remove patch")
+
+    def branch(self, name, dir="repo"):
+        self._run("-C", dir, "switch", "-c", name)
+        return name
+
+    def checkout(self, name, dir="repo"):
+        self._run("-C", dir, "switch", "--", name)
+        return name
+
+    def branches(self, dir="repo"):
+        return self._run("-C", dir, "branch", "--format=%(refname:short)").decode().splitlines()
+
+    def log(self, dir="repo", limit=20):
+        return self._run("-C", dir, "log", "--oneline", f"--max-count={limit}").decode().splitlines()
+
+    def commit(self, message, dir="repo"):
+        self._run("-C", dir, "add", "-A")
+        # 只为本次提交补齐缺失的作者信息，不写入仓库配置。
+        keys = self._run("-C", dir, "config", "--name-only", "--list").splitlines()
+        options = []
+        if b"user.name" not in keys:
+            options.extend(["-c", "user.name=OpenSandbox"])
+        if b"user.email" not in keys:
+            options.extend(["-c", "user.email=agent@opensandbox.invalid"])
+        self._run("-C", dir, *options, "commit", "-m", message)
+        return self._run("-C", dir, "rev-parse", "HEAD").decode().strip()
