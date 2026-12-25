@@ -1,16 +1,16 @@
 ## Manage sandboxes with the E2B SDK
 
-Use the official JavaScript SDK to create sandboxes, run tools, save progress and resume a task in a later session. This example requires only `e2b`. You can run it without signing in to the console or writing HTTP requests.
+Use the official JavaScript / TypeScript or Python SDK to create sandboxes, run tools, save progress and resume a task in a later session. This example requires only `e2b`. You can run it without signing in to the console or writing HTTP requests.
 
 ### Step 1. Configure the SDK
 
-Follow [Set up a workspace and credentials](#prepare) to set `OPENSANDBOX_URL` and `E2B_API_KEY`. This example uses Node.js 22. Your key must allow metadata reads, lifecycle management, file reads and writes, and command execution. Run the following in your project directory.
+Follow [Set up a workspace and credentials](#prepare) to set `OPENSANDBOX_URL` and `E2B_API_KEY`. Use Node.js 22 or Python 3.12. Your key must allow metadata reads, lifecycle management, file reads and writes, and command execution. Run the following in your project directory.
 
 ```bash
 npm install --save-exact e2b@2.55.0 @e2b/code-interpreter@2.8.3
 ```
 
-Save the following as `e2b.mjs`. Later examples reuse this file for connection settings only. Each script imports `Sandbox` from the official package. Route management requests, commands and file operations through your OpenSandbox gateway.
+Save the configuration as `e2b.mjs` (Node.js) or `sandbox_config.py` (Python). Later examples reuse this file for connection settings only. Each script imports `Sandbox` from the official package. Route management requests, commands and file operations through your OpenSandbox gateway.
 
 ```js
 const { OPENSANDBOX_URL: url, E2B_API_KEY: apiKey } = process.env
@@ -20,7 +20,7 @@ export const opts = { apiKey, apiUrl: url, sandboxUrl: url, requestTimeoutMs: 24
 
 ### Step 2. Run a task and resume the session
 
-Save the following as `session.mjs` in the same directory and run `node session.mjs`. The script automatically releases the temporary instance when it finishes.
+Save the following as `session.mjs` in the same directory and run `node session.mjs`. For Python save it as `session.py` and run `python session.py`. The script automatically releases the temporary instance when it finishes.
 
 ```js
 import { Sandbox } from 'e2b'
@@ -48,7 +48,7 @@ Look for `Items 2`, `After pause paused` and `After resume true apple,pear`. In 
 
 ### Step 3. Find and connect to an existing instance
 
-Save this code as `list.mjs` and run `node list.mjs`. The previous script released its instance. The list will be empty unless other instances are running.
+Save this code as `list.mjs` and run `node list.mjs`. For Python save it as `list.py` and run `python list.py`. The previous script released its instance. The list will be empty unless other instances are running.
 
 ```js
 import { Sandbox } from 'e2b'
@@ -59,7 +59,7 @@ while (pages.hasNext) {
 }
 ```
 
-For examples that use `process.env.SANDBOX_ID`, run `export SANDBOX_ID=your-instance-id` first. Save the following as `connect.mjs` and run `node connect.mjs`. Connecting can wake a paused instance. Use `Sandbox.getInfo(id, opts)` to check its status without waking it.
+For examples that use `process.env.SANDBOX_ID`, run `export SANDBOX_ID=your-instance-id` first. Save the following as `connect.mjs` and run `node connect.mjs`. For Python save it as `connect.py` and run `python connect.py`. Connecting can wake a paused instance. Use `Sandbox.getInfo(id, opts)` to check its status without waking it.
 
 ```js
 import { Sandbox } from 'e2b'
@@ -74,7 +74,7 @@ This script keeps the instance for the next turn. After you finish the task and 
 
 ### Find SDK methods by task
 
-For parameter types and return values, see the [E2B JavaScript SDK reference](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox). For supported options, see [E2B compatibility](#compat).
+For parameter types and return values, see the [E2B JavaScript / TypeScript SDK reference](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox). For supported options, see [E2B compatibility](#compat).
 
 | Task | Official SDK methods | Guide |
 | --- | --- | --- |

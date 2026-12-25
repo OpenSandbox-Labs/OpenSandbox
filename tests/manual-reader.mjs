@@ -135,6 +135,24 @@ try {
     decodeURI(await page.locator('.edit-link-button').getAttribute('href')),
     'https://github.com/OpenSandbox-Labs/OpenSandbox/edit/main/portal/manual-source/en/实例.md',
   )
+  for (const locale of ['', 'zh/']) {
+    await page.goto(root + locale + 'manual/sdk.html')
+    await page.locator('.outline-link').first().waitFor()
+    const tabs = page.locator('.vp-code-group')
+    for (const [i, pattern] of [/pip install e2b/, /from e2b import Sandbox/, /python quickstart.py/].entries()) {
+      await tabs.nth(i).getByText('Python', { exact: true }).click()
+      assert.match(await tabs.nth(i).locator('pre:visible').innerText(), pattern)
+    }
+    await tabs.last().getByText('Rust', { exact: true }).click()
+    assert.match(await tabs.last().locator('pre:visible').innerText(), /opensandbox_sdk/)
+    await tabs.last().getByText('Go', { exact: true }).click()
+    assert.match(await tabs.last().locator('pre:visible').innerText(), /package main/)
+    await page.goto(root + locale + 'manual/options.html')
+    await page.locator('.outline-link').first().waitFor()
+    assert.match(await tabs.last().locator('pre:visible').innerText(), /class CheckSandbox/)
+    await tabs.last().getByText('cURL', { exact: true }).click()
+    assert.match(await tabs.last().locator('pre:visible').innerText(), /curl -fsS/)
+  }
   assert.deepEqual(errors, [])
   console.log(
     'Portal browser checks passed: bilingual search, locale routing, navigation, outline, clipboard, SDK tabs, edit and version links',
