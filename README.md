@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md) · [Quickstart](docs/quickstart.md) �
 
 Run agent code in isolated gVisor sessions on your own Linux hosts. The Rust control plane schedules sessions across workers, which scale CPU and memory locally as demand changes.
 
-Start with one Ubuntu machine. The default installer runs gVisor locally and uses Docker Compose for PostgreSQL and Redis. It requires no KVM.
+Start on one Ubuntu host with Docker Compose and a local gVisor worker. No KVM is required.
 
 ## Core features
 
@@ -22,30 +22,36 @@ Start with one Ubuntu machine. The default installer runs gVisor locally and use
 
 [Reproduce the benchmark](tests/local-startup.mjs) with the E2B SDK. Warm P95 was 44.3 ms to create and 104.7 ms to first output. Median creation took 255.4 ms with a cached image and 255.6 ms from a filesystem snapshot. These single-host timings exclude image distribution and pool preparation. Hardware and load affect results. [See all 36 observations](docs/benchmarks/local.json).
 
-## Docker Compose
+## Quickstart with Docker Compose
 
-On x86-64 Linux with Docker Engine and Compose v2, run these commands from the repository root. This starts the API, consoles, PostgreSQL, Redis, MinIO, two exporters, Prometheus, Alertmanager and Grafana. The host worker runs separately so the control plane does not require privileged containers.
+**Docker Compose is the recommended deployment.** Compose runs the API, both consoles, PostgreSQL, Redis, MinIO and monitoring. A gVisor worker runs on the same Linux host and executes sandbox workloads.
 
-```bash
-docker compose up -d --build --wait
-docker compose exec api opensandbox link
-docker compose exec api opensandbox admin
-```
-
-Compose builds the current checkout. The worker publishes OCI templates and encrypted session checkpoints to a private MinIO bucket. To execute sandboxes, run `sudo bash install.sh compose-worker` in another terminal on the same Ubuntu 24.04 host. See the [Compose guide](docs/compose.md) for monitoring, tuning and upgrades. Choose one installation method per host.
-
-## Quickstart
-
-Use a fresh Ubuntu 24.04 host with cgroup v2 and outbound internet access. We recommend x86-64, 4 CPU cores, 8 GiB of RAM and 40 GiB of free disk space. The installer runs as root, installs system packages, builds the runtime, starts the services and runs a smoke test.
+On Ubuntu 24.04 x86-64 with Docker Engine and Compose v2.40+, run in terminal 1.
 
 ```bash
-git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-sudo bash install.sh
-sudo ./opensandbox link
+echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
+docker pull opensandboxlabs/opensandbox:v1.0
+docker compose up -d --no-build --wait
+curl -fsS http://127.0.0.1:18789/controlz
 ```
 
-Open the one-time URL printed by the last command. For a remote host, [forward the console port over SSH](docs/quickstart.md#connect-from-a-laptop) first. Run `sudo ./opensandbox admin` for a separate administrator link. Treat both URLs as credentials.
+In terminal 2 on the same host, start the worker and keep it running.
+
+```bash
+cd OpenSandbox
+sudo bash install.sh compose-worker
+```
+
+In terminal 1, wait for a ready worker and open the login URL.
+
+```bash
+curl -fsS http://127.0.0.1:18789/readyz
+docker compose exec api opensandbox link
+```
+
+[Quickstart and SSH access](docs/quickstart.md) · [Compose configuration](docs/compose.md) · [Native installation for remote workers](docs/deployment/README.md#b-native-installation)
 
 ## Run a task with the E2B SDK
 
@@ -97,7 +103,7 @@ By default, HTTP(S) clients reach permitted destinations through the proxy. Opti
 | [deploy/](deploy/) | Node provisioning, monitoring and service management |
 | [tests/](tests/) | SDK, browser, integration and recovery tests |
 
-Run `node tests/protocol.mjs` for an offline contract check. On a dedicated installed Ubuntu host, run `sudo ./opensandbox test` for the full regression suite. It starts services and exercises failure recovery. See [operations and troubleshooting](docs/quickstart.md#operate-the-host).
+Run `node tests/protocol.mjs` for an offline contract check. On a dedicated installed Ubuntu host, run `sudo ./opensandbox test` for the full regression suite. It starts services and exercises failure recovery. See [native installation](docs/deployment/README.md#b-native-installation).
 
 [Release acceptance checklist and report generator](tests/release/)
 

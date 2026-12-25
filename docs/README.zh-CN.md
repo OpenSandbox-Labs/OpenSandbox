@@ -11,7 +11,7 @@
 | 处理故障 | [问题定位](troubleshooting/README.zh-CN.md) | 定位故障层级，保留排查证据，确认能否安全重试原操作。 |
 | 理解代码 | [技术实现](implementation/README.zh-CN.md) | 从认证和选址开始，跟踪请求如何在沙箱中执行，以及失败后如何恢复。 |
 
-首次体验可按 [Ubuntu 快速入门](quickstart.zh-CN.md)操作。需要容器化管控面时，使用 [Compose 部署](compose.zh-CN.md)，另行启动宿主机 Worker。两种方式默认占用同一个 API 端口。
+推荐从 [Docker Compose 快速入门](quickstart.zh-CN.md) 开始。端口、存储与监控详见 [Compose 配置](compose.zh-CN.md)。
 
 ## 按问题查找专题
 

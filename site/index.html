@@ -36,18 +36,25 @@
 <article><svg viewBox="0 0 32 32"><path d="M3 5h10v8H3zM19 5h10v8H19zM11 21h10v8H11zM8 13v4h16v-4M16 17v4"/></svg><h3><a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/scheduling.md">Worker pools <span aria-hidden="true">↗</span></a></h3><p>Enroll Linux hosts over SSH, set overcommit ratios for each pool and drain workers for maintenance.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M3 5h26v19H3zM3 16h6l3-6 6 11 4-7h7M16 24v5m-6 0h12"/></svg><h3><a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/operations/README.md">Observability <span aria-hidden="true">↗</span></a></h3><p>Inspect sandbox processes and network activity. Track pool capacity and alerts with Prometheus and Grafana.</p></article>
 </div></section>
-<section id="start"><div><h2>Quickstart</h2><p>Start the control plane with Docker Compose on Ubuntu 24.04 x86-64. In a second terminal, start a gVisor worker from the same checkout.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/compose.md">Deployment guide ↗</a> · <a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md#run-the-sdk-example">Create an API key ↗</a></div>
+<section id="start"><div><h2>Quickstart</h2><p>We recommend Docker Compose v2.40+ on Ubuntu 24.04 x86-64. In a second terminal, start a gVisor worker from the same checkout.</p><a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/compose.md">Deployment guide ↗</a> · <a class="more" href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/quickstart.md#run-the-sdk-example">Create an API key ↗</a></div>
 <div class="terminal"><div class="tabs"><button aria-pressed="true">Control plane</button><button aria-pressed="false">Worker</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
-<pre><code>git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
+<pre><code>git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-docker compose up -d --build --wait
-docker compose exec api opensandbox link</code></pre>
-<pre hidden><code># In the OpenSandbox directory
+echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' &gt;&gt; .env
+docker pull opensandboxlabs/opensandbox:v1.0
+docker compose up -d --no-build --wait
+curl -fsS http://127.0.0.1:18789/controlz</code></pre>
+<pre hidden><code>cd OpenSandbox
 sudo bash install.sh compose-worker</code></pre>
-<pre hidden><code># Set E2B_API_KEY first. Expected output: count=3
+<pre hidden><code># Back in terminal 1, create an API key using the link below.
+curl -fsS http://127.0.0.1:18789/readyz
+docker compose exec api opensandbox link
+read -rsp "Workspace API key: " E2B_API_KEY &amp;&amp; echo
+export E2B_API_KEY
 npm ci --prefix tests --ignore-scripts
 export OPENSANDBOX_URL=http://127.0.0.1:18789
-node tests/quickstart.mjs</code></pre></div>
+node tests/quickstart.mjs
+unset E2B_API_KEY</code></pre></div>
 </section>
 </main>
 <footer><a class="brand" href="./"><img src="opensandbox.svg" width="26" height="26" alt="">OpenSandbox</a><a href="https://hub.docker.com/r/opensandboxlabs/opensandbox">Docker Hub ↗</a><a href="https://github.com/OpenSandbox-Labs/OpenSandbox/issues">Issues ↗</a><a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/README.zh-CN.md">简体中文 ↗</a></footer>

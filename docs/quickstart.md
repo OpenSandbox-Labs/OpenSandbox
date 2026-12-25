@@ -2,34 +2,41 @@
 
 [Home](../README.md) · [Documentation](README.md) · [简体中文](quickstart.zh-CN.md)
 
-The console and built-in manual default to Simplified Chinese for Chinese browser locales and English for all others. A manual language selection overrides this default.
+**Docker Compose is the recommended deployment.** Compose runs the API, both consoles, PostgreSQL, Redis, MinIO and monitoring. A gVisor worker runs on the same Linux host and executes sandbox workloads.
 
-Run a sandbox on your own Ubuntu host, then control it from your laptop with the E2B JavaScript SDK. The server and the client can also run on the same machine.
+Use Ubuntu 24.04 x86-64 with systemd, cgroup v2, internet access and sudo. Allow 4 CPU cores, 8 GiB RAM and 40 GiB free disk. Install Git, curl, Docker Engine and Docker Compose v2.40 or later. The commands assume your account can run Docker.
 
-This single-host example verifies that files and interpreter state survive a pause. [Cross-host recovery](platform.md) also requires another eligible host in the same pool, shared checkpoints and recovery keys.
+For SSH worker enrollment, choose the [native installation](deployment/README.md#b-native-installation) instead. Use one installation method per host to avoid port conflicts.
 
-[Scaling and warm starts](implementation/runtime.md) · [Startup measurements](benchmarks/local.json) · [OCI templates](template-builds.md) · [Credential injection](networking.md) · [Native SDKs](../sdk/README.md) · [Operations](operations/README.md)
+## Start the control plane with Docker Compose
 
-## Install the host
-
-Start on a fresh Ubuntu 24.04 x86-64 machine with systemd, cgroup v2, internet access and sudo privileges. Allow at least 4 cores, 8 GiB RAM and 40 GiB free disk for the build and runtime. You can check cgroup v2 with `cat /sys/fs/cgroup/cgroup.controllers`. Look for `cpu`, `memory` and `pids`.
+In **terminal 1**, use a fresh checkout. Pin the control plane and worker to the same release. Compose reads the image selection from the project’s `.env` on subsequent starts.
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-sudo bash install.sh
+echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
+docker pull opensandboxlabs/opensandbox:v1.0
+docker compose up -d --no-build --wait
+curl -fsS http://127.0.0.1:18789/controlz
 ```
 
-The [installer](../install.sh) installs dependencies, builds the Rust binaries and guest filesystem, starts PostgreSQL and Redis with Docker Compose, and launches the API, local gVisor worker and monitoring stack. It finishes with a [live SDK smoke test](../tests/ubuntu-smoke.mjs). Keep the checkout in place. Its private `.state/` directory contains deployment secrets.
+Check that `/controlz` returns `status: ready` with PostgreSQL and Redis up. At this point `workers: 0` is expected and `/readyz` returns HTTP 503.
+
+## Start the host worker
+
+In **terminal 2** on the same server, open the checkout created above. The installer builds the runtime and guest filesystem. Leave this terminal open while the foreground worker runs.
 
 ```bash
-sudo ./opensandbox doctor
+cd OpenSandbox
+sudo bash install.sh compose-worker
+```
+
+Back in **terminal 1**, wait until the following check reports `status: ready` and at least one worker.
+
+```bash
 curl -fsS http://127.0.0.1:18789/readyz
 ```
-
-The readiness response should report `status=ready`, PostgreSQL and Redis up, and at least one worker.
 
 ## Connect from a laptop
 
@@ -39,13 +46,13 @@ Skip the tunnel if your browser runs on the server. Otherwise, run this on your 
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 user@server
 ```
 
-From the server checkout, generate a workspace login link.
+In terminal 1, generate a one-time workspace login link.
 
 ```bash
-sudo ./opensandbox link
+docker compose exec api opensandbox link
 ```
 
-Open the full URL, including the fragment, on your laptop. Generate a fresh link if it has expired. Use `sudo ./opensandbox admin` on the server for the operator console. Keep the default listener on loopback and never share login URLs.
+Open the complete URL, including the fragment. For the administrator console, run `docker compose exec api opensandbox admin`. Keep both links private.
 
 ## Run the SDK example
 
@@ -65,16 +72,11 @@ The [example](../tests/quickstart.mjs) writes three rows to a file, counts them 
 
 ## Operate the host
 
-Run these commands from the installation directory.
+Check component status and API logs in terminal 1. The one-time initialization containers should exit with code 0. If readiness stays at 503, inspect the worker output in terminal 2.
 
-| Command | Purpose |
-| --- | --- |
-| `sudo ./opensandbox status` | Check running processes and service health. |
-| `sudo ./opensandbox smoke` | Repeat the SDK test with the installation's local credentials. |
-| `sudo ./opensandbox monitor status` | Inspect the monitoring stack. |
-| `sudo ./opensandbox stop` | Stop the platform and its managed database containers. |
-| `sudo ./opensandbox up` | Build and start the platform again using its existing state. |
+```bash
+docker compose ps -a
+docker compose logs --tail 100 api
+```
 
-If the console is unreachable, check `/readyz` on the server first, then on your laptop. If only the laptop fails, check the SSH tunnel and local port. If the SDK returns 401 or 403, check the workspace key, its permissions and both SDK URLs. For a disposable test host, `sudo ./opensandbox test` runs the regression suite and writes per-stage logs under `.cache/runs/`.
-
-The command prefix is `./opensandbox`, environment variables use `OPENSANDBOX_*`, and the optional Rust CLI is `opensandboxctl`. Use a fresh installation for this naming scheme. Existing installation state, encrypted checkpoints and custom service units are not migrated automatically.
+To stop, press Ctrl+C in terminal 2, then run `docker compose down` in terminal 1. Keep the named volumes and `.state/` directory. To restart, run `docker compose up -d --no-build --wait` and start the host worker again. See the [Compose guide](compose.md) for monitoring, backups and source builds.
