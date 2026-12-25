@@ -1,6 +1,6 @@
 // 默认只验关闭边界。启用专用构建服务后，要求真实构建、登记和跨租户拒绝全部通过。
 import {randomBytes} from 'node:crypto'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {assert,client,until} from './runtime.mjs'
 assert.match(process.env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 const owner=await client(),other=await client('other')
@@ -45,6 +45,7 @@ try{
       assert.equal(r.exitCode,0)
       assert.equal(Buffer.from(r.stdout,'base64').toString(),name)
     }finally{await owner.remove(instance.sandboxID)}
+    execFileSync('bash',['tests/template-proof.sh',job.imageDigest],{stdio:'inherit'})
     console.log('PASS 构建、私有镜像授权、跨租户拒绝、内容试跑')
   }
 }finally{

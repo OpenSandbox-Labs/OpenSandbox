@@ -4,7 +4,7 @@ import { assert, client, root } from './runtime.mjs'
 
 const { OPENSANDBOX_SSH_FILE:file, OPENSANDBOX_REPORT_DIR:dir, OPENSANDBOX_SSH_DUPLICATE } = process.env
 const duplicate = OPENSANDBOX_SSH_DUPLICATE === '1'
-const pool = 'pool-local', endpoint = root+'/admin/api/workers/ssh'
+const endpoint = root+'/admin/api/workers/ssh'
 let browser, stage = '检查隔离环境与输入'
 try {
   assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
@@ -14,9 +14,15 @@ try {
     const info = statSync(file)
     assert.ok(info.isFile() && (info.mode & 0o777) === 0o600)
     input = JSON.parse(readFileSync(file,'utf8'))
+    assert.ok(input.ip && input.ip===process.env.OPENSANDBOX_DISPOSABLE_SSH_IP)
     if (!duplicate) mkdirSync(dir,{recursive:true})
   }
   const admin = await client('admin')
+  // 双机专项单建远端池，避免调度到本机也被计为远端成功。
+  const pool = file && !duplicate
+    ? (await admin.ui('pools',{name:'SSH 验收池',kind:'gvisor'})).id
+    : file ? process.env.OPENSANDBOX_SSH_TEST_POOL : 'pool-local'
+  if (file) assert.match(pool,/^pool-[a-f0-9]{20}$/)
   const nodes = async () => (await admin.ui('pools')).find(p=>p.id===pool).nodes
   const before = await nodes()
   stage = '管理员登录与表单填写'
@@ -79,8 +85,10 @@ try {
       assert.ok(await ready.isVisible())
       stage = '核对资源池与保存节点编号'
       const after = await nodes()
-      assert.equal(after.length,before.length+Number(!before.some(n=>n.id===job.node)))
+      assert.equal(after.length,before.length+1)
       assert.ok(after.some(n=>n.id===job.node && n.online && n.schedulable))
+      assert.ok(!before.some(n=>n.id===job.node))
+      writeFileSync(dir+'/ssh-ui-pool.txt',pool+'\n',{mode:0o600})
       writeFileSync(dir+'/ssh-ui-node.txt',job.node+'\n',{mode:0o600})
       console.log('PASS SSH 安装就绪，资源池新增一个可调度节点')
     }
