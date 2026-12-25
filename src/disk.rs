@@ -79,15 +79,27 @@ pub fn mount(p: &Path, mb: i64) -> Result<()> {
     if mounted(p) {
         return Ok(());
     }
-    run(Command::new("/usr/bin/mount")
-        .args([
-            "-t",
-            "tmpfs",
-            "-o",
-            &format!("size={mb}m,nosuid,nodev,mode=0700,uid=1000,gid=1000,nr_inodes=16384"),
-            "opensandbox",
-        ])
-        .arg(p))
+    // 冷启动直接挂载工作盘，省去每个实例的 mount 子进程。安全标志单独传给内核。
+    use std::ffi::CString;
+    let target = CString::new(p.as_os_str().as_encoded_bytes()).map_err(io::Error::other)?;
+    let options = CString::new(format!(
+        "size={mb}m,mode=0700,uid=1000,gid=1000,nr_inodes=16384"
+    ))
+    .unwrap();
+    if unsafe {
+        libc::mount(
+            c"opensandbox".as_ptr(),
+            target.as_ptr(),
+            c"tmpfs".as_ptr(),
+            libc::MS_NOSUID | libc::MS_NODEV,
+            options.as_ptr().cast(),
+        )
+    } != 0
+    {
+        tracing::warn!(error=%io::Error::last_os_error(),"tmpfs mount failed");
+        return Err(Fault::worker("节点存储操作失败"));
+    }
+    Ok(())
 }
 pub fn remount(p: &Path, mb: i64) -> Result<()> {
     if !mounted(p) {

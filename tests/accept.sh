@@ -4,9 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 # 每套用例独享 schema，避免上个套件的余额、配额或登录策略影响下个套件。
-core=(setup fast sdk fork lineage append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
-if [[ -x ".cache/images/$(cat .cache/image)/opt/browser/chrome-headless-shell" ]]; then core+=(chromium); fi
-if [[ -f ".cache/desktop/$(cat .cache/image)" ]]; then core+=(desktop); fi
+core=(setup fast sdk fork density state-cost lineage append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
+if [[ -s .cache/image ]]; then
+  image=$(cat .cache/image)
+  if [[ -x ".cache/images/$image/opt/browser/chrome-headless-shell" ]]; then core+=(chromium); fi
+  if [[ -f ".cache/desktop/$image" ]]; then core+=(desktop); fi
+fi
 case "${1:-all}" in
   list) printf '%s\n' "${core[@]}"; exit ;;
   all) for suite in "${core[@]}"; do bash tests/accept.sh "$suite"; done; exit ;;
@@ -65,6 +68,7 @@ case "$1" in
   startup-benchmark) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/startup-benchmark.mjs ;;
   fork|lineage|image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
   setup|language|identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
+  density|state-cost) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
   manual-operations) node tests/manual-operations.mjs ;;
   official-cli)

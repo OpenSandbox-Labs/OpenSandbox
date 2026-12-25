@@ -45,3 +45,7 @@ node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 - **gmail-live**。在独立部署上配置 Gmail 发件人，使用受控收件地址从登录页申请验证码。核对发信时间、收件地址和邮件主题，由收件人或收件箱记录确认到达后，才能记录 `PASS Gmail 验证码投递且收件箱已确认`。只记录时间和确认方式，不保存验证码。测试命名空间使用本地回环邮件，不能用于此项。
 - **ssh-fleet**。准备一台可销毁的 Ubuntu Worker，独立核对地址和主机指纹。将含 `ip`、`port`、`username`、`password` 的 JSON 放在仓库外，权限设为 0600。将 `OPENSANDBOX_SSH_FILE` 指向该文件，`OPENSANDBOX_DISPOSABLE_SSH_IP` 设置为核对过的 IPv4 地址，执行 `bash tests/accept.sh ssh-fleet`。测试会安装服务、暂停调度并断开测试隧道。完成所有演练后销毁临时主机和凭据。
 - **physical-takeover**。在不同故障域准备两台专用主机。将源实例 ID、IPv4、SSH 私钥、已核对的主机公钥记录和目标实例 ID 依次写入目标机的 `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`，仅限操作者访问。SSH 演练后保留镜像缓存，运行 `bash tests/physical-takeover.sh`。脚本会启动独立对象存储。收到 `.cache/physical-<源实例 ID>/` 里的停机或开机请求时，先核对临时资源清单，再通过云端操作对应实例，确认状态到达后将对应的 `.request` 复制为 `.ack`。模拟故障不得确认。
+
+## 启动性能回归
+
+Compose 冒烟通过后，CI 在已安装的服务上运行 [SDK 压测](../../docs/benchmarks.zh-CN.md)。保留首轮，不清缓存，PR 串行跑 2 轮，发布串行跑 12 轮。可从 startup-report 制品或发布附件下载 `startup.json`。摘要会检查最近的其他稳定版，配置匹配时对比各阶段中位数。此样本量下 p99 等于最大值。托管机耗时波动仅作参考，任一轮执行或清理失败会阻断发布流程。

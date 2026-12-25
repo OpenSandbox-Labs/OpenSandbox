@@ -718,6 +718,7 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
                 / 1000.
         }
     };
+    let mut first_chunk = None;
     let pid = if op == "Start" {
         let mut cmd = command(proc, pty || b["stdin"] == true, timeout)?;
         if pty {
@@ -727,7 +728,14 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
             cmd["_deadline"] = json!(c.arrived + timeout);
             cmd["limitExecution"] = json!(true);
         }
-        let p = c.guest(cmd).await?;
+        if !pty && b["stdin"] != true {
+            cmd["firstChunk"] = json!(true);
+        }
+        let mut p = c.guest(cmd).await?;
+        // 旧镜像只返回 PID，沿用原有观察请求。新镜像的首块也走相同的帧和游标逻辑。
+        if p["firstChunk"].is_object() {
+            first_chunk = Some(p["firstChunk"].take());
+        }
         p["pid"]
             .as_i64()
             .ok_or_else(|| Fault::worker("启动命令失败"))?
@@ -790,7 +798,12 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
                 let _=tx.send(Ok(frame(json!({"error":{"code":"deadline_exceeded","message":"读取期限已到，原任务未被终止"}}),2))).await;
                 return;
             }
-            let Ok(reply) = task.route(&st).await else {
+            let initial = first_chunk.is_some();
+            let result = match first_chunk.take() {
+                Some(chunk) => Ok(chunk),
+                None => task.route(&st).await,
+            };
+            let Ok(reply) = result else {
                 completed.send_replace(Some(("unknown", None)));
                 // 观察通道中断时没有进程退出证据。返回 Connect 流错误，避免同真实退出码混淆。
                 let _=tx.send(Ok(frame(json!({"error":{"code":"unavailable","message":"读取中断，请核对实例和进程状态后重连"}}),2))).await;
@@ -829,7 +842,9 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
                 completed.send_replace(Some((outcome, Some(code))));
                 break code;
             }
-            tokio::time::sleep(Duration::from_millis(120)).await;
+            if !initial {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+            }
         };
         let _ = tx
             .send(Ok(frame(json!({"event":{"end":{"exitCode":exit}}}), 0)))

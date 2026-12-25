@@ -44,7 +44,7 @@ cargo add opensandbox-sdk
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.3.0/deploy/install-release.sh | sudo bash -s -- install v1.3.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.4.0/deploy/install-release.sh | sudo bash -s -- install v1.4.0
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。
@@ -90,13 +90,15 @@ Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱�
 
 | 启动方式 | 创建 P50 | 创建 P95 | 首次输出 P50 | 首次输出 P95 |
 | --- | ---: | ---: | ---: | ---: |
-| 预热池 | 30.9 ms | 44.3 ms | 90 ms | 104.7 ms |
-| 已缓存镜像 | 255.4 ms | 297.4 ms | 339.2 ms | 364.6 ms |
-| 文件系统快照 | 255.6 ms | 279.6 ms | 325.1 ms | 363.1 ms |
+| 预热池 | 42.9 ms | 74.7 ms | 100 ms | 156.6 ms |
+| 已缓存镜像 | 215.4 ms | 276.3 ms | 386.8 ms | 477 ms |
+| 文件系统快照 | 233.5 ms | 273.3 ms | 374.4 ms | 460.7 ms |
 
-[E2B 测试](tests/local-startup.mjs)在单台 Linux 主机上串行执行 12 轮，使用 gVisor 和两个 API 进程，期间有其他回归测试流量。两项指标均从 SDK 发起创建时计时，分别到创建完成和首次收到非空标准输出为止，不含镜像分发和预热准备时间。[查看全部 36 次采样](docs/benchmarks/local.json)。
+[E2B 测试](tests/local-startup.mjs)在单台 Linux 主机上串行执行 12 轮，使用 gVisor 和两个 API 进程，宿主机同时运行其他负载。两项指标均从 SDK 发起创建时计时，分别到创建完成和首次收到非空标准输出为止，不含镜像分发和预热准备时间。[对比两个版本各 36 次采样](docs/benchmarks/local.json)。
 
-**管控面并发**。在同一主机上，8 个客户端交替请求 `/readyz` 和 `/v2/sandboxes`，持续 120 秒。7,655 次请求全部成功，P95 为 16 ms，P99 为 28 ms。此结果只涵盖[健康检查和列表查询](docs/endurance.zh-CN.md)。
+[资源密度与状态成本](docs/benchmarks.zh-CN.md)覆盖四种负载、浅休眠、完整检查点和 10 路分叉。Python 组最高实测 24 个实例同时运行 60 秒，下一档超过配置的内存预算。
+
+**管控面并发**。在较早的一轮独立测试中，8 个客户端交替请求 `/readyz` 和 `/v2/sandboxes`，持续 120 秒。7,655 次请求全部成功，P95 为 16 ms，P99 为 28 ms。此结果只涵盖[健康检查和列表查询](docs/endurance.zh-CN.md)。
 
 在完成原生安装的专用测试机上运行 `sudo ./opensandbox benchmark`，测量[暂停、唤醒后的首次执行和并发限流](tests/benchmark.mjs)。另见[内存回收验证步骤](docs/memory-reclaim.zh-CN.md)。
 

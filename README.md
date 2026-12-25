@@ -44,7 +44,7 @@ The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.3.0/deploy/install-release.sh | sudo bash -s -- install v1.3.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.4.0/deploy/install-release.sh | sudo bash -s -- install v1.4.0
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.
@@ -90,13 +90,15 @@ The Rust control plane schedules sessions across workers. Each worker runs gViso
 
 | Launch method | Create P50 | Create P95 | First output P50 | First output P95 |
 | --- | ---: | ---: | ---: | ---: |
-| Warm pool | 30.9 ms | 44.3 ms | 90 ms | 104.7 ms |
-| Cached image | 255.4 ms | 297.4 ms | 339.2 ms | 364.6 ms |
-| Filesystem snapshot | 255.6 ms | 279.6 ms | 325.1 ms | 363.1 ms |
+| Warm pool | 42.9 ms | 74.7 ms | 100 ms | 156.6 ms |
+| Cached image | 215.4 ms | 276.3 ms | 386.8 ms | 477 ms |
+| Filesystem snapshot | 233.5 ms | 273.3 ms | 374.4 ms | 460.7 ms |
 
-The [E2B benchmark](tests/local-startup.mjs) ran 12 serial rounds on one Linux host with gVisor, two API processes and concurrent regression traffic. Both timers start at SDK creation and stop at creation completion or the first nonempty stdout callback. Image distribution and pool preparation are excluded. [All 36 samples](docs/benchmarks/local.json).
+The [E2B benchmark](tests/local-startup.mjs) ran 12 serial rounds on one Linux host with gVisor, two API processes and other host workloads. Both timers start at SDK creation and stop at creation completion or the first nonempty stdout callback. Image distribution and pool preparation are excluded. [Compare 36 samples per version](docs/benchmarks/local.json).
 
-**Control-plane concurrency.** On the same host, eight clients alternated between `/readyz` and `/v2/sandboxes` for 120 seconds. All 7,655 requests succeeded, with 16 ms P95 and 28 ms P99 latency. This [load test](docs/endurance.md) covers readiness and list requests only.
+[Density and state costs](docs/benchmarks.md) cover four workloads, light sleep, full checkpoints and a ten-way fork. The largest tested Python group held 24 sessions for 60 seconds. The next tier exceeded the configured memory budget.
+
+**Control-plane concurrency.** In a separate earlier run, eight clients alternated between `/readyz` and `/v2/sandboxes` for 120 seconds. All 7,655 requests succeeded, with 16 ms P95 and 28 ms P99 latency. This [load test](docs/endurance.md) covers readiness and list requests only.
 
 On a dedicated test host with a native installation, run `sudo ./opensandbox benchmark` to measure [pause latency, first execution after wake and throttling under contention](tests/benchmark.mjs). See the [memory reclamation test](docs/memory-reclaim.md) for resource checks.
 

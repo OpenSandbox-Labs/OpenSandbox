@@ -40,6 +40,21 @@ fn rpc(mut stream: UnixStream, req: &Value) -> Result<Value, &'static str> {
     serde_json::from_slice(&data).map_err(|_| "decode")
 }
 
+fn connect_kernel(op: &str) -> std::io::Result<UnixStream> {
+    let addr = SocketAddr::from_abstract_name(SOCKET)?;
+    // PID1 可能还没监听。只在就绪探测连接被拒时短暂重试，避免再启动一次 runsc exec。
+    let mut retries = if op == "ping" { 8 } else { 0 };
+    loop {
+        match UnixStream::connect_addr(&addr) {
+            Err(e) if retries > 0 && e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                retries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
 fn dispatch(req: &Value) -> Value {
     let op = req.get("op").and_then(Value::as_str).unwrap_or("");
     // 前台命令、文件操作和预览不持有 PID1 状态，放在本次调用进程里完成，
@@ -59,9 +74,7 @@ fn dispatch(req: &Value) -> Value {
     if let Some(reply) = local {
         return reply;
     }
-    let Ok(stream) =
-        SocketAddr::from_abstract_name(SOCKET).and_then(|addr| UnixStream::connect_addr(&addr))
-    else {
+    let Ok(stream) = connect_kernel(op) else {
         return json!({"error":502});
     };
     rpc(stream, req).unwrap_or_else(|kind| {

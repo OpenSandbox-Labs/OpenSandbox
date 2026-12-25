@@ -1,0 +1,90 @@
+{
+ "timeUTC": "2026-12-25T11:51:35.628Z",
+ "cpu": "Intel(R) Xeon(R) 6982P-C",
+ "memoryBytes": 32687374336,
+ "kernel": "6.8.0-124-generic",
+ "image": "2fb6b4692f8b5743ee2771e539a5a787904c1dde9824f3cd004a9ca77bea46ec",
+ "node": "v22.22.0",
+ "shape": {
+  "cpuCount": 0.25,
+  "memoryMB": 256,
+  "diskSizeMB": 64
+ },
+ "requested": 10,
+ "deep": [
+  {
+   "payloadMiB": 1,
+   "runningBytes": 36843520,
+   "pausedBytes": 0,
+   "snapshotBytes": 15859712,
+   "pauseMs": 254,
+   "connectMs": 593,
+   "firstResultMs": 780,
+   "restoredBytes": 42848256
+  },
+  {
+   "payloadMiB": 16,
+   "runningBytes": 51834880,
+   "pausedBytes": 0,
+   "snapshotBytes": 31580160,
+   "pauseMs": 294,
+   "connectMs": 641,
+   "firstResultMs": 821,
+   "restoredBytes": 60764160
+  },
+  {
+   "payloadMiB": 64,
+   "runningBytes": 102469632,
+   "pausedBytes": 0,
+   "snapshotBytes": 81920000,
+   "pauseMs": 647,
+   "connectMs": 895,
+   "firstResultMs": 990,
+   "restoredBytes": 109146112
+  }
+ ],
+ "method": "local gVisor, serial single samples, no cache flush, cgroup v2 memory.current including cache",
+ "light": {
+  "payloadMiB": 1,
+  "runningBytes": 36540416,
+  "pausedBytes": 36544512,
+  "snapshotBytes": 0,
+  "pauseMs": 42,
+  "connectMs": 36,
+  "firstResultMs": 144,
+  "restoredBytes": 37101568
+ },
+ "fork": {
+  "count": 10,
+  "availableMiB": 11845.984375,
+  "freeMiB": 103253.0859375,
+  "remaining": {
+   "active": 10,
+   "cpuCount": 7.75,
+   "diskSizeMB": 6080,
+   "memoryMB": 5888
+  },
+  "sourceBytes": 36360192,
+  "forkMs": 6679,
+  "successes": 10,
+  "errors": [],
+  "childBytes": [
+   41762816,
+   41959424,
+   41353216,
+   41672704,
+   40570880,
+   41189376,
+   41488384,
+   41226240,
+   40701952,
+   41054208
+  ],
+  "incrementBytes": 417587200,
+  "meanIncrementBytes": 41758720,
+  "firstResultMs": 6815,
+  "isolated": true
+ },
+ "passed": true,
+ "cleaned": true
+}

@@ -176,6 +176,12 @@ pub async fn capture(st: &Store, s: &Session, args: &V, reply: &V, rid: &str) {
         "command" | "RunFile" => format!("call:{rid}"),
         _ => return,
     };
+    // 首块可能随 spawn 到达，按原进程和偏移入库，避免后续续读丢失这段输出。
+    let reply = if op == "spawn" && reply["firstChunk"].is_object() {
+        &reply["firstChunk"]
+    } else {
+        reply
+    };
     for (stream, next) in [
         ("spawn", ""),
         ("stdout", "nextStdout"),

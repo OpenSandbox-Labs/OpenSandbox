@@ -558,7 +558,28 @@ impl Registry {
         }
         match size {
             Some((rows, cols)) => self.spawn_pty(req, rows, cols),
-            None => self.spawn_pipe(req),
+            None => {
+                let mut started = self.spawn_pipe(req);
+                // 仅对非交互流短暂等待首块。读取使用独立游标，不消费重连读者的日志。
+                if req["firstChunk"] == true && started["pid"].is_number() {
+                    let until = Instant::now() + Duration::from_millis(4);
+                    loop {
+                        let chunk = self.logs(&started);
+                        if chunk["nextStdout"].as_u64().unwrap_or(0) > 0
+                            || chunk["nextStderr"].as_u64().unwrap_or(0) > 0
+                            || chunk["exitCode"].is_number()
+                        {
+                            started["firstChunk"] = chunk;
+                            break;
+                        }
+                        if Instant::now() >= until {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                }
+                started
+            }
         }
     }
 

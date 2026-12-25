@@ -54,6 +54,7 @@ jobs:
           npm run --prefix web build
           node tests/protocol.mjs
           node tests/release/report.test.mjs
+          node tests/release/startup.test.mjs
           git ls-files -z '*.sh' opensandbox | xargs -0 -n1 bash -n
       - name: Run Rust tests with PostgreSQL and Redis
         env:
@@ -125,11 +126,34 @@ jobs:
           docker load -i dist/image.tar.gz
           sudo mkdir -p /etc/opensandbox
           echo COMPOSE_PROJECT_NAME=osci | sudo tee /etc/opensandbox/opensandbox.env
-          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.3.0}"
+          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.4.0}"
           COMPOSE_PROJECT_NAME=osci bash tests/compose.sh
-      - name: Execute SDK snippets and all ten agent examples
+      - name: Fetch previous stable startup report if available
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName | jq -r 'map(select(.tagName != env.TAG))[0].tagName // empty') || exit 0
+          if [[ -n "$previous" ]]; then
+            gh release download "$previous" -p startup.json -D "$RUNNER_TEMP/previous" || echo "No previous report"
+          fi
+      - name: Measure installed sandbox startup, resume and fork
+        shell: bash
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          SAMPLES: ${{ github.event_name == 'release' && 12 || 2 }}
         run: |
           npm ci --prefix tests --ignore-scripts
+          sudo env PATH="$PATH" bash tests/release/startup.sh "$SAMPLES" | node tests/release/startup.mjs
+      - if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: startup-report
+          path: ${{ runner.temp }}/startup.json
+          retention-days: 7
+      - name: Execute SDK snippets and all ten agent examples
+        run: |
           npm ci --prefix examples --ignore-scripts
           sudo apt-get update -qq && sudo apt-get install -y python3.12-venv
           /usr/bin/python3.12 -m venv "$RUNNER_TEMP/guide"
@@ -198,10 +222,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tested-worker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: startup-report
       - name: Attach verified worker to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           sha256sum -c opensandbox-worker-linux-amd64.tar.gz.sha256
-          gh release upload "$TAG" opensandbox-worker-linux-amd64.tar.gz* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" opensandbox-worker-linux-amd64.tar.gz* startup.json --repo "$GITHUB_REPOSITORY" --clobber

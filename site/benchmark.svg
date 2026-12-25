@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 350" width="960" height="350" role="img" aria-labelledby="title desc">
 <title id="title">Median startup latency in milliseconds</title>
-<desc id="desc">Warm pool: 30.9 ms to create, 90 ms to first output. Cached image: 255.4 ms to create, 339.2 ms to first output. Filesystem snapshot: 255.6 ms to create, 325.1 ms to first output.</desc>
+<desc id="desc">Warm pool: 42.9 ms to create, 100 ms to first output. Cached image: 215.4 ms to create, 386.8 ms to first output. Filesystem snapshot: 233.5 ms to create, 374.4 ms to first output.</desc>
 <rect x="1" y="1" width="958" height="348" rx="18" fill="#f9fbff" stroke="#dae2ef"/>
 <g font-family="Inter, Arial, sans-serif" fill="#152a49" font-size="17">
 <text x="30" y="43" font-size="22" font-weight="bold">Startup latency · P50 (ms)</text>
@@ -12,13 +12,13 @@
 <path d="M740 70V300" stroke="#dae2ef"/><text x="740" y="327" text-anchor="middle" fill="#495d76" font-size="15">300</text>
 <path d="M912 70V300" stroke="#dae2ef"/><text x="912" y="327" text-anchor="middle" fill="#495d76" font-size="15">400</text>
 <text x="30" y="111" font-weight="600">Warm pool</text>
-<rect x="224" y="84" width="53.15" height="16" rx="4" fill="#2454d9"/><text x="287.15" y="98" font-size="16">30.9</text>
-<rect x="224" y="109" width="154.8" height="16" rx="4" fill="#0e807a"/><text x="388.8" y="123" font-size="16">90</text>
+<rect x="224" y="84" width="73.79" height="16" rx="4" fill="#2454d9"/><text x="307.79" y="98" font-size="16">42.9</text>
+<rect x="224" y="109" width="172.0" height="16" rx="4" fill="#0e807a"/><text x="406.0" y="123" font-size="16">100</text>
 <text x="30" y="191" font-weight="600">Cached image</text>
-<rect x="224" y="164" width="439.29" height="16" rx="4" fill="#2454d9"/><text x="673.29" y="178" font-size="16">255.4</text>
-<rect x="224" y="189" width="583.42" height="16" rx="4" fill="#0e807a"/><text x="817.42" y="203" font-size="16">339.2</text>
+<rect x="224" y="164" width="370.49" height="16" rx="4" fill="#2454d9"/><text x="604.49" y="178" font-size="16">215.4</text>
+<rect x="224" y="189" width="665.3" height="16" rx="4" fill="#0e807a"/><text x="899.3" y="203" font-size="16">386.8</text>
 <text x="30" y="271" font-weight="600">Filesystem snapshot</text>
-<rect x="224" y="244" width="439.63" height="16" rx="4" fill="#2454d9"/><text x="673.63" y="258" font-size="16">255.6</text>
-<rect x="224" y="269" width="559.17" height="16" rx="4" fill="#0e807a"/><text x="793.17" y="283" font-size="16">325.1</text>
+<rect x="224" y="244" width="401.62" height="16" rx="4" fill="#2454d9"/><text x="635.62" y="258" font-size="16">233.5</text>
+<rect x="224" y="269" width="643.97" height="16" rx="4" fill="#0e807a"/><text x="877.97" y="283" font-size="16">374.4</text>
 </g>
 </svg>
