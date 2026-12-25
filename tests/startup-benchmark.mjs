@@ -84,7 +84,7 @@ const latencyMs = {}
 for (const name of new Set(rows.flatMap(row => Object.keys(row.ms)))) {
   const values = rows.map(row => row.ms[name]).filter(Number.isFinite).sort((a, b) => a - b)
   const percentile = q => values[Math.ceil(values.length * q) - 1]
-  latencyMs[name] = { n: values.length, p50: percentile(.5), p99: percentile(.99) }
+  latencyMs[name] = { n: values.length, p50: percentile(.5), p95: percentile(.95), p99: percentile(.99) }
 }
 console.log(JSON.stringify({
   startedUTC, template, count, concurrency, completed, elapsedMs,

@@ -36,3 +36,52 @@ cat startup.json
 OpenSandbox 扩展接口 `GET /sandboxes/{id}/lineage` 返回 `nodes`，各节点包含 id、kind、parentID、state 和创建时间。已删除的分叉点只保留来源关系，无法用于恢复。绑定单实例或单模板的密钥不能查询整棵树。设置了权限范围的密钥需要同时具备 read 和 snapshots 权限。历史实例可能缺失已删除的分叉点。
 
 检查点校验和解密完成后，支持的 runsc 可在后台加载未压缩内存页。在 Worker 设置 `OPENSANDBOX_LAZY_RESTORE=0` 可切回同步加载。文件系统支持时使用写时复制，tmpfs 工作盘仍需复制。镜像按需读取另需配置[共享存储](lazy.zh-CN.md)。
+
+## v1.4 单机实测
+
+在同一台共享 Linux 主机上先运行 v1.3.0，再运行 v1.4.0。主机有 8 个逻辑 CPU、约 30.4 GiB 内存，使用 gVisor，每组串行 12 轮。[启动原始数据](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json)包含两个版本各 36 条记录。
+
+| 路径 | 创建 P50（ms） | 首输出 P50（ms） | 创建 P95（ms） |
+| --- | ---: | ---: | ---: |
+| 预热池 | 45.6 → 42.9 | 132.6 → 100 | 61.7 → 74.7 |
+| 已缓存镜像 | 252.9 → 215.4 | 431.1 → 386.8 | 382.5 → 276.3 |
+| 文件系统快照 | 272.3 → 233.5 | 412.4 → 374.4 | 315.6 → 273.3 |
+
+非交互命令启动时，客体最多用 4 ms 等待首段输出，命中后随进程标识一起返回。旧镜像仍可通过日志游标续读。共享主机负载会变化，12 个样本的 P95 就是最大值。这次预热创建 P95 上升，不能据此承诺尾延迟改善。
+
+### 资源密度
+
+在配置好依赖的独立 Linux 测试目录中以 root 运行。需要 cgroup v2、PSI 和带 Chromium 的镜像。测试会在临时命名空间调整并发槽位并审批测试配额。
+
+```bash
+DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,4,8,16,24,32 DENSITY_HOLD_SECONDS=5 bash tests/accept.sh density
+STATE_COST_FORKS=10 bash tests/accept.sh state-cost
+```
+
+| 负载 | 通过的最高档 | 每实例内存 P50（MiB） | 每秒就绪数 |
+| --- | ---: | ---: | ---: |
+| Shell | 24 | 32.7 | 2.56 |
+| Python | 24 | 35.6 | 2.49 |
+| Node.js | 24 | 39.9 | 1.80 |
+| Chromium | 8 | 61.7 | 3.27 |
+
+[密度原始数据](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/density.json)按最多四路启动，写入 1 MiB 工作文件，收到心跳后保持整档 5 秒，逐秒采集实例 cgroup 的 `memory.current`，包含缓存和 tmpfs。该值不能代表整机增量或纯空闲开销。每秒就绪数包含启动业务和等待心跳，浏览器检查进程存活和 Shell 心跳，不含网页渲染。不同负载的心跳启动时间不同。每档核验配额和实例目录回收。
+
+另用 `DENSITY_WORKLOADS=python DENSITY_STEPS=24 DENSITY_HOLD_SECONDS=60 bash tests/accept.sh density` 复测。24 个实例保持 60 秒并回收，1440 个内存采样的 P50 为 36.5 MiB，P95 为 40.2 MiB。见原始数据中的 `sustained`。
+
+测试节点内存预算为 6144 MiB，普通实例预留 256 MiB，浏览器预留 768 MiB。普通组 32 档和浏览器 16 档在启动前触及限制。表中数据只能证明短时并发，不能外推单机物理极限。
+
+### 暂停、恢复与分叉
+
+[状态实测](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/state-cost.json)每档一次。Python 写入指定大小的字节数组，重连后核对内存和文件。首次结果从发起连接计至 Python 返回校验值。
+
+| 模式 | 额外负载（MiB） | 暂停（ms） | 连接（ms） | 首次结果（ms） |
+| --- | ---: | ---: | ---: | ---: |
+| 浅休眠 | 1 | 42 | 36 | 144 |
+| 完整检查点 | 1 | 254 | 593 | 780 |
+| 完整检查点 | 16 | 294 | 641 | 821 |
+| 完整检查点 | 64 | 647 | 895 | 990 |
+
+从 1 MiB 负载的父实例派生 10 个分支耗时 6679 ms，父子 cgroup 合计增加 398.2 MiB。逐个修改分支的文件和解释器变量，核对相邻分支及父实例保持原值。
+
+正式版在 GitHub Actions 上从安装包运行 12 轮串行测试，并将 `startup.json` 附到 Release。该测试以首条命令完成并校验结果为准，与上面的首输出口径不同。仅在上版环境和测试参数一致时展示 P50 差异。

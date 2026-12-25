@@ -36,3 +36,52 @@ For periodic traffic, configure a template's prewarm settings. A 60-second deman
 `GET /sandboxes/{id}/lineage` is an OpenSandbox extension. Each entry in `nodes` has an id, kind, parentID, state and creation time. A deleted branch point records ancestry only. It cannot restore data. Keys scoped to one sandbox or template cannot read the tree. Scoped keys need both read and snapshots actions. Older sessions may lack a deleted parent.
 
 On supported hosts runsc can load uncompressed pages in the background after checkpoint verification and decryption. Set `OPENSANDBOX_LAZY_RESTORE=0` on the worker for synchronous loading. Reflinks depend on filesystem support. Work disks on tmpfs still require copies. [Image distribution](lazy.md) covers the separate shared-storage path for on-demand image reads.
+
+## v1.4 single-host results
+
+We ran v1.3.0 followed by v1.4.0 on one shared Linux host with eight logical CPUs, 30.4 GiB of memory and gVisor. Each path ran 12 serial rounds. The [startup data](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json) contains 36 samples per version.
+
+| Path | Create P50 (ms) | First output P50 (ms) | Create P95 (ms) |
+| --- | ---: | ---: | ---: |
+| Warm pool | 45.6 → 42.9 | 132.6 → 100 | 61.7 → 74.7 |
+| Cached image | 252.9 → 215.4 | 431.1 → 386.8 | 382.5 → 276.3 |
+| Filesystem snapshot | 272.3 → 233.5 | 412.4 → 374.4 | 315.6 → 273.3 |
+
+For non-interactive commands the guest waits up to 4 ms to include the first output with the process ID. Older images still work through log cursors. Host load varies and P95 equals the maximum at this sample size. Warm creation P95 increased in this run.
+
+### Density
+
+Run as root in a disposable Linux checkout with dependencies running, cgroup v2, PSI and a Chromium image. The tests change slot limits and approve quotas inside a temporary namespace.
+
+```bash
+DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,4,8,16,24,32 DENSITY_HOLD_SECONDS=5 bash tests/accept.sh density
+STATE_COST_FORKS=10 bash tests/accept.sh state-cost
+```
+
+| Workload | Highest passing tier | P50 memory per instance (MiB) | Ready per second |
+| --- | ---: | ---: | ---: |
+| Shell | 24 | 32.7 | 2.56 |
+| Python | 24 | 35.6 | 2.49 |
+| Node.js | 24 | 39.9 | 1.80 |
+| Chromium | 8 | 61.7 | 3.27 |
+
+The [density run](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/density.json) launched up to four at a time, wrote a 1 MiB file per instance and held each tier for five seconds after heartbeats began. Samples of cgroup `memory.current` taken every second include cache and tmpfs. They cannot establish idle overhead or total host memory growth. Throughput includes workload startup and heartbeat delay, which varies by workload. The browser test checks Chromium liveness and a shell heartbeat without loading a page. Cleanup verifies quota and instance removal after every tier.
+
+A follow-up run with `DENSITY_WORKLOADS=python DENSITY_STEPS=24 DENSITY_HOLD_SECONDS=60 bash tests/accept.sh density` held 24 instances for 60 seconds and verified cleanup. Across 1,440 memory samples P50 was 36.5 MiB and P95 was 40.2 MiB. See `sustained` in the density data.
+
+The node budget was 6144 MiB, with 256 MiB reserved per regular sandbox or 768 MiB per browser. Admission checks stopped the 32-sandbox and 16-browser tiers before launch. These short runs do not establish the physical capacity of the host.
+
+### Pause, resume and fork
+
+The [state measurements](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/state-cost.json) cover one sample per size. Python filled a byte array before each pause. Each restore checked the array and a file. First result includes reconnection and the first verified Python response.
+
+| Mode | Added payload (MiB) | Pause (ms) | Connect (ms) | First result (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Light sleep | 1 | 42 | 36 | 144 |
+| Full checkpoint | 1 | 254 | 593 | 780 |
+| Full checkpoint | 16 | 294 | 641 | 821 |
+| Full checkpoint | 64 | 647 | 895 | 990 |
+
+Forking ten children from a parent with a 1 MiB payload took 6679 ms and added 398.2 MiB across parent and child cgroups. Each branch changed its file and interpreter state independently. The parent retained both original values.
+
+Stable releases run 12 serial cycles on GitHub Actions using installed artifacts and attach `startup.json` to the release. The release test measures a completed and verified command. The local table measures first output. The summary compares P50 only when the previous release profile matches.
