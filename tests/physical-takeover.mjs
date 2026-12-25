@@ -30,6 +30,8 @@ try {
   const box=await Sandbox.create(opts)
   sid=box.sandboxId
   const inspect=()=>admin.ui('sandboxes/'+sid)
+  // 给云端停机确认留出时间，避免实际测试到空闲休眠恢复。
+  await user.api("/sandboxes/"+sid,{idleSeconds:900},"PATCH")
   assert.equal((await inspect()).node,'node-a')
   await box.files.write(file,marker)
   assert.equal(await js(box,'let proof=41; proof'),'41')

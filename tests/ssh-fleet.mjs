@@ -22,7 +22,7 @@ async function verify(box) {
   assert.equal(await box.files.read('/home/user/proof'),'remote')
 }
 
-let stopped
+let stopped, failure
 try {
   // 权限验证用空载荷，避免把真实密码交给非管理员会话。
   await denied(request('/admin/api/'+path,{},{}))
@@ -84,10 +84,15 @@ try {
   assert.equal(await js(resumed,'saved + 1'),'42')
   await verify(resumed)
   console.log('PASS SSH 远端暂停恢复后变量与工作盘接续')
+} catch (error) {
+  failure=error
 } finally {
+  // 远端失联时停调恢复和删除也会失败，报告需保留触发清理的原始异常。
   const results = await Promise.allSettled([
     ...(stopped?[mode(stopped,'ready')]:[]), ...boxes.map(id=>tenant.remove(id))
   ])
-  await Promise.all([tenant.logout(),admin.logout(),viewer.logout()])
-  assert.ok(results.every(r=>r.status==='fulfilled'),'节点恢复或沙箱清理失败')
+  results.push(...await Promise.allSettled([tenant.logout(),admin.logout(),viewer.logout()]))
+  const errors=results.filter(r=>r.status==='rejected').map(r=>r.reason)
+  if(failure)errors.unshift(failure)
+  if(errors.length)throw new AggregateError(errors,'SSH 双机验收或清理失败')
 }
