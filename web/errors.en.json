@@ -1,4 +1,5 @@
 {
+  "周期预测需要指定需求窗口": "Periodic prediction requires a sampling window.",
   "初始化已完成": "Setup has already been completed",
   "状态已变化，请刷新并重新确认": "State changed. Refresh and confirm again.",
   "缺少恢复时间": "Resume time required",

@@ -304,10 +304,14 @@ function Prewarm({row:r,close}){
     </Editor>)
   }
   const rule=r.prewarm||{}
-  const initial={enabled:!!r.prewarm,adaptive:!!rule.demandWindowSeconds,window:rule.demandWindowSeconds??60,elastic:!!rule.autoscaling,maxCPU:rule.autoscaling?.max.cpuCount,maxMemory:rule.autoscaling?.max.memoryMB,minIdle:rule.minIdle??1,maxIdle:rule.maxIdle??1,ttlSeconds:rule.ttlSeconds??300,poolID:rule.poolID||""}
+  const initial={enabled:!!r.prewarm,adaptive:!!rule.demandWindowSeconds,window:rule.demandWindowSeconds??60,
+    predictive:!!rule.predictionPeriodSeconds,period:rule.predictionPeriodSeconds??86400,
+    elastic:!!rule.autoscaling,maxCPU:rule.autoscaling?.max.cpuCount,maxMemory:rule.autoscaling?.max.memoryMB,minIdle:rule.minIdle??1,maxIdle:rule.maxIdle??1,ttlSeconds:rule.ttlSeconds??300,poolID:rule.poolID||""}
   function save(v){
     return v.enabled?api(path,{
       ...(v.adaptive&&{demandWindowSeconds:+v.window}),
+      // 切回固定目标时，隐藏的周期配置不能随表单提交。
+      ...(v.adaptive&&v.predictive&&{predictionPeriodSeconds:+v.period}),
       ...(v.elastic&&{autoscaling:{min:{cpuCount:+r.cpuCount,memoryMB:+r.memoryMB},max:{cpuCount:+v.maxCPU,memoryMB:+v.maxMemory}}}),
       minIdle:+v.minIdle,maxIdle:+v.maxIdle,ttlSeconds:+v.ttlSeconds,poolID:v.poolID,expectedBuild:r.build})
       :api(path,{expectedBuild:r.build},"DELETE")
@@ -329,7 +333,14 @@ function Prewarm({row:r,close}){
           <PoolField f={f}/>
         </div>
         <Toggle {...f("adaptive")}>按近期创建量补池</Toggle>
-        {v.adaptive&&<Text label="统计窗口（秒）" type="number" required min="10" max="600" {...f("window")}/>}
+        {v.adaptive&&<>
+          <Text label="统计窗口（秒）" type="number" required min="10" max="600" {...f("window")}/>
+          <Toggle {...f("predictive")}>预测周期性需求</Toggle>
+          {v.predictive&&<>
+            <Text label="预测周期（秒）" type="number" required min={2*v.window} max="86400" {...f("period")}/>
+            <p className={desc}>周期至少为统计窗口的两倍。参考过去三个周期同一时段的创建量中位数，提前补池。</p>
+          </>}
+        </>}
         {me.autoscalingEngine==="local-cgroup"&&<Toggle {...f("elastic")}>为自动弹性实例预热</Toggle>}
         {v.elastic&&<div className={section}>
           <Text label="CPU 上限（核）" type="number" step=".25" min={r.cpuCount} max="16" required {...f("maxCPU")}/>

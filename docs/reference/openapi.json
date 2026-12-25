@@ -1626,6 +1626,71 @@
           "required": true
         }
       }
+    },
+    "/sandboxes/{sandboxID}/lineage": {
+      "get": {
+        "summary": "Read sandbox and snapshot ancestry",
+        "operationId": "getSandboxesSandboxIDLineage",
+        "parameters": [
+          {
+            "name": "sandboxID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connected branches, including deleted snapshot references",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "nodes"
+                  ],
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "sandbox",
+                              "snapshot"
+                            ]
+                          },
+                          "parentID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "created": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {

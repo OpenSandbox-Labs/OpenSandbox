@@ -167,6 +167,7 @@ pub fn copy(src: &Path, dst: &Path) -> Result<()> {
             "/usr/bin/cp",
             "-a",
             "--one-file-system",
+            "--reflink=auto",
             "--sparse=always",
             "--",
         ])

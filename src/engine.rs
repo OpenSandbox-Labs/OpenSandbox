@@ -670,11 +670,16 @@ impl Engine {
             return Err(Fault::conflict("透明网络不支持内存恢复"));
         }
         let _spec = self.configure(s)?;
+        // 仅分离页文件的未压缩镜像能后台读页。旧快照和显式关闭时仍同步恢复。
+        // runsc 接管页文件描述符后，临时解密目录可正常清理，交付仍需客体就绪。
+        let background = state.join("pages.img").is_file()
+            && state.join("pages_meta.img").is_file()
+            && std::env::var("OPENSANDBOX_LAZY_RESTORE").as_deref() != Ok("0");
         self.invoke(
             &[
                 "restore",
                 "--detach",
-                "--background=false",
+                &format!("--background={background}"),
                 &format!("--bundle={}", self.bundle(&s.id).display()),
                 &format!("--image-path={}", state.display()),
                 &s.id,

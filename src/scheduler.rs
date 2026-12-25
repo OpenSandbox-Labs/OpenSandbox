@@ -379,6 +379,7 @@ pub async fn allocate(
         refs.push(src)
     }
     refs.sort_unstable();
+    let mut branch_point = V::Null;
     for object in refs {
         let obj:V=sqlx::query_scalar("SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind IN ('volume','snapshot') FOR SHARE")
             .bind(&u.team).bind(object).fetch_one(&mut *tx).await?;
@@ -388,6 +389,10 @@ pub async fn allocate(
         }
         if obj["kind"] == "snapshot" && obj["expiresAt"].as_f64().unwrap_or(0.) <= now() {
             return Err(Fault::conflict("快照已过期"));
+        }
+        // 与快照共享锁和实例写入同事务，回收快照后仍可追溯分叉来源。
+        if obj["kind"] == "snapshot" {
+            branch_point = json!({"source":obj["source"],"created":obj["createdAt"]});
         }
         if let Some(node) = obj["node"].as_str() {
             if pin.as_deref().is_some_and(|p| p != node) {
@@ -415,6 +420,7 @@ pub async fn allocate(
     }
     let shape = cfg.reserved_shape();
     let mut s = Session::new(u, alloc.node, cfg);
+    s.branch_point = branch_point;
     s.startup = if s.cfg.source.is_some() {
         json!({"layer":"snapshot"})
     } else {

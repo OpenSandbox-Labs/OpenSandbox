@@ -452,6 +452,8 @@ pub struct Session {
     pub generation_floor: u64,
     #[serde(default)]
     pub startup: V,
+    #[serde(default, skip_serializing_if = "V::is_null")]
+    pub branch_point: V,
     #[serde(default)]
     pub next_periodic: f64,
     #[serde(default)]
@@ -498,6 +500,7 @@ impl Session {
             points: Vec::new(),
             generation_floor: 0,
             startup: V::Null,
+            branch_point: V::Null,
             next_periodic: 0.,
             periodic_errors: 0,
             created: t,

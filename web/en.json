@@ -1,4 +1,7 @@
 {
+  "预测周期性需求": "Predict recurring demand",
+  "预测周期（秒）": "Prediction period (seconds)",
+  "周期至少为统计窗口的两倍。参考过去三个周期同一时段的创建量中位数，提前补池。": "The period must be at least twice the sampling window. The pool replenishes in advance using the median creation count for the same time slot over the last three periods.",
   "在管控宿主机执行以下命令，按提示输入受信任的 Ubuntu 24.04 x86_64 节点密码。": "Run this command on the control host and enter the password for the trusted Ubuntu 24.04 x86_64 node when prompted.",
   "省略资源池时会新建 gVisor 资源池。接入进度可在本页查看。": "Omit the pool to create a new gVisor pool. Track progress on this page.",
   "管理员令牌": "Administrator token",

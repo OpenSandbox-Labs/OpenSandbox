@@ -468,8 +468,8 @@ impl Worker {
         crate::trace::running(s.generation, action, elapsed(start));
         s.disk_paused = false;
         s.light_sleep = false;
-        // 后台定期捕获不能续租或改变空闲计时。
-        if action != "checkpoint_resume" {
+        // 后台检查点与分叉快照都只临时暂停源实例，恢复耗时不能延长租约。
+        if !matches!(action, "checkpoint_resume" | "snapshot_resume") {
             s.last = now();
             s.deadline = s.last + timeout.unwrap_or(s.cfg.timeout) as f64;
         }
