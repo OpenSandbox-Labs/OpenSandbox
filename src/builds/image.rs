@@ -121,6 +121,10 @@ fn bootstrap_image(cache: &Path, id: &str) -> Result<()> {
         publish(&layout, id)?;
     }
     prepare(cache, id, None)?;
+    // 安装包解压好的基础镜像会跳过 prepare 的冷路径，也要让后续远端版本能找到它。
+    if let Ok(key) = root_key(cache, id) {
+        remember_root(cache, &key, id);
+    }
     Ok(())
 }
 
@@ -129,6 +133,52 @@ pub async fn prefetch(id: String) -> bool {
         && tokio::task::spawn_blocking(move || prepare(&home().join(".cache"), &id, None))
             .await
             .is_ok_and(|r| r.is_ok())
+}
+
+// 同一节点的多个版本可以只改 OCI 配置。只有层描述（顺序、编码、摘要）和
+// 解压后的 diff_ids 都一致时才复用只读文件；不把标签、挂载或工作盘当作共享依据。
+fn root_key(cache: &Path, id: &str) -> Result<String> {
+    let blobs = cache.join("oci").join(sha(id)?).join("blobs/sha256");
+    let verified = |hash: &str| -> Result<Value> {
+        let bytes = fs::read(blobs.join(hash))?;
+        ensure!(
+            crate::model::digest(&bytes) == hash,
+            "本地镜像元数据摘要不一致"
+        );
+        Ok(serde_json::from_slice(&bytes)?)
+    };
+    let manifest = verified(id)?;
+    let config = verified(descriptor(&manifest["config"])?)?;
+    let layers = manifest["layers"].as_array().context("缺少镜像层")?;
+    let root = &config["rootfs"];
+    ensure!(
+        manifest["schemaVersion"] == 2
+            && root["type"] == "layers"
+            && root["diff_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.len() == layers.len()),
+        "无效根文件系统"
+    );
+    Ok(crate::model::digest(serde_json::to_vec(&(layers, root))?))
+}
+
+fn remember_root(cache: &Path, key: &str, id: &str) {
+    let keys = cache.join("oci-roots");
+    // 可重建的提示，不因只读缓存或索引写入失败影响启动。
+    let _ = fs::create_dir_all(&keys).and_then(|_| fs::write(keys.join(key), id));
+}
+
+fn link_root(cache: &Path, id: &str, dest: &Path) -> bool {
+    let source = cache.join("images").join(id);
+    if cache.join("lazy-pins").join(id).exists() || !lazy::ready(&source) {
+        return false;
+    }
+    Command::new("cp")
+        .arg("-al")
+        .arg(source)
+        .arg(dest)
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
@@ -210,28 +260,35 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     };
     if !lazy::ready(&roots.join(&target)) {
         let bundle = tmp.path().join("bundle");
-        if build.is_some()
-            && lazy::ready(&roots.join(id))
-            && !cache.join("lazy-pins").join(id).exists()
-        {
-            // 仅标签变化，文件树完全相同。复用只读 inode，避免每个模板重复解压整个基础层。
-            ensure!(
-                Command::new("cp")
-                    .arg("-al")
-                    .arg(roots.join(id))
-                    .arg(&bundle)
-                    .status()?
-                    .success(),
-                "无法复用只读根目录"
-            );
-            fs::rename(bundle, roots.join(&target))?;
+        // 索引只作提示。锁内重新验证候选版本，索引失效、跨盘或硬链接数到限时正常解包。
+        let keys = cache.join("oci-roots");
+        let key = root_key(cache, &target).ok();
+        let linked = key.as_ref().is_some_and(|key| {
+            let peer = if build.is_some() && lazy::ready(&roots.join(id)) {
+                Some(id.to_owned())
+            } else {
+                fs::read_to_string(keys.join(key)).ok()
+            };
+            peer.is_some_and(|peer| {
+                peer != target
+                    && root_key(cache, &peer).as_ref().ok() == Some(key)
+                    && link_root(cache, &peer, &bundle)
+            })
+        });
+        if linked {
+            fs::rename(&bundle, roots.join(&target))?;
         } else {
+            // 失败的 cp 可能留下部分文件；禁止二次合并到已有目录。
+            let bundle = tmp.path().join("unpack");
             umoci(
                 &layouts.join(&target),
                 "unpack",
                 &[bundle.to_str().context("镜像缓存路径无效")?],
             )?;
             fs::rename(bundle.join("rootfs"), roots.join(&target))?;
+        }
+        if let Some(key) = key {
+            remember_root(cache, &key, &target);
         }
     }
     Ok(target)

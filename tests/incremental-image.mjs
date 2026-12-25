@@ -30,19 +30,22 @@ const server=createServer(async(req,res)=>{
 })
 const umoci=(...args)=>execFileSync('umoci',args)
 const json=path=>JSON.parse(readFileSync(path))
-async function version(value){
-  writeFileSync(join(data,'version'),value)
-  execFileSync('tar',['-C',data,'-cf',join(tmp,'layer.tar'),...(value==='v1'?['large','version']:['version'])])
-  umoci('raw','add-layer','--image',layout+':runtime',join(tmp,'layer.tar'))
+async function version(value,label){
+  if(label) umoci('config','--image',layout+':runtime','--config.label','revision='+label)
+  else {
+    writeFileSync(join(data,'version'),value)
+    execFileSync('tar',['-C',data,'-cf',join(tmp,'layer.tar'),...(value==='v1'?['large','version']:['version'])])
+    umoci('raw','add-layer','--image',layout+':runtime',join(tmp,'layer.tar'))
+  }
   const id=json(join(layout,'index.json')).manifests[0].digest.slice(7)
   const manifest=json(join(layout,'blobs/sha256',id))
-  const expected=[id,manifest.config.digest.slice(7),manifest.layers.at(-1).digest.slice(7)].sort()
+  const expected=[id,manifest.config.digest.slice(7),...(label?[]:[manifest.layers.at(-1).digest.slice(7)])].sort()
   const env={...process.env,IMAGE_TRANSFER_ROOT:tmp,IMAGE_TRANSFER_ID:id,OPENSANDBOX_STATE:tmp,
     OPENSANDBOX_ARTIFACT_ENDPOINT:'http://127.0.0.1:'+server.address().port}
   delete env.OPENSANDBOX_CONFIG_DIR
   events.length=0
   await promisify(execFile)('cargo',['test','--locked','--bin','opensandbox','incremental::tests::transfer_fixture','--','--ignored'],{env})
-  const root=join(tmp,'root-'+id,'rootfs')
+  const root=join(tmp,'worker/images',id)
   assert.equal(readFileSync(join(root,'version'),'utf8'),value)
   assert.deepEqual(readFileSync(join(root,'large')),readFileSync(join(data,'large')))
   const counts={}
@@ -53,7 +56,7 @@ async function version(value){
     if(value==='v2')assert.ok(counts[op]<65536)
   }
   console.log(JSON.stringify({version:value,bodyBytes:counts}))
-  return statSync(join(tmp,id,'blobs/sha256',manifest.layers[0].digest.slice(7))).ino
+  return {id,root:statSync(join(root,'large')).ino,blob:statSync(join(tmp,'worker/oci',id,'blobs/sha256',manifest.layers[0].digest.slice(7))).ino}
 }
 try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
@@ -62,7 +65,17 @@ try{
   writeFileSync(join(data,'large'),randomBytes(8*1024*1024))
   umoci('init','--layout',layout)
   umoci('new','--image',layout+':runtime')
-  assert.equal(await version('v1'),await version('v2'))
+  const first=await version('v1'), second=await version('v2')
+  assert.equal(first.blob,second.blob)
+  assert.notEqual(first.root,second.root)
+  const third=await version('v2','third')
+  assert.equal(second.root,third.root)
+  // 即使共享文件，删除旧目录不能破坏新版本。陈旧索引必须回退解包。
+  rmSync(join(tmp,'worker/images',second.id),{recursive:true})
+  assert.equal(statSync(join(tmp,'worker/images',third.id,'large')).ino,third.root)
+  rmSync(join(tmp,'worker/images',third.id),{recursive:true})
+  await version('v2','fourth')
+  console.log('PASS 独立 Worker 相同层链复用 inode、不同层链隔离、删除和陈旧索引回退')
 }finally{
   server.close()
   rmSync(tmp,{recursive:true,force:true})

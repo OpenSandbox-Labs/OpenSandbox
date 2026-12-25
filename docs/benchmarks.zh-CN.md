@@ -85,3 +85,28 @@ STATE_COST_FORKS=10 bash tests/accept.sh state-cost
 从 1 MiB 负载的父实例派生 10 个分支耗时 6679 ms，父子 cgroup 合计增加 398.2 MiB。逐个修改分支的文件和解释器变量，核对相邻分支及父实例保持原值。
 
 正式版在 GitHub Actions 上从安装包运行 12 轮串行测试，并将 `startup.json` 附到 Release。该测试以首条命令完成并校验结果为准，与上面的首输出口径不同。仅在上版环境和测试参数一致时展示 P50 差异。
+
+## 同节点的模板内存共享
+
+Worker 按顺序核对 OCI 层描述和根文件系统摘要列表。配置不同但文件树相同的版本可在同一文件系统上硬链接只读文件，分别保留镜像配置。按需挂载的镜像不作为硬链接来源。索引失效或不能链接时重新解包。已有的重复目录不会就地改写。
+
+在新版内置 Python 模板中，把不含秘密的静态资料放入应用制品的 `/app` 或 `/deps`。假设 `/deps/table.bin` 至少一页，下面的代码读取共享数据，并为本实例单独修改第一页。
+
+```python
+import mmap
+from opensandbox_memory import open_asset
+
+path = "/deps/table.bin"
+with open_asset(path) as table:
+    original = table[0]
+    with open_asset(path, copy_on_write=True, offset=0, length=mmap.PAGESIZE) as patch:
+        patch[0] = original ^ 1
+        assert table[0] == original
+        assert patch[0] != original
+```
+
+默认只读，`offset` 按页对齐，`length=0` 映射到文件末尾。修改仅在私有视图内可见，关闭即丢弃。要保留结果请另写工作盘。处理大块数据可用 `memoryview`，在关闭映射前先释放视图。整段切片、`read()` 和反序列化都会产生独立副本。旧模板要用新基础镜像重建。此能力不合并用户堆、密钥、工作盘或不同节点的物理内存，不降低实例配额。
+
+在独立 Linux Worker 上运行 `SHARING_FORKS=10 bash tests/accept.sh sharing`。需要能读取宿主机的 `/proc/*/smaps`。另用 `node tests/incremental-image.mjs` 验证换版文件复用和失效回退。
+
+[原始样本](benchmarks/sharing.json)来自两个同模板实例和其中一个实例的十个分支。每个实例读满 16 MiB，按实例取一次目标文件映射，避免重复统计 systrap 共享地址空间的任务。12 个映射的 RSS 相加为 192 MiB，按共享比例分摊的 PSS 合计约 16 MiB。修改一个字节并完整暂停恢复后，整文件私有映射仍共享 14 MiB，单页私有窗口方案保留完整的 16 MiB 共享视图。另将文件读入每个 Python 堆，12 个 cgroup 的 `memory.current` 合计增加 194.3 MiB，包含运行时开销。这是单次文件映射实验，不能按同样比例推算整机容量。

@@ -44,7 +44,7 @@ versions=
 if [[ $toolchains == 1 ]]; then
   versions=$(apt-cache policy "${packages[@]}")
 fi
-stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$0" deploy/browser.sh /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
+stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$0" deploy/browser.sh deploy/opensandbox_memory.py /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
 if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -x "$cache/images/$(cat "$cache/image")/bin/opensandbox-guest" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
   echo "gVisor $version · $(cut -c1-12 "$cache/image")"
   exit
@@ -85,6 +85,7 @@ ln -s git-remote-http "$root/usr/lib/git-core/git-remote-https"
 ln -s python3.12 "$root/usr/bin/python3"
 ln -s python3.12 "$root/usr/bin/python"
 rsync -a --exclude=__pycache__ --exclude=sitecustomize.py --exclude=test --exclude=ensurepip --exclude=dist-packages --exclude=site-packages /usr/lib/python3.12 "$root/usr/lib/"
+install -m 0644 deploy/opensandbox_memory.py "$root/usr/lib/python3.12/"
 ldd /bin/bash /usr/bin/{python3.12,curl,git} /usr/lib/git-core/git-remote-http /usr/lib/python3.12/lib-dynload/*.so "$guest" "$root/usr/bin/node" > "$stage/ldd"
 if [[ $toolchains == 1 ]]; then
   # 仅解包 Ubuntu 签名仓库中的编译器，不执行安装脚本，也不复制宿主机的 Java 配置。

@@ -42,8 +42,7 @@ mod tests {
         let id = env::var("IMAGE_TRANSFER_ID")?;
         let id = sha(&id)?;
         super::super::publish(&tmp.join("layout"), id)?;
-        let layout = tmp.join(id);
-        super::super::pull(&tmp.join("worker"), &layout, id)?;
-        super::super::umoci(&layout, "unpack", &[tmp.join(format!("root-{id}")).to_str().unwrap()])
+        super::super::prepare(&tmp.join("worker"), id, None)?;
+        Ok(())
     }
 }
