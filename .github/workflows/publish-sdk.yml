@@ -5,11 +5,6 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      bootstrap:
-        description: First publication of Python, Rust and Go from main (npm requires owner login)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -33,7 +28,7 @@ jobs:
       - id: version
         env:
           TAG: ${{ github.event.release.tag_name }}
-          PUBLISH: ${{ (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && inputs.bootstrap && github.ref == 'refs/heads/main') }}
+          PUBLISH: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
         run: |
           version=$(bash sdk/version.sh "${TAG:-v$(node -p "require('./sdk/typescript/package.json').version")}")
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -51,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        registry: ${{ fromJSON(inputs.bootstrap && '["pypi","crates"]' || '["pypi","crates","npm"]') }}
+        registry: [pypi, crates, npm]
     environment: ${{ matrix.registry }}
     permissions:
       contents: read
@@ -80,15 +75,18 @@ jobs:
         working-directory: sdk/typescript
         run: |
           npm ci --ignore-scripts
-          npm publish --access public --provenance
+          # 只在相同版本尚未发布时上传，允许重跑其余失败的制品。
+          if ! npm view "@opensandbox-labs/sdk@$VERSION" version >/dev/null 2>&1; then
+            npm publish --access public --provenance
+          fi
       - if: matrix.registry == 'crates'
         run: rustup toolchain install 1.99.1 --profile minimal
-      - if: matrix.registry == 'crates' && !inputs.bootstrap
+      - if: matrix.registry == 'crates'
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
       - if: matrix.registry == 'crates'
         env:
-          CARGO_REGISTRY_TOKEN: ${{ inputs.bootstrap && secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           RUSTUP_TOOLCHAIN: 1.99.1
         run: |
           # 首次发布必须先让 client 在索引中可见，才能解析 SDK 的精确版本依赖。

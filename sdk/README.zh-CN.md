@@ -8,7 +8,7 @@
 
 ## 安装
 
-按语言选择一条命令。Python 请使用独立虚拟环境，Node.js 使用 ES 模块。首次发布前可直接使用下方源码示例。
+按语言选择一条命令，从公共包源安装，无需检出源码。Python 请使用独立虚拟环境，Node.js 使用 ES 模块。
 
 ```bash
 python -m pip install opensandbox-labs
@@ -16,6 +16,41 @@ npm install @opensandbox-labs/sdk
 go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
 cargo add opensandbox-sdk
 ```
+
+## 原生 Git API（v1.3.0）
+
+在允许访问目标主机且安装了 Git 的沙箱中执行。以下方法属于原生 SDK，官方 E2B SDK 的方法和参数另见 [E2B 指南](../docs/guides/e2b.zh-CN.md)。
+
+```python
+from opensandbox import Client
+
+box = Client().create(network={"allowOut": ["github.com:443"]})
+box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git")
+box.git.branch("agent-review")
+print(box.git.log(limit=3))
+box.destroy()
+```
+
+```js
+import { Client } from "@opensandbox-labs/sdk";
+
+const box = await new Client().create("base", 300, {network: {allowOut: ["github.com:443"]}});
+await box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git");
+await box.git.branch("agent-review");
+console.log(await box.git.log("repo", 3));
+await box.destroy();
+```
+
+Go 使用 `box.Git().Clone(url, "repo")`，Rust 使用 `box.git().clone(url, "repo").await?`。分支操作包括创建并切换、切换已有分支和列出分支。`diff` 返回相对 HEAD 的二进制补丁，不含未跟踪文件。`apply` 应用补丁。`commit` 先执行 `git add -A`，请先检查工作区。
+
+私有仓库请使用 v1.3.0 及以上版本的服务，将完整的只读 `Basic …` 头值保存为工作区密钥 `agent--git`，使用获准引用密钥的 API Key，创建时传入以下选项。HTTPS 地址不得包含凭据、查询参数或片段。出口代理仅向精确匹配的主机、443 端口和仓库路径注入一个 Authorization 头，仅允许下列两种读取请求。推送和其他仓库路径会被拒绝。
+
+```json
+{"metadata":{"fc.sandbox.identity.name":"agent"},"network":{"allowOut":["git.example.org:443"],"rules":{"git.example.org:443":[{"transform":{"headers":{"fc.sandbox.network.git-repository":"/org/repo.git","Authorization":"${fc.sandbox.identity.apiKey:git}"}}}]}}}
+```
+
+- `GET /org/repo.git/info/refs?service=git-upload-pack`
+- `POST /org/repo.git/git-upload-pack`
 
 ## 从源码验证
 

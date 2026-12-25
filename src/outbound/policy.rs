@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::HashSet, net::Ipv4Addr};
 
+// E2B 只保留 transform.headers，使用保留字段传递范围，转发前移除。
+const GIT: &str = "fc.sandbox.network.git-repository";
 const REPLACE: &str = "fc.sandbox.network.header-value-replacements";
 const SKIP: &str = "fc.sandbox.network.tls-skip-verify";
 const INVALID: &str = "出网凭证配置无效";
@@ -84,6 +86,27 @@ fn parse_rule(raw: &Value) -> Result<Rule, String> {
         return Err(INVALID.into());
     };
     let headers = item["transform"]["headers"].as_object().ok_or(INVALID)?;
+    let git = headers.get(GIT);
+    if let Some(path) = git {
+        let repo = path
+            .as_str()
+            .and_then(|p| p.strip_prefix('/'))
+            .ok_or(INVALID)?;
+        if !repo.ends_with(".git")
+            || repo.split('/').any(|part| {
+                matches!(part, "" | "." | "..")
+                    || !part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            })
+            || headers.len() != 2
+            || !headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("authorization"))
+        {
+            return Err(INVALID.into());
+        }
+    }
     if headers.is_empty()
         || item.as_object().is_none_or(|v| v.len() != 1)
         || item["transform"].as_object().is_none_or(|v| v.len() != 1)
@@ -99,6 +122,8 @@ fn parse_rule(raw: &Value) -> Result<Rule, String> {
         }
         let text = val.as_str().ok_or(INVALID)?;
         match name.as_str() {
+            GIT if key == GIT => continue,
+            GIT => return Err(INVALID.into()),
             SKIP => rule.skip = text.parse::<bool>().map_err(|_| INVALID)?,
             REPLACE => {
                 let list: Vec<Replacement> = serde_json::from_str(text).map_err(|_| INVALID)?;
@@ -210,6 +235,9 @@ pub fn validate(net: &Value) -> Result<(), String> {
         {
             ports.insert(p);
         }
+        if value[0]["transform"]["headers"].get(GIT).is_some() && port != Some(443) {
+            return Err(INVALID.into());
+        }
         count += parse_rule(value)?.replacements.len();
         if count > 64 || ports.len() > 5 {
             return Err(LIMIT.into());
@@ -284,14 +312,39 @@ pub fn transform(
     net: &Value,
     host: &str,
     port: u16,
+    request: Option<(&hyper::Method, &str)>,
     headers: &mut HeaderMap,
 ) -> Result<bool, String> {
+    headers.remove(GIT);
     headers.remove(REPLACE);
     headers.remove(SKIP);
     let Some(raw) = selected(net, host, port) else {
         return Ok(false);
     };
     let rule = parse_rule(raw)?;
+    if let Some(repo) = raw[0]["transform"]["headers"][GIT].as_str() {
+        // 仅向经过证书校验的 Git 读取端点注入凭据，原始路径逐字匹配，拒绝路径重写。
+        let (method, path) = request.ok_or(INVALID)?;
+        match (method.as_str(), path.strip_prefix(repo)) {
+            ("GET", Some("/info/refs?service=git-upload-pack"))
+            | ("POST", Some("/git-upload-pack")) => {}
+            _ => return Err(INVALID.into()),
+        }
+        let mut safe = HeaderMap::new();
+        for name in [
+            "git-protocol",
+            "user-agent",
+            "content-type",
+            "accept",
+            "accept-encoding",
+            "content-encoding",
+        ] {
+            if let Some(value) = headers.remove(name) {
+                safe.insert(name, value);
+            }
+        }
+        *headers = safe;
+    }
     // 只扫描原始字节，避免凭证里出现另一个占位符时发生级联替换。
     if !rule.replacements.is_empty() {
         for (name, value) in headers.iter_mut() {
@@ -465,10 +518,10 @@ mod tests {
         validate(&net).unwrap();
         let mut h = HeaderMap::new();
         h.insert(SKIP, "true".parse().unwrap());
-        assert!(!transform(&net, "api.test", 443, &mut h).unwrap());
+        assert!(!transform(&net, "api.test", 443, None, &mut h).unwrap());
         assert_eq!(h["x-api"], "specific");
         assert!(!h.contains_key("authorization") && !h.contains_key(SKIP));
-        assert!(transform(&net, "api.test", 80, &mut h).unwrap());
+        assert!(transform(&net, "api.test", 80, None, &mut h).unwrap());
         assert_eq!(h["authorization"], "fixed");
         assert!(!has_rule(&net, "x.api.test", 80));
         assert!(!has_rule(&net, "api.test", 8443));
@@ -491,13 +544,51 @@ mod tests {
         ] {
             h.insert(name, "TOKEN_01 TOKEN_01 TOKEN_02".parse().unwrap());
         }
-        assert!(!transform(&net, "api.test", 443, &mut h).unwrap());
+        assert!(!transform(&net, "api.test", 443, None, &mut h).unwrap());
         assert_eq!(h["x-token"], "TOKEN_02 TOKEN_02 secret");
         assert!(h["x-token"].is_sensitive());
         assert_eq!(h["authorization"], "fixed");
         assert_eq!(h["host"], "TOKEN_01 TOKEN_01 TOKEN_02");
         assert_eq!(h["x-forwarded-host"], h["host"]);
         assert!(!h.contains_key(REPLACE));
+    }
+
+    #[test]
+    fn git_repository_only_authorizes_smart_http_reads() {
+        use hyper::Method;
+        let net = json!({"rules":{"git.test:443":[{"transform":{"headers":{(GIT):"/org/r.git","Authorization":"Basic fixed"}}}]}});
+        validate(&net).unwrap();
+        let refs = "/org/r.git/info/refs?service=git-upload-pack";
+        for (method, path) in [
+            (Method::GET, refs),
+            (Method::POST, "/org/r.git/git-upload-pack"),
+        ] {
+            let mut h = HeaderMap::new();
+            h.insert("git-protocol", "version=2".parse().unwrap());
+            h.insert("x-original-url", "/other".parse().unwrap());
+            assert!(!transform(&net, "git.test", 443, Some((&method, path)), &mut h).unwrap());
+            assert_eq!(h["authorization"], "Basic fixed");
+            assert_eq!(h["git-protocol"], "version=2");
+            assert!(!h.contains_key("x-original-url"));
+            assert!(!h.contains_key(GIT));
+        }
+        for request in [
+            None,
+            Some((&Method::POST, refs)),
+            Some((&Method::GET, "/org/s.git/info/refs?service=git-upload-pack")),
+            Some((&Method::POST, "/org/r.git/git-receive-pack")),
+            Some((&Method::POST, "/org/r.git/../s.git/git-upload-pack")),
+            Some((&Method::POST, "/org/r.git/git-upload-pack?extra")),
+        ] {
+            let mut h = HeaderMap::new();
+            assert!(transform(&net, "git.test", 443, request, &mut h).is_err());
+            assert!(h.is_empty());
+        }
+        for path in ["/org/../r.git", "/org/%2f.git", "/org/r", ""] {
+            let mut bad = net.clone();
+            bad["rules"]["git.test:443"][0]["transform"]["headers"][GIT] = json!(path);
+            assert!(validate(&bad).is_err());
+        }
     }
 
     #[test]

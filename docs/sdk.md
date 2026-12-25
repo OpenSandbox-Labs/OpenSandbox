@@ -2,15 +2,14 @@
 
 [Home](../README.md) · [Documentation](README.md) · [简体中文](sdk.zh-CN.md)
 
-Use Rust 1.95 or later and a checkout of this repository. The [SDK crate](../sdk/rust/) uses the sibling [client crate](../client/) for authentication, TLS, and Connect framing. Keep both directories together. In your application's Cargo.toml, adjust the relative path to the checkout.
+Use Rust 1.95 or later. Install from crates.io in your application directory without a checkout.
 
-Once published, run `cargo add opensandbox-sdk` without a checkout. For local development use the following configuration.
-
-```toml
-[dependencies]
-opensandbox-sdk = { path = "../OpenSandbox/sdk/rust" }
-tokio = { version = "1", features = ["rt", "macros"] }
+```bash
+cargo add opensandbox-sdk
+cargo add tokio --features rt,macros
 ```
+
+v1.3.0 adds `s.git().clone(url, "repo").await?` for sandboxes with outbound access. See [native Git and credential rules](../sdk/README.md).
 
 Set `OPENSANDBOX_URL` to the API origin, for example `http://127.0.0.1:18789`. Use HTTPS outside loopback. Supply `E2B_API_KEY` through your secret manager and optionally set `OPENSANDBOX_CA_CERT` to a PEM certificate bundle.
 

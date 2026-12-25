@@ -1,4 +1,6 @@
 //! 规则只在可信 Worker 解密，客体通过隔离回环配对，不授予宿主网络。
+#[cfg(all(test, target_os = "linux"))]
+mod git_test;
 mod m2m;
 pub(crate) mod meter;
 pub(crate) mod policy;

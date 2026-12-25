@@ -30,6 +30,9 @@ E2B_API_KEY=$(api cat /state/demo.key)
 export E2B_API_KEY
 node "$repo/tests/quickstart.mjs"
 node "$repo/tests/release/guide-sdk.mjs"
+# 通过已安装的 Worker 验证 Git 二进制补丁、分支与离线 npm 项目。
+PYTHONPATH="$repo/sdk/python" "$OPENSANDBOX_GUIDE_PYTHON" "$repo/tests/sdk/git_live.py"
+node --experimental-strip-types "$repo/tests/sdk/git-live.mts"
 node "$repo/tests/manual-python.mjs" --live
 node "$repo/tests/release/defaults.mjs"
 for example in coding data browser long-running multi-agent credentials serverless persistence mcp; do

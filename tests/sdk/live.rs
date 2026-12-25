@@ -59,3 +59,100 @@ async fn lifecycle() -> TestResult {
     sandbox.destroy().await?;
     result
 }
+
+async fn exercise_git(s: &Sandbox) -> TestResult {
+    let git = s.git();
+    let init = s
+        .run(
+            &["git", "init", "-b", "main", "repo"],
+            Duration::from_secs(20),
+        )
+        .await?;
+    if init.data.exit_code != 0 {
+        return Err("git init failed".into());
+    }
+    let path = "repo/data.bin";
+    s.write(path, b"base".to_vec()).await?;
+    git.commit("initial", "repo").await?;
+    git.branch("feature", "repo").await?;
+    let mut branches = git.branches("repo").await?.data;
+    branches.sort();
+    if branches != ["feature", "main"] {
+        return Err("unexpected branches".into());
+    }
+    s.write(path, vec![0, 255]).await?;
+    let patch = git.diff("repo").await?.data;
+    s.write(path, b"base".to_vec()).await?;
+    git.apply(&patch, "repo").await?;
+    if s.read(path).await?.data != [0, 255] {
+        return Err("binary patch mismatch".into());
+    }
+    git.commit("binary change", "repo").await?;
+    let log = git.log("repo", 2).await?.data;
+    let lines: Vec<_> = log.lines().collect();
+    if !git.diff("repo").await?.data.is_empty()
+        || lines.len() != 2
+        || !lines[0].ends_with(" binary change")
+        || !lines[1].ends_with(" initial")
+    {
+        return Err("unexpected commit state".into());
+    }
+    git.checkout("main", "repo").await?;
+    if s.read(path).await?.data != b"base" {
+        return Err("checkout mismatch".into());
+    }
+    if git.checkout("missing", "repo").await.is_ok()
+        || git.apply(b"invalid patch", "repo").await.is_ok()
+    {
+        return Err("invalid operation accepted".into());
+    }
+    if let Ok(url) = std::env::var("OPENSANDBOX_GIT_CLONE_URL")
+        && !url.is_empty()
+    {
+        git.clone(&url, "remote").await?;
+        if git.log("remote", 1).await?.data.is_empty() {
+            return Err("empty clone".into());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires OPENSANDBOX_URL and E2B_API_KEY"]
+async fn git_roundtrip() -> TestResult {
+    let client = Client::from_env()?;
+    let remote = std::env::var("OPENSANDBOX_GIT_CLONE_URL").unwrap_or_default();
+    let network = if remote.is_empty() {
+        serde_json::Value::Null
+    } else {
+        // 仅允许本次测试仓库的确切域名，不放行通配符或其他主机。
+        let authority = remote
+            .strip_prefix("https://")
+            .ok_or("expected HTTPS")?
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        let host = match authority.split_once(':') {
+            Some((host, port)) => {
+                port.parse::<u16>()?;
+                host
+            }
+            None => authority,
+        };
+        if host.is_empty()
+            || !host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
+        {
+            return Err("invalid repository host".into());
+        }
+        serde_json::json!({"allowOut":[host]})
+    };
+    let sandbox = client
+        .create_with_network("base", Duration::from_secs(300), None, network)
+        .await?
+        .data;
+    let result = exercise_git(&sandbox).await;
+    sandbox.destroy().await?;
+    result
+}
