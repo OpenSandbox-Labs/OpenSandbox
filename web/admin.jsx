@@ -126,6 +126,7 @@ function WorkerProgress({node,close}){
 }
 
 function WorkerForm({pools,close,done,retry}){
+  const capability=useData("workers/ssh?capabilities=1")
   const options=pairs(pools.filter(p=>p.kind==="gvisor"))
   // 重试只复用目标地址和仍存在的资源池，不从安装记录恢复登录凭据。
   const initial=retry?{pool:options[retry.pool]?retry.pool:"",ip:retry.ip,port:retry.port,username:""}:{pool:"",port:22,username:"root"}
@@ -135,6 +136,14 @@ function WorkerForm({pools,close,done,retry}){
     setPassword("")
     return api("workers/ssh",{ip:v.ip.trim(),port:+v.port,username:v.username.trim(),password,pool:v.pool})
   }
+  // 先判断权限边界，容器部署不显示密码框。
+  if(!capability.data||capability.data.hostOnly)return <Modal title="添加 Ubuntu Worker" close={close}>
+    <Data source={capability}>{()=><div className="grid gap-3">
+      <p>在管控宿主机执行以下命令，按提示输入受信任的 Ubuntu 24.04 x86_64 节点密码。</p>
+      <code className="break-all">sudo opensandbox-release worker-add IP USER [PORT [POOL]]</code>
+      <p className={desc}>省略资源池时会新建 gVisor 资源池。接入进度可在本页查看。</p>
+    </div>}</Data>
+  </Modal>
   return <Editor title="添加 Ubuntu Worker" {...{close,done}} initial={initial}
     save={install} message={false} confirm="安装并加入">
     {(_,f,patch,busy)=><>

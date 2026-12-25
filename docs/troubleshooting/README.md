@@ -43,7 +43,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:19000/minio/health/re
 
 Use Compose v2.40+. Exit 0 is normal for init-config and init-artifacts. For other exits inspect the first failing service, resolve port or volume access errors and rerun docker compose up -d --wait. Preserve volumes. MinIO readiness should return 200. Anonymous listing returning 403 is expected. For authenticated failures check that API and worker agree on endpoint and bucket. Keep the bucket private.
 
-Compose runs the control plane. Start the worker on the same host in a separate terminal after the API is healthy. After a configuration change, stop the previous foreground worker during maintenance and relaunch to refresh settings and credentials. Keep this terminal open.
+For the release, check `sudo systemctl status opensandbox-compose-worker.service` and `sudo journalctl -u opensandbox-compose-worker.service -n 100`. Only use the following foreground worker for a source build.
 
 ```bash
 sudo bash install.sh compose-worker

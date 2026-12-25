@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src 'none'">
+<script>
+// 沙箱 iframe 没有站点身份。Blob Worker 继承本页 CSP，用户代码无法访问 DOM。
+function execute() {
+  onmessage = ({data, ports}) => {
+    const send = ports[0].postMessage.bind(ports[0])
+    let text = ''
+    const log = (...args) => {
+      text += args.join(' ') + '\n'
+      if (text.length > 4096) {
+        send(text.slice(0, 4096) + '\nOutput truncated')
+        throw Error('Output limit')
+      }
+    }
+    console.log = console.info = console.warn = console.error = log
+    try {
+      const result = (0, eval)(data)
+      Promise.resolve(result).then(() => send(text || 'No output'), e => send(String(e).slice(0,4096)))
+    } catch (e) {
+      send(String(e).slice(0,4096))
+    }
+  }
+}
+const url = URL.createObjectURL(new Blob(['(', execute.toString(), ')()'], {type:'text/javascript'}))
+let worker, timer
+function finish(text) {
+  clearTimeout(timer)
+  worker?.terminate()
+  worker = null
+  parent.postMessage(text.slice(0, 4120), '*')
+}
+onmessage = event => {
+  if (self.origin !== 'null' || parent === self || event.source !== parent) return
+  if (event.data === null) return finish('Ready')
+  // 每次运行使用独立通道，重置后忽略已排队的旧结果。
+  const current = worker = new Worker(url)
+  const {port1, port2} = new MessageChannel()
+  port1.onmessage = e => { if (current === worker) finish(e.data) }
+  current.onerror = () => { if (current === worker) finish('Execution failed') }
+  timer = setTimeout(() => finish('Timed out after 2 seconds'), 2000)
+  current.postMessage(event.data, [port2])
+}
+</script>

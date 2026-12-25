@@ -29,7 +29,9 @@ export function Login({onLogin,error:start}){
     if(busy)return
     loading(true);fail(null)
     try{
-      if(send||!challenge){
+      if(ops){
+        await onLogin(await api("/ops/login",{},"POST",{"X-Admin-Key":code}))
+      }else if(send||!challenge){
         const reply=await api("/console/login/code",{email})
         const time=Date.now(),retry=time+reply.resendAfter*1000
         sessionStorage.setItem(pendingKey,JSON.stringify({email,id:reply.challengeID,retry,expires:time+reply.expiresIn*1000}))
@@ -45,7 +47,10 @@ export function Login({onLogin,error:start}){
     <form onSubmit={submit} className="w-full max-w-sm flex flex-col gap-5">
       <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-10"/>
       <h1 className="text-2xl font-semibold">{ops?"沙箱运维中心":challenge?"验证邮箱":"登录智能体沙箱"}</h1>
-      {ops?<p>在服务节点执行 <code>./opensandbox admin</code>，使用生成的一次性链接登录。</p>:<>
+      {ops?<>
+        <Text label="管理员令牌" type="password" value={code} onChange={enter} required autoComplete="current-password"/>
+        <Btn primary type="submit" loading={busy}>登录</Btn>
+        <p>在服务节点执行 <code>./opensandbox admin</code>，使用生成的一次性链接登录。</p></>:<>
         {challenge?<div className="space-y-4">
           <div className="flex justify-between items-baseline gap-3">
             <span className="wrap-anywhere">{email}</span><Link disabled={busy} onClick={()=>{sessionStorage.removeItem(pendingKey);set(null);fail(null);enter("");resendAt(0)}}>更换邮箱</Link>
@@ -151,4 +156,37 @@ export function Members(){
       ["操作",r=><div className={line}><Link onClick={()=>respond(r,true)}>加入</Link><Link danger onClick={()=>respond(r,false)}>拒绝</Link></div>],
     ]}/>}</Data>}
   </>
+}
+
+export function Setup({pin,done}){
+  const [email,address]=useState("")
+  const [title,name]=useState("")
+  const [busy,loading]=useState(false)
+  const [error,fail]=useState(null)
+  const [keys,show]=useState(null)
+  async function create(e){
+    e.preventDefault()
+    if(busy)return
+    pin();loading(true);fail(null)
+    try{show(await api("setup",{email,title}))}
+    catch(e){fail(e)}finally{loading(false)}
+  }
+  return <main className="flex min-h-dvh items-center justify-center p-6 text-sm">
+    <form onSubmit={create} className="w-full max-w-md flex flex-col gap-5">
+      <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-10"/>
+      <h1 className="text-2xl font-semibold">{keys?"保存凭据":"初始化工作区"}</h1>
+      {keys?<>
+        <p>以下凭据仅显示一次。管理员令牌用于登录运维中心，API Key 用于访问工作区。</p>
+        <label>管理员令牌<code className="block select-all break-all mt-2">{keys.adminToken}</code></label>
+        <label>API Key<code className="block select-all break-all mt-2">{keys.apiKey}</code></label>
+        <Btn primary type="button" onClick={done}>已保存，进入运维中心</Btn>
+      </>:<>
+        <Text label="工作区所有者邮箱" type="email" autoComplete="email" value={email} onChange={address} required maxLength={254}/>
+        <Text label="工作区名称" value={title} onChange={name} required maxLength={48}/>
+        <Btn primary type="submit" loading={busy}>创建工作区并生成凭据</Btn>
+        <Btn type="button" disabled={busy} onClick={done}>稍后设置</Btn>
+        <ErrorLine error={error}/>
+      </>}
+    </form>
+  </main>
 }

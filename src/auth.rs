@@ -136,6 +136,18 @@ pub async fn login(
             }
             Err(Fault::login())
         }
+        "redeem" if !header(h, "x-admin-key").is_empty() => {
+            // 只接受向导签发的随机令牌，部署根密钥仍仅用于服务节点签发短期票据。
+            let actor: String = sqlx::query_scalar("SELECT data->>'actor' FROM settings WHERE name='initial_admin' AND data->>'digest'=$1")
+                .bind(digest(header(h,"x-admin-key"))).fetch_optional(&st.db).await?.ok_or_else(Fault::login)?;
+            let u = User {
+                actor,
+                role: "admin".into(),
+                ..Default::default()
+            };
+            st.audit(&u, "login", "", "管理员令牌", rid).await?;
+            issue(st, &u, false).await
+        }
         "redeem" => {
             // GETDEL 确保跨副本单次兑换。浏览器不会拿到签发票据所用的长期凭据。
             let key = st.key(&format!("ticket:{}", digest(header(h, "x-opensandbox-ticket"))));

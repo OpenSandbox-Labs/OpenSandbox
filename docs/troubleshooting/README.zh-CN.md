@@ -43,7 +43,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:19000/minio/health/re
 
 使用 Compose v2.40 及以上版本。init-config 和 init-artifacts 退出码为 0 属正常。异常退出时先查最先失败的服务，修复端口冲突或卷访问错误后执行 docker compose up -d --wait。保留数据卷。MinIO 就绪检查应返回 200，匿名列举存储桶返回 403 属正常。鉴权读写失败时核对 API 和 Worker 的端点及桶名，保持桶私有。
 
-Compose 负责管控面。API 正常后在同一宿主机另开终端启动 Worker。配置变更后，在维护窗口停止原前台 Worker 并重新启动，刷新配置和凭据。保持终端打开。
+发行版先执行 `sudo systemctl status opensandbox-compose-worker.service` 和 `sudo journalctl -u opensandbox-compose-worker.service -n 100`。只有源码部署才需要在单独终端运行下方前台 Worker。
 
 ```bash
 sudo bash install.sh compose-worker

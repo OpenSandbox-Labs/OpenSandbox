@@ -1,4 +1,5 @@
 {
+  "初始化已完成": "Setup has already been completed",
   "状态已变化，请刷新并重新确认": "State changed. Refresh and confirm again.",
   "缺少恢复时间": "Resume time required",
   "节点策略或执行代次已变化，请刷新后重新确认": "Node policy or generation changed. Refresh and confirm again.",

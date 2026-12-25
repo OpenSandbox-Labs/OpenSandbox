@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { ApiKey, BarChart, Bell, Camera, Check, ChevronDown, Clock, Cube, DollarCircle, FileDocument,
   Folder, Globe, Grid, Home, ImageSquare, MapPin, Nodes, Pulse, Settings, ShieldCheck, Sidebar, Users, X } from "@openai/apps-sdk-ui/components/Icon"
 import { Context, useApp, api, signedIn, saveSession, teamKey, ops, Btn, Text, Menu, Select, Editor, Badge, ErrorLine, desc } from "./ui"
-import { Members, Mailer, Login } from "./workspace"
+import { Members, Mailer, Login, Setup } from "./workspace"
 import { Instances } from "./instances"
 import { Market, Templates, Snapshots, Volumes, Keys, Domains, Images } from "./resources"
 import { Overview, Price, Monitor, History } from "./observe"
@@ -116,6 +116,7 @@ function App() {
   activeTeam.current=me?.team
   const [route,setRoute] = useState(initial)
   const [params,setParams] = useState(new URLSearchParams(location.search))
+  const [setup,setSetup] = useState(null)
   const [revision,bump] = useState(0)
   const [stack,setStack] = useState([])
   const [toast,setToast] = useState(null)
@@ -164,7 +165,7 @@ function App() {
     setMe(undefined);setToast(null);go(first);refresh()
   }
   function exit(reason) {
-    saveSession(null);setStack([]);setToast(null);setError(reason);setConnection(null);setMe(null)
+    saveSession(null);setSetup(null);setStack([]);setToast(null);setError(reason);setConnection(null);setMe(null)
     history.replaceState(null,"",location.pathname)
   }
   function disconnected(error) {
@@ -241,6 +242,9 @@ function App() {
   </div>
   if (me===undefined) return <div className="p-8 text-sm text-secondary">正在连接…</div>
   if (!me) return <><div className="fixed top-5 right-6"><Language/></div><Login onLogin={signIn} error={error}/></>
+  // 只有管理员首页引导初始化。切换焦点触发的身份刷新不能提前销毁一次性凭据。
+  if(ops && me.role==="admin" && (setup===true || (setup===null && me.setupRequired && /^\/admin\/?$/.test(location.pathname))))
+    return <>{!setup&&<div className="fixed top-5 right-6"><Language/></div>}<Setup pin={()=>setSetup(true)} done={()=>{setSetup(false);refresh()}}/></>
   const account = ops ? roles[me.role] : me.email?.includes("@")?me.email:displayName({id:(me.account.id||me.team).replace(/^acct-/,""),name:me.account.title})
   const ctx={me,route,params,go,revision,refresh,open,notify,switchTeam,
     owner:me.access==="owner", writable:!ops&&me.access!=="viewer",

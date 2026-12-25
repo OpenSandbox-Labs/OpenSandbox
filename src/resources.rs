@@ -85,16 +85,31 @@ pub(crate) async fn save_key_body(
         return Err(Fault::bad("不支持的密钥参数"));
     }
     let mut tx = st.db.begin().await?;
+    let result = key_tx(&mut tx, u, uid, rotate, b, debug, &c.rid).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+// 初始化与日常签发共享额度、权限和审计逻辑。
+pub(crate) async fn key_tx(
+    tx: &mut crate::store::Tx<'_>,
+    u: &User,
+    uid: Option<&str>,
+    rotate: bool,
+    b: V,
+    debug: bool,
+    rid: &str,
+) -> Result<V> {
     let mut key: V = if let Some(uid) = uid {
         sqlx::query_scalar(
             "SELECT data FROM objects WHERE team=$1 AND kind='key' AND id=$2 FOR UPDATE",
         )
         .bind(&u.team)
         .bind(uid)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?
     } else {
-        quota::resource(&mut tx, &u.account, "key", 0).await?;
+        quota::resource(tx, &u.account, "key", 0).await?;
         json!({"id":id("key"),"enabled":true,"mode":"all","cidrs":[],"createdBy":u.actor,
             "description":"","edition":edition(&b)?,"debug":debug})
     };
@@ -125,7 +140,7 @@ pub(crate) async fn save_key_body(
     if let Some(grant) = b["allowSecrets"].as_bool() {
         key["allowSecrets"] = json!(grant);
     }
-    crate::key_scope::save(&mut tx, u, &mut key, &b).await?;
+    crate::key_scope::save(tx, u, &mut key, &b).await?;
     if let Some(enabled) = b["enabled"].as_bool() {
         key["enabled"] = json!(enabled)
     }
@@ -182,7 +197,7 @@ pub(crate) async fn save_key_body(
         None
     };
     if uid.is_none() {
-        key = Store::add(&mut tx, u, "key", &id, &id, key).await?;
+        key = Store::add(tx, u, "key", &id, &id, key).await?;
     } else {
         key["updatedAt"] = json!(now());
         sqlx::query("UPDATE objects SET data=$1,updated=$2 WHERE team=$3 AND id=$4")
@@ -190,11 +205,11 @@ pub(crate) async fn save_key_body(
             .bind(now())
             .bind(&u.team)
             .bind(&id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     audit_tx(
-        &mut tx,
+        tx,
         u,
         if debug {
             "key.debug"
@@ -207,10 +222,10 @@ pub(crate) async fn save_key_body(
         },
         &id,
         "",
-        &c.rid,
+        rid,
     )
     .await?;
-    tx.commit().await?;
+
     let mut out = public(key);
     // 只有创建或轮换的这一次响应包含完整密钥，数据库只存随机密钥的摘要。
     if let Some(value) = raw {

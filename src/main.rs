@@ -78,6 +78,9 @@ async fn main() -> anyhow::Result<()> {
     if let Ok(backend) = std::env::var("OPENSANDBOX_EXECUTOR") {
         anyhow::ensure!(backend == "local", "未知的执行后端");
     }
+    if std::env::args().nth(1).as_deref() == Some("worker-add") {
+        return ssh_worker::command(&std::env::args().skip(2).collect::<Vec<_>>()).await;
+    }
     if std::env::args().nth(1).as_deref() == Some("artifact") {
         return artifact::command(&std::env::args().skip(2).collect::<Vec<_>>()).await;
     }

@@ -4,62 +4,50 @@
 
 **推荐使用 Docker Compose 部署。** Compose 启动 API、用户控制台、管理控制台、PostgreSQL、Redis、MinIO 和监控组件。同一台 Linux 主机上的 gVisor Worker 负责执行沙箱任务。
 
-准备一台 Ubuntu 24.04 x86-64 主机，启用 systemd 和 cgroup v2，确保可访问公网并使用 sudo。建议预留 4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。预先安装 Git、curl、Docker Engine 和 Docker Compose v2.40 或更高版本，确认当前账号有权运行 Docker。
-
-需要通过 SSH 纳管远程 Worker 时，选择[原生安装](deployment/README.zh-CN.md#b-原生安装)。同一台主机只选一种方式，避免端口冲突。
+准备独立的 Ubuntu 24.04 x86-64 服务器，启用 systemd 和 cgroup v2（cpu、memory、pids），具备 sudo 权限、curl 和外网访问能力。预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。
 
 ## 使用 Docker Compose 启动控制面
 
-在**终端 1** 使用全新目录检出代码。控制面镜像和 Worker 使用同一个版本。后续启动时，Compose 会从项目的 `.env` 读取镜像配置。
+在服务器上执行一次。安装程序会补齐 Docker 和 Compose 依赖，按 SHA-256 校验 Worker 发行包并拉取同版本 API 镜像。
 
 ```bash
-git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
-cd OpenSandbox
-echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
-docker pull opensandboxlabs/opensandbox:v1.0
-docker compose up -d --no-build --wait
-curl -fsS http://127.0.0.1:18789/controlz
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1
 ```
-
-确认 `/controlz` 返回的 `status` 为 `ready`，PostgreSQL 和 Redis 都为 `up`。此时 `workers` 为 0，`/readyz` 返回 HTTP 503 属于正常现象。
 
 ## 启动宿主机 Worker
 
-在同一台服务器另开**终端 2**，进入刚才克隆的目录。安装脚本会构建运行时和沙箱根文件系统。Worker 在前台运行，请保持终端开启。
+安装程序自动启动 Worker 并等待就绪。确认服务处于 active 状态，至少有一个 Worker 在线。
 
 ```bash
-cd OpenSandbox
-sudo bash install.sh compose-worker
-```
-
-回到**终端 1**，等待以下检查返回 `status` 为 `ready`，且 `workers` 至少为 1。
-
-```bash
+sudo systemctl is-active opensandbox-compose-worker.service
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
 ## 从本机访问控制台
 
-如果浏览器和服务在同一台机器上，可以跳过这一步。否则请在本机执行以下命令，将 `user@server` 换成服务器的 SSH 登录地址，保持终端开启。
+如果浏览器和服务在同一台机器上，可以跳过 SSH 隧道命令。否则请在本机执行以下命令，将 `user@server` 换成服务器的 SSH 登录地址，保持终端开启。
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 user@server
 ```
 
-在终端 1 生成工作区的一次性登录链接。
+在服务器上生成私有管理链接。
 
 ```bash
-docker compose exec api opensandbox link
+sudo opensandbox-release admin
 ```
 
-在浏览器中打开完整链接，保留 `#` 后的内容。如需访问管理控制台，运行 `docker compose exec api opensandbox admin`。请勿分享登录链接。
+在浏览器打开完整链接，保留 # 后的内容。首次安装时填写工作区所有者邮箱和工作区名称。离开页面前保存仅显示一次的两份凭据。管理员令牌用于登录运维中心，工作区 API Key 用于 SDK。已有业务账号的环境跳过初始化。
+
+发行版提供的模板包括 `python`（Python 3.12）、`node`（Node.js 22）、`java`（OpenJDK 21）、`go`（Go 1.22）和 `browser`（Chromium）。官网 Playground 在本地浏览器中运行 JavaScript。请用下方 SDK 示例验证实际部署的服务。
 
 ## 运行 SDK 示例
 
-1. 在 **API Keys** 中创建工作区级密钥，授予查看元数据、管理生命周期、执行命令和代码、读写文件权限。只对已有沙箱授权的密钥无法创建新实例。
-2. 在本机准备 Bash 和 Node.js 22 或更高版本。如果本机尚无源码，请先克隆仓库。进入仓库根目录，执行以下命令。SDK 的管理请求和沙箱请求都通过本机网关发送。
+使用初始化时的工作区密钥，或在 **API Keys** 中创建具备元数据读取、生命周期管理、执行和文件读写权限的工作区密钥。在本机空目录中使用 Git、Bash 和 Node.js 22 或更高版本执行。
 
 ```bash
+git clone --branch v1.1 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+cd OpenSandbox
 npm ci --prefix tests --ignore-scripts
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 read -rsp '工作区 API Key：' E2B_API_KEY && echo
@@ -72,11 +60,17 @@ unset E2B_API_KEY
 
 ## 日常操作与排障
 
-在终端 1 查看组件状态和 API 日志。初始化容器以状态码 0 退出属于正常现象。如果就绪检查持续返回 503，请查看终端 2 中的 Worker 日志。
+检查当前版本和最新版本，查看 Worker 日志。
 
 ```bash
-docker compose ps -a
-docker compose logs --tail 100 api
+sudo opensandbox-release check
+sudo journalctl -u opensandbox-compose-worker.service -n 100 --no-pager
 ```
 
-停止时先在终端 2 按 Ctrl+C，再在终端 1 执行 `docker compose down`。保留命名卷和 `.state/` 目录。重启时运行 `docker compose up -d --no-build --wait`，再启动宿主机 Worker。监控、备份和源码构建详见 [Compose 指南](compose.zh-CN.md)。
+扩容前核对可信主机身份并允许 SSH 转发。替换 IP 和用户名，使用 root 或具备 sudo 权限的账号，按提示输入密码。末尾可追加端口和资源池。
+
+```bash
+sudo opensandbox-release worker-add 192.0.2.10 ubuntu
+```
+
+排空负载并备份数据后，运行 `sudo opensandbox-release upgrade` 升至最新版，也可在末尾指定更高版本标签。需要切回上一个已安装版本时运行 `sudo opensandbox-release rollback`。回滚程序会保留当前数据。存储与源码构建见 [Compose 指南](compose.zh-CN.md)。

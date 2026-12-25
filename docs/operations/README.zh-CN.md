@@ -2,7 +2,7 @@
 
 [文档首页](../README.zh-CN.md) · [English](README.md)
 
-在已安装服务的 Linux 主机仓库根目录执行，沿用部署时的状态目录、命名空间和端口。示例使用宿主机默认值。容器部署先核对 [Compose 映射](../compose.zh-CN.md)。
+Compose 发行版请使用[发行版运维命令](../quickstart.zh-CN.md#日常操作与排障)。下文 `./opensandbox` 命令适用于原生安装。 在已安装服务的 Linux 主机仓库根目录执行，沿用部署时的状态目录、命名空间和端口。示例使用宿主机默认值。容器部署先核对 [Compose 映射](../compose.zh-CN.md)。
 
 ## 每班巡检
 

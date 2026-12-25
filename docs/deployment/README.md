@@ -6,11 +6,11 @@
 
 | Goal | Deployment | Execution boundary |
 | --- | --- | --- |
-| First sandbox (recommended) | Compose + host worker | Single host with MinIO, foreground worker managed separately |
-| SSH worker enrollment | Native installer | Host API and gVisor worker, PostgreSQL and Redis in Compose |
+| First sandbox and SSH enrollment (recommended) | [Compose release](../quickstart.md) | MinIO and a systemd host worker, optional remote workers |
+| Host API | Native installer | Host API and gVisor worker, PostgreSQL and Redis in Compose |
 | Practice database failover | [HA lab](../ha.md) | Separate control plane only, no host ports published |
 
-Choose one installation per host. Run commands from the repository root at the same release on server and client. Use a dedicated Ubuntu 24.04 x86-64 host with systemd, sudo, outbound network access, 4 cores, 8 GiB RAM and 40 GiB free disk. gVisor needs no KVM. Check for cpu, memory and pids below. For Compose, provision Docker Engine and Compose v2.40+ first.
+Choose one installation per host. For source builds, run commands from the repository root at the same release on server and client. Use a dedicated Ubuntu 24.04 x86-64 host with systemd, sudo, outbound network access, 4 cores, 8 GiB RAM and 40 GiB free disk. gVisor needs no KVM. Check for cpu, memory and pids below. For Compose source builds, provision Docker Engine and Compose v2.40+ first.
 
 ```bash
 cat /sys/fs/cgroup/cgroup.controllers
@@ -18,7 +18,7 @@ cat /sys/fs/cgroup/cgroup.controllers
 
 ## A. Compose and a host worker
 
-Use a local image tag to build this checkout. The [stack](../../compose.yaml) includes monitoring. The verification script needs Bash, curl and jq. Successful exits from init-config and init-artifacts are expected.
+For development only, use the following source build on a separate host. Use a local image tag to build this checkout. The [stack](../../compose.yaml) includes monitoring. The verification script needs Bash, curl and jq. Successful exits from init-config and init-artifacts are expected.
 
 ```bash
 export OPENSANDBOX_IMAGE=opensandbox:local

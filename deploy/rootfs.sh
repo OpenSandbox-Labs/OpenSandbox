@@ -38,7 +38,13 @@ browser=0
 if [[ "$arch" = x86_64 && "${OPENSANDBOX_BROWSER:-1}" = 1 ]]; then browser=1; fi
 # CA 更新也要触发重建，避免新沙箱继续使用过期的信任链。
 ca_bundle=/etc/ssl/certs/ca-certificates.crt
-stamp="$( { echo "$browser"; sha256sum "$guest" "$0" deploy/browser.sh /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
+toolchains=${OPENSANDBOX_TOOLCHAINS:-0}
+packages=(openjdk-21-jdk-headless openjdk-21-jre-headless golang-1.22-go golang-1.22-src)
+versions=
+if [[ $toolchains == 1 ]]; then
+  versions=$(apt-cache policy "${packages[@]}")
+fi
+stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$0" deploy/browser.sh /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
 if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -x "$cache/images/$(cat "$cache/image")/bin/opensandbox-guest" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
   echo "gVisor $version · $(cut -c1-12 "$cache/image")"
   exit
@@ -68,6 +74,27 @@ ln -s python3.12 "$root/usr/bin/python3"
 ln -s python3.12 "$root/usr/bin/python"
 rsync -a --exclude=__pycache__ --exclude=sitecustomize.py --exclude=test --exclude=ensurepip --exclude=dist-packages --exclude=site-packages /usr/lib/python3.12 "$root/usr/lib/"
 ldd /bin/bash /usr/bin/{python3.12,curl,git} /usr/lib/git-core/git-remote-http /usr/lib/python3.12/lib-dynload/*.so "$guest" "$root/usr/bin/node" > "$stage/ldd"
+if [[ $toolchains == 1 ]]; then
+  # 仅解包 Ubuntu 签名仓库中的编译器，不执行安装脚本，也不复制宿主机的 Java 配置。
+  mkdir "$stage/debs"
+  (cd "$stage/debs" && apt-get download "${packages[@]}")
+  for deb in "$stage"/debs/*.deb; do dpkg-deb -x "$deb" "$stage/sdk"; done
+  jdk=java-21-openjdk-$(dpkg --print-architecture)
+  mkdir -p "$root/usr/share" "$root/usr/lib/jvm"
+  mv "$stage/sdk/usr/lib/jvm/$jdk" "$root/usr/lib/jvm/"
+  mv "$stage/sdk/etc/java-21-openjdk" "$root/etc/"
+  mv "$stage/sdk/usr/lib/go-1.22" "$root/usr/lib/"
+  mv "$stage/sdk/usr/share/go-1.22" "$root/usr/share/"
+  for bin in java javac jar; do ln -s "../lib/jvm/$jdk/bin/$bin" "$root/usr/bin/$bin"; done
+  # /tmp 只有 16 MiB，编译中间文件计入工作盘配额。
+  cat > "$root/usr/bin/go" <<'GO'
+#!/bin/sh
+export GOTMPDIR=${GOTMPDIR:-$HOME}
+exec /usr/lib/go-1.22/bin/go "$@"
+GO
+  chmod +x "$root/usr/bin/go"
+  ldd "$root/usr/lib/jvm/$jdk/lib/server/libjvm.so" >> "$stage/ldd"
+fi
 if (( browser )); then
   bash deploy/browser.sh "$root" "$cache"
   ldd "$root/opt/browser/chrome-headless-shell" /lib/x86_64-linux-gnu/libsoftokn3.so >> "$stage/ldd"

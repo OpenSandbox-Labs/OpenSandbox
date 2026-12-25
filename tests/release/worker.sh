@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 独立解包验证，避免源码树或已有凭据掩盖漏打包。
+set -euo pipefail
+probe=$(realpath "$(dirname "$0")/../template-toolchains.sh")
+cd "${1:-dist}"
+name=opensandbox-worker-linux-amd64.tar.gz
+sha256sum -c "$name.sha256"
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+tar -xzf "$name" -C "$temp"
+cd "$temp"
+[[ ! -e .state && ! -e Cargo.toml ]]
+for file in deploy/{install-release,init-pg,worker-install,compose/{init,worker,ssh,artifacts}}.sh; do
+  bash -n "$file"
+done
+docker compose config -q
+.cache/runsc --version
+base=$(<.cache/image)
+[[ ! -d .cache/images ]]
+mkdir .cache/images
+umoci unpack --image ".cache/oci/$base:runtime" bundle
+mv bundle/rootfs ".cache/images/$base"
+mkdir tests
+cp "$probe" tests/template-toolchains.sh
+bash tests/template-toolchains.sh
+for bin in target/debug/opensandbox ".cache/images/$base/bin/opensandbox-guest"; do
+  [[ -x $bin ]]
+  libs=$(ldd "$bin")
+  [[ $libs != *'not found'* ]]
+done
+mkdir .state
+for key in pg-user redis-token session.key worker.key; do echo fixture > ".state/$key"; done
+bash deploy/worker-pack.sh --check
+OPENSANDBOX_PACK_CACHED="$base-" bash deploy/worker-pack.sh | tar -tzf - > inventory
+grep -Fx target/debug/opensandbox inventory
+grep -Fx deploy/worker-install.sh inventory

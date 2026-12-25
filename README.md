@@ -24,34 +24,16 @@ Start on one Ubuntu host with Docker Compose and a local gVisor worker. No KVM i
 
 ## Quickstart with Docker Compose
 
-**Docker Compose is the recommended deployment.** Compose runs the API, both consoles, PostgreSQL, Redis, MinIO and monitoring. A gVisor worker runs on the same Linux host and executes sandbox workloads.
-
-On Ubuntu 24.04 x86-64 with Docker Engine and Compose v2.40+, run in terminal 1.
+On a dedicated Ubuntu 24.04 x86-64 server, use the recommended Docker Compose installer. It starts the control plane, storage and monitoring, then registers the prebuilt gVisor worker with systemd. No Rust toolchain or KVM required.
 
 ```bash
-git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
-cd OpenSandbox
-echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
-docker pull opensandboxlabs/opensandbox:v1.0
-docker compose up -d --no-build --wait
-curl -fsS http://127.0.0.1:18789/controlz
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.1/deploy/install-release.sh | sudo bash -s -- install v1.1
+sudo opensandbox-release admin
 ```
 
-In terminal 2 on the same host, start the worker and keep it running.
+Open the private one-time link. Follow the wizard to create an administrator token, a workspace and an API key. Start with Python, Node.js, Java, Go or Chromium.
 
-```bash
-cd OpenSandbox
-sudo bash install.sh compose-worker
-```
-
-In terminal 1, wait for a ready worker and open the login URL.
-
-```bash
-curl -fsS http://127.0.0.1:18789/readyz
-docker compose exec api opensandbox link
-```
-
-[Quickstart and SSH access](docs/quickstart.md) · [Compose configuration](docs/compose.md) · [Native installation for remote workers](docs/deployment/README.md#b-native-installation)
+[Setup, SSH workers and rollback](docs/quickstart.md) · [Build from source](docs/compose.md) · [Playground](https://opensandbox-labs.github.io/OpenSandbox/#playground)
 
 ## Run a task with the E2B SDK
 
