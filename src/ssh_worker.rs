@@ -14,6 +14,10 @@ use tokio::{
 
 pub async fn status(c: &Call, node: Option<&str>) -> Result<V> {
     c.user.root()?;
+    // 容器只能查看任务，表单打开前告知前端，避免向容器发送 SSH 密码。
+    if node.is_none() && c.q("capabilities") == "1" {
+        return Ok(json!({"hostOnly":std::env::var_os("OPENSANDBOX_COMPOSE").is_some()}));
+    }
     let rows:Vec<V>=sqlx::query_scalar(
         "SELECT jsonb_build_object('node',node,'pool',pool,'ip',host,'port',ssh_port,
         'status',CASE WHEN status='installing' AND updated<$2 THEN 'failed' ELSE status END,
@@ -30,10 +34,69 @@ pub async fn status(c: &Call, node: Option<&str>) -> Result<V> {
 }
 pub async fn enroll(c: &Call, b: &V) -> Result<V> {
     c.user.root()?;
-    if stateless_api()
-        || std::env::var_os("OPENSANDBOX_COMPOSE").is_some()
-        || std::env::var_os("OPENSANDBOX_WORKER_ROUTES").is_some()
-    {
+    if std::env::var_os("OPENSANDBOX_COMPOSE").is_some() {
+        return Err(Fault::bad(
+            "请在管控宿主机运行 sudo opensandbox-release worker-add IP USER [PORT [POOL]]，可在此查看进度",
+        ));
+    }
+    start(c.st.clone(), &c.user, &c.rid, b).await
+}
+
+// 命令行代表持有本机 Worker 状态目录的宿主管理员，不向容器暴露 systemd 或 Docker。
+pub async fn command(args: &[String]) -> anyhow::Result<()> {
+    anyhow::ensure!(unsafe { libc::geteuid() } == 0, "需要宿主机 root 权限");
+    anyhow::ensure!(
+        (2..=4).contains(&args.len()),
+        "worker-add IP USER [PORT [POOL]]"
+    );
+    let ssh = args
+        .get(2)
+        .map(|s| s.parse::<u16>())
+        .transpose()?
+        .unwrap_or(22);
+    let mut password = String::new();
+    std::io::stdin().read_line(&mut password)?;
+    let body = json!({"ip":args[0],"username":args[1],"port":ssh,"pool":args.get(3),"password":password.trim_end_matches(['\r','\n'])});
+    drop(password);
+    let st = Store::connect(true).await?;
+    let actor = User {
+        role: "admin".into(),
+        actor: "operator/admin/host-root".into(),
+        ..Default::default()
+    };
+    let result = start(st.clone(), &actor, &id("req"), &body).await?;
+    drop(body);
+    println!("{result}");
+    // 接入任务由当前进程托管，必须等待心跳与调度校验完成后才能返回成功。
+    let node = result["node"].as_str().unwrap();
+    let mut previous = String::new();
+    loop {
+        let (state, msg, updated): (String, String, f64) =
+            sqlx::query_as("SELECT status,message,updated FROM ssh_workers WHERE node=$1")
+                .bind(node)
+                .fetch_one(&st.db)
+                .await?;
+        if msg != previous {
+            eprintln!("{msg}");
+            previous = msg;
+        }
+        if state == "ready" {
+            println!(
+                "{}",
+                json!({"node":node,"pool":result["pool"],"status":"ready"})
+            );
+            return Ok(());
+        }
+        anyhow::ensure!(
+            state == "installing" && updated > now() - 1800.,
+            "接入失败或超时"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+async fn start(st: Store, actor: &User, rid: &str, b: &V) -> Result<V> {
+    if stateless_api() || std::env::var_os("OPENSANDBOX_WORKER_ROUTES").is_some() {
         return Err(Fault::bad("请在本机 gVisor 管理节点接入 SSH Worker"));
     }
     let ip = b["ip"]
@@ -67,7 +130,6 @@ pub async fn enroll(c: &Call, b: &V) -> Result<V> {
         .filter(|x| !x.is_empty() && x.len() <= 1024 && !x.contains(['\r', '\n', '\0']))
         .ok_or_else(|| Fault::bad("请填写 SSH 密码"))?
         .to_owned();
-    let st = c.st.clone();
     let mut tx = st.db.begin().await?;
     let host = format!("{ip}:{ssh}");
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
@@ -119,11 +181,11 @@ pub async fn enroll(c: &Call, b: &V) -> Result<V> {
       .bind(&node).bind(&ip).bind(ssh).bind(&pool).bind(local).bind(now()).execute(&mut *tx).await?;
     audit_tx(
         &mut tx,
-        &c.user,
+        actor,
         "worker.ssh",
         &node,
         &format!("{host} {pool}"),
-        &c.rid,
+        rid,
     )
     .await?;
     tx.commit().await?;

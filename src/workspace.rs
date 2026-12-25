@@ -9,23 +9,34 @@ pub async fn personal(
     rid: &str,
 ) -> Result<(String, String)> {
     let mut tx = st.db.begin().await?;
+    let result = personal_tx(&mut tx, email, provision, rid).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(crate) async fn personal_tx(
+    tx: &mut Tx<'_>,
+    email: &str,
+    provision: Option<(&User, &str)>,
+    rid: &str,
+) -> Result<(String, String)> {
     // 多副本首登与管理员预开通可能并发，额度和初始工作区必须只生成一次。
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,37))")
         .bind(email)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let prior: Option<(String, String)> = sqlx::query_as(
         "SELECT a.id,t.id FROM accounts a JOIN teams t ON a.id=t.account
         WHERE a.login=$1 ORDER BY t.created,t.id LIMIT 1",
     )
     .bind(email)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     if let Some(row) = prior {
         if provision.is_some() {
             return Err(Fault::conflict("邮箱对应的账号已经存在"));
         }
-        tx.commit().await?;
+
         return Ok(row);
     }
     let aid = id("acct");
@@ -39,14 +50,14 @@ pub async fn personal(
     .bind(email)
     .bind(title)
     .bind(now())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query("INSERT INTO teams VALUES($1,$2,$3,'performance',true,$4)")
         .bind(&team)
         .bind(&aid)
         .bind(title)
         .bind(now())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     let personal = User {
         account: aid.clone(),
@@ -57,7 +68,7 @@ pub async fn personal(
     };
     let actor = provision.map_or(&personal, |v| v.0);
     audit_tx(
-        &mut tx,
+        tx,
         actor,
         "account.create",
         &aid,
@@ -65,7 +76,7 @@ pub async fn personal(
         rid,
     )
     .await?;
-    tx.commit().await?;
+
     Ok((aid, team))
 }
 

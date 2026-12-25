@@ -77,7 +77,7 @@ jobs:
           retention-days: 1
   publish:
     if: github.event_name == 'release'
-    needs: [tests, image]
+    needs: [tests, image, worker]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency: docker-hub-publish
@@ -104,3 +104,42 @@ jobs:
             docker tag opensandbox:ci "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the Ubuntu amd64 worker archive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3.12-dev busybox-static umoci rsync fonts-dejavu-core fonts-wqy-zenhei libasound2t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3 libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libx11-6 libxext6
+          rustup toolchain install 1.99.1 --profile minimal
+          sudo env PATH="$PATH" RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo" RUSTUP_TOOLCHAIN="$RUSTUP_TOOLCHAIN" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" bash deploy/pack-release.sh
+          sudo bash tests/release/worker.sh
+      - if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-worker
+          path: dist/opensandbox-worker-linux-amd64.tar.gz*
+          retention-days: 1
+  publish-worker:
+    if: github.event_name == 'release'
+    needs: [publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-worker
+      - name: Attach verified worker to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum -c opensandbox-worker-linux-amd64.tar.gz.sha256
+          gh release upload "$TAG" opensandbox-worker-linux-amd64.tar.gz* --repo "$GITHUB_REPOSITORY" --clobber

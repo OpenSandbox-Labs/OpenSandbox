@@ -17,7 +17,41 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
     let value = match (c.method.as_str(), path) {
         // 管理票据不绑定租户地域，按当前控制面配置显示部署地域。
         ("GET", ["me"]) => {
-            json!({"role":u.role,"actor":u.actor,"region":crate::placement::region()})
+            let setup = u.role == "admin" && sqlx::query_scalar::<_, bool>(
+                "SELECT NOT EXISTS(SELECT FROM settings WHERE name='initial_admin') AND NOT EXISTS(SELECT FROM accounts WHERE login NOT IN ('demo','other'))",
+            ).fetch_one(&st.db).await?;
+            json!({"role":u.role,"actor":u.actor,"region":crate::placement::region(),"setupRequired":setup})
+        }
+        ("POST", ["setup"]) => {
+            u.root()?;
+            let email = crate::mailer::email(&body)?;
+            let title = label(&body, "title", 48)?;
+            let token = format!("ops_{}", random(32));
+            let actor = format!("operator/admin/{}", random(6));
+            let mut tx = st.db.begin().await?;
+            // 唯一键裁决跨副本并发，已有业务账号的升级环境不允许补领初始密钥。
+            let created = sqlx::query("INSERT INTO settings(name,data) SELECT 'initial_admin',$1 WHERE NOT EXISTS(SELECT FROM accounts WHERE login NOT IN ('demo','other')) ON CONFLICT DO NOTHING")
+                .bind(json!({"digest":digest(&token),"actor":actor}))
+                .execute(&mut *tx).await?;
+            if created.rows_affected() == 0 {
+                return Err(Fault::conflict("初始化已完成"));
+            }
+            let (account, team) =
+                crate::workspace::personal_tx(&mut tx, &email, Some((u, title)), &c.rid).await?;
+            let owner = User {
+                account: account.clone(),
+                team: team.clone(),
+                actor: account.clone(),
+                role: "tenant".into(),
+                access: "owner".into(),
+                ..Default::default()
+            };
+            let key =
+                crate::resources::key_tx(&mut tx, &owner, None, false, json!({}), false, &c.rid)
+                    .await?;
+            audit_tx(&mut tx, u, "admin.setup", &actor, "初始化工作区", &c.rid).await?;
+            tx.commit().await?;
+            json!({"adminToken":token,"apiKey":key["secret"],"account":account,"team":team})
         }
         ("POST" | "DELETE", ["artifacts"]) => crate::oci::manage(c, &body).await?,
         ("GET", ["mailer"]) => crate::mailer::manage(st, u, "show", &body, &c.rid).await?,

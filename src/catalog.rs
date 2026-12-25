@@ -8,9 +8,18 @@ use serde_json::{Value as V, json};
 use std::collections::BTreeMap;
 
 pub fn builtins() -> Vec<V> {
+    // 仅在当前镜像已安装工具链时发布对应模板，轻量安装无需下载 JDK 和 Go。
+    let cache = crate::store::home().join(".cache");
+    let root = std::fs::read_to_string(cache.join("image"))
+        .ok()
+        .filter(|id| safe_id(id.trim()))
+        .map(|id| cache.join("images").join(id.trim()).join("usr/bin"));
     [
         ("base","Base Runtime","Base","Bash、BusyBox 和 Python 标准库","",""),
         ("code-interpreter-v1","Code Interpreter","Code","Python 与 JavaScript 持久上下文","",""),
+        ("python","Python 3.12","Code","运行 Python 脚本和标准库工具","","python3 --version"),
+        ("java","Java 21","Code","使用 OpenJDK 编译和运行 Java 程序","","javac -version"),
+        ("go","Go 1.22","Code","编译和运行 Go 程序","","go version"),
         ("node","Node.js 22","Code","运行 Node.js 程序和工具","","node --version"),
         ("web","Web Server","Web","静态站点与 8000 端口预览",
          "printf '<h1>OpenSandbox</h1>' >index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000",
@@ -19,7 +28,11 @@ pub fn builtins() -> Vec<V> {
         ("all-in-one","All-in-One","All-in-One","代码执行、文件操作和本地预览",
             "mkdir -p public; echo 'Ready' > public/index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000 -h public",
             "wget -qO- http://127.0.0.1:8000/"),
-    ].into_iter().map(|(key,title,group,description,start,ready)|merge(Shape::default().value(),
+    ].into_iter().filter(|(key,..)| match *key {
+        "java" | "go" => root.as_ref().is_some_and(|dir| dir.join(key).is_file()),
+        _ => true,
+    }).map(|(key,title,group,description,start,ready)|merge(
+        if matches!(key,"java"|"go") { json!({"cpuCount":1,"memoryMB":768,"diskSizeMB":256}) } else { Shape::default().value() },
         json!({"id":key,"name":key,"title":title,"group":group,"description":description,
             "builtIn":true,"status":"ready","image":"opensandbox:python-node","startCommand":start,
             "readyCommand":ready,"volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":if matches!(key,"web"|"all-in-one"){vec![8000]}else{vec![]}}}))).chain(crate::browser::template()).chain(crate::desktop::template()).collect()

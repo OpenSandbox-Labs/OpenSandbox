@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
-export OPENSANDBOX_STATE="$PWD/.state/compose-worker"
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state/compose-worker}"
 mkdir -p "$OPENSANDBOX_STATE"
 api() { docker compose exec -T api "$@" </dev/null; }
 for name in pg-user redis-token session.key worker.key artifact-access artifact-secret; do
@@ -15,5 +15,6 @@ for port in PORT PG_PORT REDIS_PORT WORKER_PORT ARTIFACT_ENDPOINT ARTIFACT_BUCKE
   value=$(api printenv "OPENSANDBOX_$port")
   export "OPENSANDBOX_$port=$value"
 done
-./opensandbox build
+# 正式发布包已包含运行时和根文件系统，源码入口仍按原流程构建。
+if [[ ${OPENSANDBOX_PREBUILT:-0} != 1 ]]; then ./opensandbox build; fi
 exec target/debug/opensandbox worker
