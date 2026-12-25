@@ -2,6 +2,17 @@
 
 [Project home](../README.md) · [简体中文](README.zh-CN.md)
 
+OpenSandbox gives agents isolated execution environments on your own Linux hosts. Each sandbox has its own processes and working directory. Create it with a workspace API key and reconnect by sandbox ID across requests.
+
+## Start here
+
+1. [Install OpenSandbox](quickstart.md)
+2. [Create a sandbox with E2B](guides/e2b.md)
+3. [Run an agent example](../examples/README.md)
+4. [Configure autoscaling](guides/serverless.md)
+5. [Explore the API](reference/README.md)
+6. [Understand the architecture](architecture/README.md)
+
 ## Choose a guide
 
 | Task | Start here | What to verify |

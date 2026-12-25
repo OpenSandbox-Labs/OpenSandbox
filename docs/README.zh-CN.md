@@ -2,6 +2,17 @@
 
 [项目首页](../README.zh-CN.md) · [English](README.md)
 
+OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境。每个沙箱有独立的进程和工作目录。用工作区 API Key 创建沙箱，用沙箱 ID 在后续请求中重新连接。
+
+## 第一次使用
+
+1. [安装 OpenSandbox](quickstart.zh-CN.md)
+2. [用 E2B 创建沙箱](guides/e2b.zh-CN.md)
+3. [运行一个 Agent 示例](../examples/README.zh-CN.md)
+4. [配置自动弹性](guides/serverless.zh-CN.md)
+5. [查看 API 参考](reference/README.zh-CN.md)
+6. [了解系统架构](architecture/README.zh-CN.md)
+
 ## 按任务选择手册
 
 | 任务 | 从这里开始 | 验证重点 |

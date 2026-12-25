@@ -154,10 +154,8 @@ function App() {
     scroll.current?.scrollTo(0,0)
   }
   function openManual() {
-    // 登录态按标签页隔离。只记住租户页面地址，绝不把票据或会话附到手册 URL。
-    rememberPosition()
-    sessionStorage.setItem("opensandbox.manualReturn",location.pathname+location.search)
-    location.assign("/help")
+    // 新标签页不继承控制台会话，也不向官网发送来源地址。
+    window.open(docsUrl(document.documentElement.lang), "_blank", "noopener,noreferrer")
   }
   function switchTeam(id) {
     sessionStorage.setItem(teamKey,id)

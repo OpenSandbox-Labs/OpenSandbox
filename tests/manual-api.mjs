@@ -11,7 +11,7 @@ const env=process.env
 assert.match(env.OPENSANDBOX_NAMESPACE||'',/^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(root,'http://127.0.0.1:'+env.OPENSANDBOX_PORT)
 assert.match(env.OPENSANDBOX_TEST_SMTP,/^[1-5][0-9]{4}$/)
-const dir='web/help/'
+const dir='portal/manual-source/'
 const examples=page=>[...readFileSync(dir+page+'.md','utf8').matchAll(/^```javascript\n([\s\S]*?)^```/gm)].map(m=>m[1])
 const [helper]=examples('接口调用准备')
 const workspace=examples('工作区')

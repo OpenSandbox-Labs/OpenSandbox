@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 assert.match(process.env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_/)
 const {opts,remove}=await client()
 const cwd=resolve(mkdtempSync('tests/.manual-ops-'))
-const doc=name=>readFileSync('web/help/'+name+'.md','utf8')
+const doc=name=>readFileSync('portal/manual-source/'+name+'.md','utf8')
 const blocks=name=>doc(name).split(/^## /m).slice(1).map(s=>[s.split('\n')[0],s.match(/^```javascript\n([\s\S]*?)^```/m)[1]])
 let id,failed=0
 const run=([title,code],pattern)=>{
