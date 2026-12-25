@@ -208,6 +208,9 @@ pub fn authorize(c: &Call) -> Result<()> {
         ("POST", ["sandboxes", _, "volume-mounts" | "fc-volume-mounts"]) => {
             u.allows(Lifecycle) && u.allows(Files) && u.resource_scope() == (None, None)
         }
+        ("GET", ["sandboxes", _, "lineage"]) => {
+            u.allows(Read) && u.allows(Snapshots) && u.resource_scope() == (None, None)
+        }
         ("POST", ["sandboxes", _, "fork"]) => {
             u.allows(Lifecycle) && u.allows(Snapshots) && u.resource_scope() == (None, None)
         }

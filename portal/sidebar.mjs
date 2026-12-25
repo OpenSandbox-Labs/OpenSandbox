@@ -20,6 +20,7 @@ export const sections = [
         '为什么选择 OpenSandbox？',
       ],
       ['Architecture', '系统架构', 'architecture/index'],
+      ['Startup and fork benchmarks', '启动与分支性能测试', 'benchmarks'],
       ['E2B Compatibility', 'E2B 兼容性', 'manual/compat'],
     ],
   ],

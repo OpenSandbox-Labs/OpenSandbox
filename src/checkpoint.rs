@@ -303,7 +303,15 @@ impl<'a> Checkpoint<'a> {
                 for entry in fs::read_dir(source)? {
                     let entry = entry?;
                     if entry.file_type()?.is_file() && entry.file_name() != "manifest" {
-                        fs::copy(entry.path(), state.join(entry.file_name()))?;
+                        // 每个恢复实例持有独立 inode，跨盘或不支持写时复制时回退到普通复制。
+                        let mut input = regular(&entry.path())?;
+                        let mut target = File::create_new(state.join(entry.file_name()))?;
+                        if unsafe {
+                            libc::ioctl(target.as_raw_fd(), libc::FICLONE, input.as_raw_fd())
+                        } != 0
+                        {
+                            io::copy(&mut input, &mut target)?;
+                        }
                     }
                 }
             }

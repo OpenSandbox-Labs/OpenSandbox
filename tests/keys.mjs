@@ -214,6 +214,8 @@ try{
   await denied(call(snapKey,'/templates/'+extra.id,undefined,'DELETE'))
   await denied(call(snapKey,path(b)+'/snapshots',{}))
   await denied(call(snapKey,path(a)+'/fork',{}))
+  await denied(call(snapKey,path(a)+'/lineage'))
+  await denied(call(read,path(a)+'/lineage'))
   const unbound=await issue({actions:['lifecycle']})
   await denied(call(unbound,'/sandboxes',{templateID:snap.id}))
   await call(snapKey,'/snapshots/'+snap.id,undefined,'DELETE')

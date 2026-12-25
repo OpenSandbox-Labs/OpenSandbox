@@ -27,6 +27,7 @@
     "filetools": "tests/filetools.mjs",
     "creation": "tests/creation.mjs",
     "snapshot": "tests/snapshot.mjs",
+    "fork": "tests/fork.mjs",
     "cli": "tests/cli.sh",
     "scenarios": "tests/scenarios.mjs",
     "protocol": "tests/protocol.mjs"
@@ -555,11 +556,12 @@
       "methods": ["fork"],
       "routes": ["POST /sandboxes/{id}/fork"],
       "parameters": ["count","timeoutMs"],
-      "scope": "一次创建一个完整分支，验证文件保留和父子 JavaScript 内存隔离。",
+      "scope": "批量分叉，验证文件和内存隔离、源租约以及逐分支配额错误。",
       "evidence": {
         "protocol": [
           "完整分叉保留文件且父子内存独立"
-        ]
+        ],
+        "fork": ["官方 Sandbox.fork 批量返回","官方 Sandbox.fork 工作盘与内存继承"]
       }
     },
     {

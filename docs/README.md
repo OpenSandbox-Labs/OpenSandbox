@@ -4,6 +4,8 @@
 
 OpenSandbox gives agents isolated execution environments on your own Linux hosts. Each sandbox has its own processes and working directory. Create it with a workspace API key and reconnect by sandbox ID across requests.
 
+[Startup and fork benchmarks](benchmarks.md)
+
 ## Start here
 
 1. [Install OpenSandbox](quickstart.md)

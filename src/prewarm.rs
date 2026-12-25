@@ -59,8 +59,16 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
             Autoscaling::parse(policy, Shape::default().patch(&row)?)?;
             row["prewarm"]["autoscaling"] = policy.clone();
         }
+        if b.get("predictionPeriodSeconds").is_some() && !b["demandWindowSeconds"].is_number() {
+            return Err(Fault::bad("周期预测需要指定需求窗口"));
+        }
         if let Some(window) = b.get("demandWindowSeconds") {
-            row["prewarm"]["demandWindowSeconds"] = json!(int(window, 60, 10, 600)?);
+            let window = int(window, 60, 10, 600)?;
+            row["prewarm"]["demandWindowSeconds"] = json!(window);
+            if let Some(period) = b.get("predictionPeriodSeconds") {
+                // 历史预测窗口与最近一次创建窗口不能重叠。
+                row["prewarm"]["predictionPeriodSeconds"] = json!(int(period, -1, window * 2, 86400)?);
+            }
             row["prewarm"]["replicas"] = json!(min);
             min
         } else {
@@ -152,6 +160,7 @@ pub async fn scale(c: &Call, uid: &str) -> Result<V> {
     if rule["replicas"] != target || rule.get("demandWindowSeconds").is_some() {
         // 人工指定目标后停止自动补池，避免下一轮覆盖值班人员的决定。
         rule.as_object_mut().unwrap().remove("demandWindowSeconds");
+        rule.as_object_mut().unwrap().remove("predictionPeriodSeconds");
         rule["replicas"] = json!(target);
         rule["revision"] = json!(revision + 1);
         rule["lastError"] = V::Null;
@@ -359,16 +368,27 @@ pub async fn reclaim(st: &Store, template: Option<&str>, node: Option<&str>) -> 
 
 pub async fn maintain(st: &Store) -> Result<()> {
     // 按本版本窗口内真实创建数估计空闲需求。排除构建与补池自身，避免正反馈。
+    // 第 0 窗口统计近期需求，前三周期取未来同一时段的中位数，单次突发不触发周期补池。
     // 仅锁需要变化的规则，多个 Worker 共享同一目标和修订号。
     sqlx::query("WITH changes AS (
         SELECT o.team,o.id,goal.n FROM objects o
         CROSS JOIN LATERAL (SELECT o.data->'prewarm' AS r) p
+        CROSS JOIN LATERAL (SELECT (r->>'demandWindowSeconds')::int AS span,
+            (r->>'predictionPeriodSeconds')::int AS period) settings
         CROSS JOIN LATERAL (
-            SELECT greatest((r->>'minIdle')::int,least((r->>'maxIdle')::int,count(*))) AS n
-            FROM sessions s WHERE s.team=o.team AND s.template=o.id
-              AND s.created > $1::float8-(r->>'demandWindowSeconds')::int
-              AND s.doc->'cfg'->>'build'=r->>'build'
-              AND s.doc->'cfg'->>'warm' IS NULL AND s.doc->'cfg'->>'trial'='false'
+            SELECT greatest((r->>'minIdle')::int, max(n) FILTER (WHERE k=0),
+                percentile_disc(0.5) WITHIN GROUP (ORDER BY n) FILTER (WHERE k>0)) AS n
+            FROM generate_series(0,CASE WHEN period IS NULL THEN 0 ELSE 3 END) AS cycles(k)
+            CROSS JOIN LATERAL (SELECT $1::float8 - CASE WHEN k=0 THEN span ELSE k*period END AS lo) bounds
+            CROSS JOIN LATERAL (
+                SELECT count(*) AS n FROM (
+                    SELECT 1 FROM sessions s WHERE s.team=o.team AND s.template=o.id
+                      AND s.created > lo AND s.created <= lo+span
+                      AND s.doc->'cfg'->>'build'=r->>'build'
+                      AND s.doc->'cfg'->>'warm' IS NULL AND s.doc->'cfg'->>'trial'='false'
+                    LIMIT (r->>'maxIdle')::int
+                ) samples
+            ) demand
         ) goal
         WHERE o.kind='template' AND r ? 'demandWindowSeconds' AND (r->>'replicas')::int<>goal.n
         LIMIT 32 FOR UPDATE OF o SKIP LOCKED

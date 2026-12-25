@@ -20,6 +20,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 ## Features
 
+- **Parallel branches.** Use E2B `fork()` to branch from the same execution point, handle per-branch failures and trace ancestry. [Benchmark startup and cloning](docs/benchmarks.md).
 - **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or registry images and prewarm a pool for frequently used templates.
 - **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
 - **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.

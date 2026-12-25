@@ -4,6 +4,8 @@
 
 OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境。每个沙箱有独立的进程和工作目录。用工作区 API Key 创建沙箱，用沙箱 ID 在后续请求中重新连接。
 
+[启动与分支性能测试](benchmarks.zh-CN.md)
+
 ## 第一次使用
 
 1. [安装 OpenSandbox](quickstart.zh-CN.md)

@@ -221,7 +221,6 @@ impl Worker {
         Store::add(&mut tx, &user, "snapshot", &uid, &label, data).await?;
         tx.commit().await?;
         let started = Instant::now();
-        let prior_deadline = s.deadline;
         let result = async {
             let dir = self.e.named(&uid);
             let size = if live && !memory {
@@ -262,14 +261,8 @@ impl Worker {
                 // 复制或空间预留失败也要先恢复源。原会话的运行名额始终保留。
                 if live {
                     self.st.save(s, "resuming", "restore_begin", rid, 0).await?;
-                    self.restore(
-                        s,
-                        "snapshot_resume",
-                        rid,
-                        Some((prior_deadline - now()).ceil().max(1.) as u64),
-                        Instant::now(),
-                    )
-                    .await?;
+                    self.restore(s, "snapshot_resume", rid, None, Instant::now())
+                        .await?;
                 }
                 copied?
             };

@@ -35,6 +35,7 @@ pub async fn dispatch(c: &Call, p: &[&str]) -> Result<Response> {
             Ok(created(with_tokens(st, u, result).await?))
         }
         ("GET", ["sandboxes"]) => crate::launch::list(c).await,
+        ("GET", ["sandboxes", sid, "lineage"]) => lineage(c, sid).await,
         ("GET", ["sandboxes", sid, "metrics"]) => {
             st.get(&u.team, sid).await?;
             let (start, end) = crate::observe::window(c)?;
@@ -367,6 +368,44 @@ pub async fn dispatch(c: &Call, p: &[&str]) -> Result<Response> {
         _ => Err(Fault::absent()),
     }
 }
+// 分叉的临时快照会立即回收。用子实例保存的分叉点补齐历史节点，只沿当前主体可见的边遍历。
+async fn lineage(c: &Call, sid: &str) -> Result<Response> {
+    let u = &c.user;
+    let nodes: Vec<V> = sqlx::query_scalar(
+        "WITH RECURSIVE boxes AS (
+            SELECT id,state,created,doc->'cfg'->>'source' AS snap,doc->'branch_point' AS point
+            FROM sessions WHERE team=$1 AND coalesce(doc->'cfg'->>'exclusive','') IN ('',$2)
+            AND doc->'cfg'->>'warm' IS NULL
+        ), snapshots AS (
+            SELECT id,data->>'source' AS parent,data->>'status' AS state,created
+            FROM objects WHERE team=$1 AND kind='snapshot'
+            AND coalesce(data->'_cfg'->>'exclusive','') IN ('',$2)
+            UNION ALL
+            SELECT DISTINCT snap,point->>'source','deleted',(point->>'created')::float8
+            FROM boxes WHERE snap IS NOT NULL AND point IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM objects WHERE team=$1 AND id=boxes.snap)
+        ), nodes AS (
+            SELECT id,'sandbox' AS kind,snap AS parent,state,created FROM boxes
+            UNION ALL SELECT id,'snapshot',parent,state,created FROM snapshots
+        ), tree AS (
+            SELECT * FROM nodes WHERE id=$3 AND kind='sandbox' AND state<>'deleted'
+            UNION
+            SELECT n.* FROM nodes n JOIN tree t ON n.parent=t.id OR n.id=t.parent
+        )
+        SELECT jsonb_build_object('id',id,'kind',kind,'parentID',parent,'state',state,'created',created)
+        FROM tree ORDER BY created,id",
+    )
+    .bind(&u.team)
+    .bind(u.subject())
+    .bind(sid)
+    .fetch_all(&c.st.db)
+    .await?;
+    if nodes.is_empty() {
+        return Err(Fault::absent());
+    }
+    Ok(ok(json!({"nodes":nodes})))
+}
+
 async fn fork(c: &Call, sid: &str) -> Result<Response> {
     let st = &c.st;
     let u = &c.user;
@@ -378,7 +417,7 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
     if let Some(pool) = crate::placement::check(st, u, &b).await? {
         crate::placement::affinity(&pool, st.get(&u.team, sid).await?.cfg.pool.as_deref())?;
     }
-    let count = int(&b["count"], 1, 1, 8)?;
+    let count = int(&b["count"], 1, 1, 20)?;
     let memory = crate::storage::snapshot_memory(&b)?;
     let timeout = int(&b["timeout"], 300, 1, 604800)?;
     let key = c.idempotency();
@@ -432,21 +471,15 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
             return Err(e);
         }
     };
-    let mut results = Vec::new();
-    for _ in 0..count {
-        let launch = catalog::create(
-            st,
-            u,
-            &json!({"templateID":snap["id"],"timeout":timeout}),
-            None,
-            &c.rid,
-        )
-        .await;
-        results.push(match launch {
+    // 所有分支共享同一份快照，分别过创建配额。等待全部结束后才能回收快照。
+    let args = json!({"templateID":snap["id"],"timeout":timeout});
+    let results = futures_util::future::join_all((0..count).map(|_| async {
+        match catalog::create(st, u, &args, None, &c.rid).await {
             Ok(v) => json!({"id":v["sandboxID"]}),
             Err(e) => json!({"error":e}),
-        });
-    }
+        }
+    }))
+    .await;
     let outcomes = V::Array(results);
     if let Some(op) = operation {
         sqlx::query("UPDATE forks SET outcomes=$3 WHERE team=$1 AND operation=$2")
