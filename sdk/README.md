@@ -6,7 +6,20 @@ The [console and online documentation](../docs/quickstart.md) default to Simplif
 
 Use a workspace API key in `E2B_API_KEY`. Set `OPENSANDBOX_URL=http://127.0.0.1:18789` for a local installation. To move the same program to a hosted installation, change the URL to the HTTPS origin and supply that workspace's key. Plain HTTP is limited to numeric loopback addresses. No client launches a worker or runs commands on the caller's machine.
 
-These are source clients. From the repository root, the following live checks each allocate one short-lived sandbox, exercise file transfer and commands, reconnect after a pause and request deletion.
+## Installation
+
+Choose one command. Use a fresh virtual environment for Python and ES modules for Node.js. Until a package is published, use the source examples below.
+
+```bash
+python -m pip install opensandbox-labs
+npm install @opensandbox-labs/sdk
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+cargo add opensandbox-sdk
+```
+
+## Check from source
+
+From the repository root, the following live checks each allocate one short-lived sandbox, exercise file transfer and commands, reconnect after a pause and request deletion.
 
 | Client | Live example |
 | --- | --- |

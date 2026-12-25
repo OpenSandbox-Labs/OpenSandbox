@@ -1,0 +1,110 @@
+name: SDK packages
+on:
+  pull_request:
+    paths: ['sdk/**', 'client/**', 'tests/sdk/**', 'LICENSE', '.github/workflows/publish-sdk.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: First publication of Python, Rust and Go from main (npm requires owner login)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: sdk-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PUBLISH: ${{ (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && inputs.bootstrap && github.ref == 'refs/heads/main') }}
+        run: |
+          version=$(bash sdk/version.sh "${TAG:-v$(node -p "require('./sdk/typescript/package.json').version")}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+      - run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          python3 -m venv "$RUNNER_TEMP/build"
+          source "$RUNNER_TEMP/build/bin/activate"
+          python3 -m pip install build
+          RUSTUP_TOOLCHAIN=1.99.1 bash tests/sdk/packages.sh
+  publish:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: ${{ fromJSON(inputs.bootstrap && '["pypi","crates"]' || '["pypi","crates","npm"]') }}
+    environment: ${{ matrix.registry }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: bash sdk/version.sh "v$VERSION"
+      - if: matrix.registry == 'pypi'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/build"
+          source "$RUNNER_TEMP/build/bin/activate"
+          python3 -m pip install build
+          python3 -m build --outdir dist sdk/python
+      - if: matrix.registry == 'pypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          skip-existing: true
+      - if: matrix.registry == 'npm'
+        working-directory: sdk/typescript
+        run: |
+          npm ci --ignore-scripts
+          npm publish --access public --provenance
+      - if: matrix.registry == 'crates'
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - if: matrix.registry == 'crates' && !inputs.bootstrap
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9
+      - if: matrix.registry == 'crates'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ inputs.bootstrap && secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          # 首次发布必须先让 client 在索引中可见，才能解析 SDK 的精确版本依赖。
+          for dir in client sdk/rust; do
+            name=$(awk -F'"' '/^name = / {print $2; exit}' "$dir/Cargo.toml")
+            if curl -fsS "https://index.crates.io/op/en/$name" | jq -se --arg v "$VERSION" 'any(.[]; .vers == $v and .yanked == false)' >/dev/null; then continue; fi
+            cargo publish --allow-dirty --locked --manifest-path "$dir/Cargo.toml"
+          done
+  go:
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: sdk/go/v${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: git push origin "HEAD:refs/tags/$TAG"

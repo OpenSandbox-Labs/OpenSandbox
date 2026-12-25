@@ -12,6 +12,7 @@ const frame = (value, type = 0) => {
   header.writeUInt32BE(data.length, 1);
   return Buffer.concat([header, data]);
 };
+const installed = process.env.SDK_INSTALLED;
 let token, file, destroyed;
 const server = createServer(async (req, res) => {
   const chunks = [];
@@ -70,8 +71,8 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 try {
   for (const [cmd, args, cwd] of [
-    ["python3", ["tests/sdk/native.py"], ""],
-    ["node", ["tests/sdk/native.mts"], ""],
+    [installed ? installed + "/venv/bin/python" : "python3", [installed ? installed + "/native.py" : "tests/sdk/native.py"], ""],
+    ["node", [installed ? installed + "/native.mjs" : "tests/sdk/native.mts"], ""],
     ["go", ["run", "../../tests/sdk/native.go"], "sdk/go"],
     [
       "cargo",
@@ -93,7 +94,7 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
-        PYTHONPATH: root + "sdk/python",
+        PYTHONPATH: installed ? "" : root + "sdk/python",
         OPENSANDBOX_URL: "http://127.0.0.1:" + server.address().port,
         E2B_API_KEY: "test-only",
       },

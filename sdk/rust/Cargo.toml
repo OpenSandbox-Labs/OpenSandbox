@@ -1,12 +1,14 @@
 [package]
 name = "opensandbox-sdk"
-version = "0.3.0"
+version = "1.2.1"
 edition = "2024"
 rust-version = "1.95"
-publish = false
+description = "Async Rust SDK for OpenSandbox Labs"
+repository = "https://github.com/OpenSandbox-Labs/OpenSandbox"
+license-file = "../../LICENSE"
 
 [dependencies]
-opensandbox-client = { path = "../../client" }
+opensandbox-client = { path = "../../client", version = "=1.2.1" }
 base64 = "0.22"
 serde_json = "1"
 

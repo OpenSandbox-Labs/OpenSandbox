@@ -26,6 +26,17 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 - **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.
 - **SDKs and operations.** Use supported [E2B operations](docs/guides/e2b.md) or [native SDKs](sdk/README.md) for Python, TypeScript, Go and Rust. Manage workspace quotas in the console and track capacity in Grafana.
 
+### Install a native SDK
+
+[Choose one command or use the source examples for unpublished packages.](sdk/README.md)
+
+```bash
+python -m pip install opensandbox-labs
+npm install @opensandbox-labs/sdk
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+cargo add opensandbox-sdk
+```
+
 ## Install in one command
 
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.

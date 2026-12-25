@@ -4,6 +4,8 @@
 
 Use Rust 1.95 or later and a checkout of this repository. The [SDK crate](../sdk/rust/) uses the sibling [client crate](../client/) for authentication, TLS, and Connect framing. Keep both directories together. In your application's Cargo.toml, adjust the relative path to the checkout.
 
+Once published, run `cargo add opensandbox-sdk` without a checkout. For local development use the following configuration.
+
 ```toml
 [dependencies]
 opensandbox-sdk = { path = "../OpenSandbox/sdk/rust" }

@@ -22,3 +22,9 @@ target/
 .code-knowledge/
 tests/.reader-*/
 tests/.manual-*/
+/sdk/typescript/dist/
+/sdk/typescript/LICENSE
+/sdk/typescript/*.tgz
+/sdk/python/build/
+/sdk/python/dist/
+/sdk/python/*.egg-info/

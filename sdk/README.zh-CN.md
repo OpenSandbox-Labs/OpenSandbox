@@ -6,7 +6,20 @@
 
 将工作区 API Key 放入 `E2B_API_KEY`。本机安装时设置 `OPENSANDBOX_URL=http://127.0.0.1:18789`。切换到托管环境时，将地址改为 HTTPS 服务地址并换用对应工作区的密钥。明文 HTTP 仅允许使用数字形式的回环地址。客户端不会在调用方机器上启动 Worker 或执行沙箱命令。
 
-这些客户端以源码交付。在仓库根目录执行下列在线检查，每项都会创建一个短期沙箱，验证文件传输和命令执行，暂停后重新连接，最后请求删除。
+## 安装
+
+按语言选择一条命令。Python 请使用独立虚拟环境，Node.js 使用 ES 模块。首次发布前可直接使用下方源码示例。
+
+```bash
+python -m pip install opensandbox-labs
+npm install @opensandbox-labs/sdk
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+cargo add opensandbox-sdk
+```
+
+## 从源码验证
+
+在仓库根目录执行下列在线检查，每项都会创建一个短期沙箱，验证文件传输和命令执行，暂停后重新连接，最后请求删除。
 
 | 客户端 | 在线示例 |
 | --- | --- |

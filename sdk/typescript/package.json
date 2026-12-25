@@ -1,0 +1,25 @@
+{
+  "name": "@opensandbox-labs/sdk",
+  "version": "1.2.1",
+  "description": "Native OpenSandbox client for Node.js",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenSandbox-Labs/OpenSandbox.git",
+    "directory": "sdk/typescript"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "files": ["dist", "LICENSE"],
+  "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "prepack": "tsc --strict --target es2022 --module nodenext --declaration --outDir dist index.mts && cp ../../LICENSE LICENSE"
+  },
+  "devDependencies": { "@types/node": "22.18.0", "typescript": "5.9.3" }
+}
