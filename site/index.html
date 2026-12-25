@@ -17,7 +17,7 @@
 </nav></header>
 <main>
 <section class="hero">
-<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.2"><i></i> v1.2 <span>↗</span></a>
+<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.2.1"><i></i> v1.2.1 <span>↗</span></a>
 <h1>OpenSandbox — <span>A self-hosted, <em>serverless</em> sandbox runtime for AI agents.</span></h1>
 <p>Run code on your Linux hosts. Scale each session with demand and resume work from an encrypted checkpoint.</p>
 <div class="actions"><a class="primary" href="#start">Get started <span>→</span></a><a href="./docs/quickstart.html">Read the docs ↗</a></div></div>
@@ -55,11 +55,11 @@ console.log('Total:', total)</textarea>
 <script type="module" src="playground.js"></script>
 <section id="start"><div><h2>Quickstart</h2><p>Install Docker Compose services and a prebuilt gVisor worker on Ubuntu 24.04 x86-64. Choose Python, Node.js, Java, Go or Chromium.</p><a class="more" href="./docs/quickstart.html">Deployment guide ↗</a> · <a class="more" href="./docs/quickstart.html#run-the-sdk-example">Create an API key ↗</a></div>
 <div class="terminal"><div class="tabs"><button aria-pressed="true">Install</button><button aria-pressed="false">First login</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
-<pre><code>curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2/deploy/install-release.sh | sudo bash -s -- install v1.2</code></pre>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.2.1/deploy/install-release.sh | sudo bash -s -- install v1.2.1</code></pre>
 <pre hidden><code>sudo opensandbox-release admin
 # Open the private link and save your workspace API key.</code></pre>
 <pre hidden><code># On the client with Node.js 22+ and port 18789 forwarded
-git clone --branch v1.2 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.2.1 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
 read -rsp "Workspace API key: " E2B_API_KEY &amp;&amp; echo
 export E2B_API_KEY

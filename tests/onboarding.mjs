@@ -297,7 +297,7 @@ try {
   const logout=await p.evaluate(async()=> (await fetch('/ops/login',{method:'DELETE',headers:{'X-OpenSandbox-Session':sessionStorage.getItem('opensandbox.tenant')}})).status)
   assert.ok(logout>=200&&logout<300)
   await click(p,'刷新')
-  await text(p,'登录智能体沙箱')
+  await text(p,'登录 OpenSandbox')
   assert.equal(await p.getByText(name,{exact:true}).count(),0)
   safe(urls.join('\n')+p.url())
   assert.deepEqual(errors,[])
