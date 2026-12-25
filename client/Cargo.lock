@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "opensandbox-client"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "clap",

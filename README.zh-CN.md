@@ -1,12 +1,10 @@
 <a href="https://opensandbox-labs.github.io/OpenSandbox/"><img src="web/opensandbox.svg" alt="OpenSandbox" width="72"></a>
 
-# OpenSandbox
+# OpenSandbox — A self-hosted, serverless sandbox runtime for AI agents.
 
-[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [技术文档](docs/README.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json) · [路线图](#路线图)
+[English](README.md) · 简体中文 · [快速入门](docs/quickstart.zh-CN.md) · [技术文档](docs/README.zh-CN.md) · [官网](https://opensandbox-labs.github.io/OpenSandbox/) · [SDK 兼容性](protocol-support.json)
 
-控制台和内置手册支持简体中文与英文。浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
-
-OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 gVisor 中执行命令和代码，拥有独立工作目录。智能体可以暂停沙箱，稍后通过同一个沙箱 ID 接着工作。管控服务和 Worker 均使用 Rust 编写。
+在自己的 Linux 主机上使用 gVisor 隔离运行智能体代码。Rust 管控服务负责调度会话，Worker 根据本机负载动态调整每个会话的 CPU 和内存。
 
 一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM。
 
@@ -14,16 +12,15 @@ OpenSandbox 是面向 AI 智能体的自部署沙箱平台。每个会话都在 
 
 | 能力 | 工作方式 |
 | --- | --- |
-| **启动性能** | 单机 gVisor 连续 12 轮，预热池创建 P50 为 **30.9 ms**，从发起创建到收到首条输出 P50 为 **90 ms**。 |
-| **Serverless 弹性** | 设定 CPU 和内存上下限，Worker 根据本机负载自动调整资源。空闲时可暂停，下一次访问时唤醒。 |
-| **暂停与恢复** | 浅暂停冻结进程，深暂停将内存和工作盘保存为加密检查点并释放计算资源。通过原沙箱 ID 恢复会话。 |
-| **隔离与凭证注入** | gVisor 隔离执行环境，无需 KVM。Worker 仅向匹配规则的 HTTP(S) 请求注入凭证，沙箱代码无需持有密钥。 |
-| **E2B 兼容** | 使用 E2B SDK 执行命令、读写文件、运行代码并重连会话。 |
-| **存储与运维** | Compose 自带 MinIO，存储模板与快照。通过控制台管理节点、工作区和配额，通过 Prometheus 与 Grafana 观测运行状态。 |
+| [OCI 模板](docs/template-builds.zh-CN.md) | 从 Dockerfile 构建或从镜像仓库导入，按模板预热空白沙箱。 |
+| [启动性能](docs/implementation/runtime.zh-CN.md) | 单机 gVisor 连续 12 轮，预热池创建 P50 为 **30.9 ms**，从发起创建到收到首条输出 P50 为 **90 ms**。 |
+| [Serverless 弹性](docs/implementation/runtime.zh-CN.md) | 设定 CPU 和内存上下限，Worker 根据本机负载自动调整资源。空闲时可暂停，下一次访问时唤醒。 |
+| [暂停与恢复](docs/platform.zh-CN.md) | 浅暂停冻结进程，深暂停将内存和工作盘保存为加密检查点并释放计算资源。若检查点和恢复密钥可共享，同池符合条件的其他主机可按原 ID 恢复会话。 |
+| [隔离与凭证注入](docs/networking.zh-CN.md) | gVisor 隔离执行环境，无需 KVM。Worker 仅向匹配规则的 HTTP(S) 请求注入凭证，沙箱代码无需持有密钥。 |
+| [E2B 兼容](docs/sdk.zh-CN.md) | 使用 E2B SDK 执行命令、读写文件并重连。另提供 [Python、TypeScript、Go 和 Rust SDK](sdk/README.zh-CN.md)。 |
+| [存储与运维](docs/operations/README.zh-CN.md) | Compose 自带 MinIO，存储模板与快照。通过控制台管理节点、工作区和配额，通过 Prometheus 与 Grafana 观测运行状态。 |
 
 [启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。[查看 36 次采样](docs/benchmarks/local.json)。
-
-[原生 SDK](sdk/README.zh-CN.md) · [运行与部署](docs/platform.zh-CN.md) · [网络策略](docs/networking.zh-CN.md) · [模板构建](docs/template-builds.zh-CN.md)
 
 ## Docker Compose
 
@@ -64,31 +61,6 @@ unset E2B_API_KEY
 ```
 
 预期输出为 `count=3`。[示例脚本](tests/quickstart.mjs) 会在 `finally` 中释放沙箱。具体支持范围和限制请查阅 [E2B 兼容性矩阵](protocol-support.json)。
-
-## 路线图
-
-勾选项已合入 `main`。版本号为后续规划，已发布版本请查看 [Releases](https://github.com/OpenSandbox-Labs/OpenSandbox/releases)。
-
-- [x] E2B SDK、CLI、gVisor 隔离、终端、文件操作与有状态代码解释器
-- [x] OCI 模板、节点缓存、实例预热池与 MinIO 加密检查点
-- [x] Serverless CPU 与内存自动伸缩、闲时暂停与按需唤醒
-- [x] HTTP(S) 出站规则、凭证注入和端口授权预览
-- [x] Worker 纳管、工作区配额、事件审计、Prometheus 与 Grafana
-- [x] **v0.2** 透明出网、TCP/UDP 策略与 DNS 管控
-- [x] **v0.2** 连接池、HTTP/2、WebSocket、长连接 SSE 和流式上传
-- [x] **v0.2** 带宽限制、流量计量与单会话网络诊断
-- [x] **v0.3** 支持 Dockerfile 构建，从 Docker Hub 和 OCI Registry 导入镜像
-- [x] **v0.3** [Rust SDK](docs/sdk.zh-CN.md)、CLI 和 [VS Code 远程开发](docs/vscode.zh-CN.md)
-- [x] **v0.4** 同池 Worker 失联后按需接管已暂停的远端检查点
-- [x] **v0.4** [资源池独立超卖、分片调度与压实](docs/scheduling.zh-CN.md)，[多副本控制面和数据库切换](docs/ha.zh-CN.md)
-- [x] **v0.5** [按需挂载与增量分发](docs/lazy.zh-CN.md)、[增量快照、块级去重与离线回收](docs/incremental.zh-CN.md)
-- [x] **v0.5** [冷页主动回收与弹性冷却](docs/memory-reclaim.zh-CN.md)
-- [x] **v0.6** 混合出网、按域名过滤 DNS、在线更新 TCP 和 UDP 规则、工作区私有 HTTP 服务
-- [x] **v0.7** 隔离构建与扫描签名、OCI 根文件系统、社区配方、模板灰度、Python、TypeScript、Go 和 Rust SDK
-- [x] **v0.8** 定时检查点、历史恢复、维护迁移、JuiceFS 挂载与快照容量配额
-- [x] **v0.9** 位图调度、压力感知超卖、资源池预测与弹性用量分析
-- [x] **v1.0** Worker 双向 TLS、事件跨库迁移与回滚
-- [ ] **v1.0** 跨物理主机故障演练与 72 小时持续负载
 
 ## [技术文档](docs/README.zh-CN.md)
 
