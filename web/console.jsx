@@ -234,7 +234,7 @@ function App() {
     addEventListener("focus",check)
     return ()=>{active=false;clearInterval(handle);removeEventListener("focus",check)}
   },[revision,me?.team,me?.access,me?.actor,route,connection])
-  useEffect(()=>{document.title=(title || "智能体沙箱") + (ops?" · 沙箱运维":" · OpenSandbox")},[title])
+  useEffect(()=>{document.title=title ? title + " · OpenSandbox" : "OpenSandbox"},[title])
   if(connection)return <div className="grid gap-4 max-w-lg mx-auto p-8 justify-items-start">
     <ErrorLine error={connection}/><Btn onClick={()=>{setConnection(null);refresh()}}>重新连接</Btn>
   </div>
@@ -253,7 +253,7 @@ function App() {
         <div className="flex items-center gap-3">
           <Btn icon="切换侧栏" quiet size="sm" onClick={()=>window.matchMedia("(min-width: 1024px)").matches?setCollapsed(!collapsed):setMobile(!mobile)}><Sidebar/></Btn>
           <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-7"/>
-          <span className="font-semibold text-base whitespace-nowrap">{ops?"沙箱运维中心":"智能体沙箱"}</span>
+          <span className="font-semibold text-base whitespace-nowrap">{ops?"OpenSandbox 运维中心":"OpenSandbox"}</span>
           {me.region&&<span aria-label="地域" className="hidden md:flex items-center gap-1.5 text-secondary border-l border-subtle ml-2 pl-5">
             <MapPin className="size-4"/>{me.region}
           </span>}

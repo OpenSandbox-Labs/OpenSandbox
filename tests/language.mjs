@@ -10,7 +10,7 @@ try {
     page.on('pageerror', e=>errors.push(e.message))
     page.setDefaultTimeout(10000)
     await page.goto(root)
-    await page.getByRole('heading',{name:zh?'登录智能体沙箱':'Sign in to Agent Sandbox'}).waitFor()
+    await page.getByRole('heading',{name:zh?'登录 OpenSandbox':'Sign in to OpenSandbox'}).waitFor()
     assert.equal(await page.locator('html').getAttribute('lang'),lang)
     for(const admin of [false,true]){
       const account=await client(admin?'admin':'demo')
@@ -18,6 +18,8 @@ try {
       await page.goto(root+(admin?'/admin/overview':'/sandbox/instances'))
       const nav=page.locator('nav:visible').first()
       await nav.waitFor()
+      const brand=await page.locator('header img[alt="OpenSandbox"] + span').first().innerText()
+      assert.equal(brand,admin?(zh?'OpenSandbox 运维中心':'OpenSandbox Operations'):'OpenSandbox')
       if(locale==='en-US'){
         for(const a of await nav.locator('a').all()){
           await a.click()

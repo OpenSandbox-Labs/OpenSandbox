@@ -109,7 +109,7 @@ async function checkPools(admin){
 }
 async function login(p,email) {
   await p.goto(base+'/sandbox/instances')
-  await text(p,'登录智能体沙箱')
+  await text(p,'登录 OpenSandbox')
   if(email.startsWith('owner'))await shot(p,'login')
   await field(p,'邮箱').fill(email)
   await click(p,'发送验证码')
@@ -560,7 +560,7 @@ try {
     await shot(a,'monitor')
     await click(a,'账号菜单')
     await a.getByRole('menuitem',{name:'退出登录'}).click()
-    await text(a,'登录智能体沙箱')
+    await text(a,'登录 OpenSandbox')
   })
   }
 } catch(e) {

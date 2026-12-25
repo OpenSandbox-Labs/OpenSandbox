@@ -46,7 +46,7 @@ export function Login({onLogin,error:start}){
   return <main className="flex min-h-dvh items-center justify-center p-6 text-sm">
     <form onSubmit={submit} className="w-full max-w-sm flex flex-col gap-5">
       <img alt="OpenSandbox" src="/assets/opensandbox.svg" className="size-10"/>
-      <h1 className="text-2xl font-semibold">{ops?"沙箱运维中心":challenge?"验证邮箱":"登录智能体沙箱"}</h1>
+      <h1 className="text-2xl font-semibold">{ops?"OpenSandbox 运维中心":challenge?"验证邮箱":"登录 OpenSandbox"}</h1>
       {ops?<>
         <Text label="管理员令牌" type="password" value={code} onChange={enter} required autoComplete="current-password"/>
         <Btn primary type="submit" loading={busy}>登录</Btn>

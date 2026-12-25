@@ -60,9 +60,9 @@ export async function verifyKeyUi(alice,sid){
     await button(modal,'取消').click()
     await button(page,'账号菜单').click()
     await page.getByRole('menuitem',{name:'退出登录'}).click()
-    await page.getByRole('heading',{name:'登录智能体沙箱'}).waitFor()
+    await page.getByRole('heading',{name:'登录 OpenSandbox'}).waitFor()
     await page.goBack()
-    await page.getByRole('heading',{name:'登录智能体沙箱'}).waitFor()
+    await page.getByRole('heading',{name:'登录 OpenSandbox'}).waitFor()
     assert.ok(await page.evaluate(()=>!sessionStorage.getItem('opensandbox.tenant')&&
       !/e2b_[a-f0-9]{60}/.test([document.body.innerText,location.href,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].join(' '))))
     assert.deepEqual(errors,[])
