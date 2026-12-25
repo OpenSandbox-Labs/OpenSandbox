@@ -1,3 +1,4 @@
+import { languages } from './languages.mjs'
 import { sections } from './sidebar.mjs'
 import { renderMermaidSVG } from 'beautiful-mermaid'
 import fs from 'node:fs'
@@ -171,7 +172,7 @@ for (const zh of [false, true]) {
     })
   }
   for (const [id, { file, body }] of Object.entries(manual))
-    save(file, prefix + 'manual/' + id + '.md', body)
+    save(file, prefix + 'manual/' + id + '.md', languages(id, body, zh, read))
   for (const [file, route] of routes)
     if (route.startsWith('/zh/') === zh) save(file, route, read(file))
   navigation[prefix] = sections.map(([english, chinese, items], index) => ({

@@ -30,6 +30,7 @@ E2B_API_KEY=$(api cat /state/demo.key)
 export E2B_API_KEY
 node "$repo/tests/quickstart.mjs"
 node "$repo/tests/release/guide-sdk.mjs"
+node "$repo/tests/manual-python.mjs" --live
 node "$repo/tests/release/defaults.mjs"
 for example in coding data browser long-running multi-agent credentials serverless persistence mcp; do
   echo "Running examples/$example"

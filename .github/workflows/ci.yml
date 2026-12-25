@@ -31,6 +31,7 @@ jobs:
           npm ci --prefix examples --ignore-scripts
           node tests/docs-check.mjs
           node tests/docs-api.mjs
+          node tests/manual-python.mjs
       - name: Build the website and test the reader in Chrome
         run: |
           npm ci --prefix tests --ignore-scripts

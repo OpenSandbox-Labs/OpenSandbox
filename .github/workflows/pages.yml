@@ -2,7 +2,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'portal/**', 'docs/**', 'sdk/**', 'examples/**', 'web/opensandbox.svg', '.github/workflows/pages.yml']
+    paths: ['site/**', 'portal/**', 'docs/**', 'sdk/**', 'tests/sdk/**', 'examples/**', 'web/opensandbox.svg', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
