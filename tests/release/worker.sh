@@ -20,6 +20,7 @@ base=$(<.cache/image)
 mkdir .cache/images
 umoci unpack --image ".cache/oci/$base:runtime" bundle
 mv bundle/rootfs ".cache/images/$base"
+cmp deploy/opensandbox_memory.py ".cache/images/$base/usr/lib/python3.12/opensandbox_memory.py"
 mkdir tests
 cp "$probe" tests/template-toolchains.sh
 bash tests/template-toolchains.sh

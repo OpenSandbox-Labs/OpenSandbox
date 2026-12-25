@@ -85,3 +85,28 @@ The [state measurements](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/ma
 Forking ten children from a parent with a 1 MiB payload took 6679 ms and added 398.2 MiB across parent and child cgroups. Each branch changed its file and interpreter state independently. The parent retained both original values.
 
 Stable releases run 12 serial cycles on GitHub Actions using installed artifacts and attach `startup.json` to the release. The release test measures a completed and verified command. The local table measures first output. The summary compares P50 only when the previous release profile matches.
+
+## Sharing template memory on one worker
+
+Workers compare the ordered OCI layer descriptors and root filesystem digest lists. Versions with different configurations can hard-link identical read-only root files on the same filesystem while keeping separate configurations. Lazy mounts are excluded as link sources. Workers unpack normally if the index is stale or linking fails. Existing duplicate directories are left intact.
+
+In a newly built bundled Python template, place non-secret static data in the application artifact under `/app` or `/deps`. The following example reads a shared file at least one page long and edits a private view of its first page.
+
+```python
+import mmap
+from opensandbox_memory import open_asset
+
+path = "/deps/table.bin"
+with open_asset(path) as table:
+    original = table[0]
+    with open_asset(path, copy_on_write=True, offset=0, length=mmap.PAGESIZE) as patch:
+        patch[0] = original ^ 1
+        assert table[0] == original
+        assert patch[0] != original
+```
+
+Mappings default to read-only. Align `offset` to a page boundary. A `length` of zero maps through EOF. Only the private view sees edits. Closing the view discards them. Save persistent results to the work disk. For large ranges use a `memoryview` and release it before closing the mapping. Full slices, `read()` and deserialization create private copies. Rebuild old templates on the updated base image. This does not merge user heaps, secrets, work disks or physical memory across hosts. Quotas stay unchanged.
+
+Run `SHARING_FORKS=10 bash tests/accept.sh sharing` on an isolated Linux worker with access to host `/proc/*/smaps`. Run `node tests/incremental-image.mjs` to verify file reuse across revisions and stale index fallback.
+
+[Raw sample](benchmarks/sharing.json) from two instances of one template and ten forks of the first instance. Each touched all 16 MiB. We counted one file mapping per instance to avoid counting systrap tasks sharing an address space twice. Aggregate RSS was 192 MiB and proportional set size (PSS) totaled about 16 MiB. After a one-byte edit and full pause and restore, the full private mapping retained 14 MiB of shared pages. A separate single-page edit window preserved the complete 16 MiB shared view. Additionally reading the file into each Python heap increased aggregate cgroup `memory.current` by 194.3 MiB including runtime overhead. This single file-level experiment does not predict host capacity.
