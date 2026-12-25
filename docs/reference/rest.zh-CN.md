@@ -50,6 +50,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `POST /sandboxes/{sandboxID}/pause` | 暂停 | mode, memory | 204 |
 | `POST /sandboxes/{sandboxID}/timeout` | 续期 | timeout | 204 |
 | `GET /sandboxes/{sandboxID}/metrics` | 读取采样数据 | start, end, range | 200 |
+| `GET /sandboxes/{sandboxID}/lineage` | 查询沙箱与快照的派生关系 | — | 200 |
 | `GET /sandboxes/{sandboxID}/activity` | 查询活动 | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands` | 查询进程 | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands/{pid}/logs` | 读取进程日志 | stdoutOffset, stderrOffset | 200 |

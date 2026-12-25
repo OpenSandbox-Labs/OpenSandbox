@@ -50,6 +50,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `POST /sandboxes/{sandboxID}/pause` | Pause | mode, memory | 204 |
 | `POST /sandboxes/{sandboxID}/timeout` | Renew lease | timeout | 204 |
 | `GET /sandboxes/{sandboxID}/metrics` | Read samples | start, end, range | 200 |
+| `GET /sandboxes/{sandboxID}/lineage` | Read sandbox and snapshot ancestry | — | 200 |
 | `GET /sandboxes/{sandboxID}/activity` | Inspect activity | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands` | Inspect processes | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands/{pid}/logs` | Read process logs | stdoutOffset, stderrOffset | 200 |

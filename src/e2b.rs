@@ -473,13 +473,15 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
     };
     // 所有分支共享同一份快照，分别过创建配额。等待全部结束后才能回收快照。
     let args = json!({"templateID":snap["id"],"timeout":timeout});
-    let results = futures_util::future::join_all((0..count).map(|_| async {
+    let mut results = futures_util::future::join_all((0..count).map(|_| async {
         match catalog::create(st, u, &args, None, &c.rid).await {
             Ok(v) => json!({"id":v["sandboxID"]}),
             Err(e) => json!({"error":e}),
         }
     }))
     .await;
+    // 并发争抢最后的名额时，仍按成功在前、错误在后的顺序持久化，重试保留原顺序。
+    results.sort_by_key(|item| item.get("error").is_some());
     let outcomes = V::Array(results);
     if let Some(op) = operation {
         sqlx::query("UPDATE forks SET outcomes=$3 WHERE team=$1 AND operation=$2")

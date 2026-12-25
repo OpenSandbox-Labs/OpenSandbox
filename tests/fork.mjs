@@ -36,6 +36,7 @@ try {
   // 源实例已占一个名额，最后至少有一个分支应被拒绝，成功项仍能通过 SDK 操作。
   const results = await Sandbox.fork(id, { ...opts, count, timeoutMs: 180_000 })
   const children = results.filter(result => !(result instanceof Error))
+  assert.ok(results.slice(0, children.length).every(child => !(child instanceof Error)))
   for (const child of children) ids.add(child.sandboxId)
   assert.equal(results.length, count)
   assert.equal(ids.size, children.length + 1)
