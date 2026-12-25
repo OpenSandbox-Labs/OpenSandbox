@@ -4,17 +4,20 @@
 
 Use a dedicated x86-64 Linux host with Docker Engine, Compose v2.40 or later and at least 8 GiB RAM. Run commands from the checkout matching your release. The services use Linux host networking and listen on loopback. PostgreSQL, Redis and MinIO publish only to loopback. Do not run the native installer alongside this stack on the default ports.
 
+For the recommended setup, follow the [Docker Compose quickstart](quickstart.md) to use the published Docker Hub image and a local worker. Build from source when testing changes.
+
 ## Build from source
 
 Run from a fresh checkout. Remove any legacy `OPENSANDBOX_IMAGE` override first.
 
 ```bash
+export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps
 bash tests/compose.sh
 ```
 
-The verification script requires Bash, curl and jq. Use the [v0.1 checkout](https://github.com/OpenSandbox-Labs/OpenSandbox/tree/v0.1) for the original Docker Hub preview. That image predates object storage. For a newer matching release, pull the image explicitly, set `OPENSANDBOX_IMAGE` to its full name and run `docker compose up -d --no-build --wait`. The one-shot services init-config and init-artifacts exit after provisioning volumes and the private bucket.
+The verification script requires Bash, curl and jq. The one-shot services init-config and init-artifacts exit after provisioning volumes and the private bucket.
 
 ## Connect
 

@@ -6,8 +6,8 @@
 
 | 目标 | 部署方式 | 执行边界 |
 | --- | --- | --- |
-| 首次运行或后续通过 SSH 扩容 | 原生安装 | API 和 gVisor Worker 在宿主机运行，PostgreSQL 和 Redis 由 Compose 启动 |
-| 容器化 API 和私有对象存储 | Compose + 宿主机 Worker | 单机 MinIO，单独管理前台 Worker |
+| 首次运行（推荐） | Compose + 宿主机 Worker | 单机 MinIO，单独管理前台 Worker |
+| 通过 SSH 扩容 | 原生安装 | API 和 gVisor Worker 在宿主机运行，PostgreSQL 和 Redis 由 Compose 启动 |
 | 演练数据库故障切换 | [高可用实验](../ha.zh-CN.md) | 独立管控层，不发布宿主机端口，也不提供执行节点 |
 
 每台机器只选一种安装方式。服务端与客户端检出同一版本，命令均在仓库根目录执行。建议使用独立的 Ubuntu 24.04 x86-64 主机，具备 systemd、sudo 权限和外网访问能力，预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。gVisor 无需 KVM。确认下方输出含 cpu、memory 和 pids。选择 Compose 方案时先准备 Docker Engine 和 Compose v2.40 及以上版本。
@@ -16,25 +16,12 @@
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
-## A. 原生安装
+## A. Compose 与宿主机 Worker
 
-[安装脚本](../../install.sh) 安装系统包，构建 Rust 程序和沙箱根文件系统，启动服务后执行诊断和 SDK 冒烟测试。保留安装目录并限制 .state 目录访问权限。变更后可单独重跑冒烟测试。
-
-```bash
-sudo bash install.sh
-sudo ./opensandbox status
-sudo ./opensandbox link
-# 变更后复验
-sudo ./opensandbox doctor
-sudo ./opensandbox smoke
-```
-
-## B. Compose 与宿主机 Worker
-
-清除镜像覆盖变量后从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
+使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
 
 ```bash
-unset OPENSANDBOX_IMAGE
+export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps -a
 bash tests/compose.sh
@@ -48,6 +35,21 @@ sudo bash install.sh compose-worker
 ```
 
 端口、自动生成的凭据、监控和升级步骤见 [Compose 指南](../compose.zh-CN.md)。不要向 API 容器挂载 Docker 套接字。
+
+如需直接使用 Docker Hub 发行镜像，请查看 [Compose 快速入门](../quickstart.zh-CN.md)。
+
+## B. 原生安装
+
+[安装脚本](../../install.sh) 安装系统包，构建 Rust 程序和沙箱根文件系统，启动服务后执行诊断和 SDK 冒烟测试。保留安装目录并限制 .state 目录访问权限。变更后可单独重跑冒烟测试。
+
+```bash
+sudo bash install.sh
+sudo ./opensandbox status
+sudo ./opensandbox link
+# 变更后复验
+sudo ./opensandbox doctor
+sudo ./opensandbox smoke
+```
 
 ## 安全访问与验证
 

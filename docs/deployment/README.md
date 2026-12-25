@@ -6,8 +6,8 @@
 
 | Goal | Deployment | Execution boundary |
 | --- | --- | --- |
-| First sandbox or SSH expansion | Native installer | Host API and gVisor worker, PostgreSQL and Redis in Compose |
-| Containerized API and private object storage | Compose + host worker | Single host with MinIO, foreground worker managed separately |
+| First sandbox (recommended) | Compose + host worker | Single host with MinIO, foreground worker managed separately |
+| SSH worker enrollment | Native installer | Host API and gVisor worker, PostgreSQL and Redis in Compose |
 | Practice database failover | [HA lab](../ha.md) | Separate control plane only, no host ports published |
 
 Choose one installation per host. Run commands from the repository root at the same release on server and client. Use a dedicated Ubuntu 24.04 x86-64 host with systemd, sudo, outbound network access, 4 cores, 8 GiB RAM and 40 GiB free disk. gVisor needs no KVM. Check for cpu, memory and pids below. For Compose, provision Docker Engine and Compose v2.40+ first.
@@ -16,25 +16,12 @@ Choose one installation per host. Run commands from the repository root at the s
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
-## A. Native installation
+## A. Compose and a host worker
 
-[install.sh](../../install.sh) installs packages, builds Rust and the guest filesystem, starts services, then runs diagnostics and an SDK smoke test. Keep the checkout and protect its .state directory. Repeat the smoke test after changes.
-
-```bash
-sudo bash install.sh
-sudo ./opensandbox status
-sudo ./opensandbox link
-# Verify changes
-sudo ./opensandbox doctor
-sudo ./opensandbox smoke
-```
-
-## B. Compose and a host worker
-
-Clear any image override to build this checkout. The [stack](../../compose.yaml) includes monitoring. The verification script needs Bash, curl and jq. Successful exits from init-config and init-artifacts are expected.
+Use a local image tag to build this checkout. The [stack](../../compose.yaml) includes monitoring. The verification script needs Bash, curl and jq. Successful exits from init-config and init-artifacts are expected.
 
 ```bash
-unset OPENSANDBOX_IMAGE
+export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps -a
 bash tests/compose.sh
@@ -48,6 +35,21 @@ sudo bash install.sh compose-worker
 ```
 
 See the [Compose guide](../compose.md) for ports, generated credentials, monitoring and upgrades. Keep the Docker socket out of the API container.
+
+For the published Docker Hub image, follow the [Compose quickstart](../quickstart.md).
+
+## B. Native installation
+
+[install.sh](../../install.sh) installs packages, builds Rust and the guest filesystem, starts services, then runs diagnostics and an SDK smoke test. Keep the checkout and protect its .state directory. Repeat the smoke test after changes.
+
+```bash
+sudo bash install.sh
+sudo ./opensandbox status
+sudo ./opensandbox link
+# Verify changes
+sudo ./opensandbox doctor
+sudo ./opensandbox smoke
+```
 
 ## Secure access and verification
 

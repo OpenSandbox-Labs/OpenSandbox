@@ -4,17 +4,20 @@
 
 使用专用 x86-64 Linux 主机，安装 Docker Engine 和 Compose v2.40 或更高版本，至少准备 8 GiB 内存。在与发行版本匹配的检出目录中运行命令。服务使用 Linux 宿主网络，监听回环地址。PostgreSQL、Redis 和 MinIO 仅向回环地址发布端口。请勿在默认端口上同时运行原生安装服务。
 
+推荐直接使用 [Docker Hub 发行镜像](quickstart.zh-CN.md)，按快速入门启动控制面和本机 Worker。需要修改源码时，再使用下方构建方式。
+
 ## 从源码构建
 
 使用全新检出的代码，先移除旧的 `OPENSANDBOX_IMAGE` 覆盖配置。
 
 ```bash
+export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps
 bash tests/compose.sh
 ```
 
-验证脚本需要 Bash、curl 和 jq。最初的 Docker Hub 预览镜像尚未集成对象存储，请配合 [v0.1 代码](https://github.com/OpenSandbox-Labs/OpenSandbox/tree/v0.1)使用。使用匹配的新发行版时，先拉取镜像，将 `OPENSANDBOX_IMAGE` 设为完整镜像名，再运行 `docker compose up -d --no-build --wait`。一次性服务 init-config 和 init-artifacts 初始化卷和私有桶后退出。
+验证脚本需要 Bash、curl 和 jq。一次性服务 init-config 和 init-artifacts 初始化卷和私有桶后退出。
 
 ## 连接服务
 

@@ -2,34 +2,41 @@
 
 [返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](quickstart.md)
 
-控制台和内置手册支持简体中文与英文。浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
+**推荐使用 Docker Compose 部署。** Compose 启动 API、用户控制台、管理控制台、PostgreSQL、Redis、MinIO 和监控组件。同一台 Linux 主机上的 gVisor Worker 负责执行沙箱任务。
 
-本教程在 Ubuntu 上启动沙箱服务，然后从本机通过 E2B JavaScript SDK 写文件、执行命令、暂停和恢复沙箱。客户端和服务端也可以运行在同一台机器上。
+准备一台 Ubuntu 24.04 x86-64 主机，启用 systemd 和 cgroup v2，确保可访问公网并使用 sudo。建议预留 4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。预先安装 Git、curl、Docker Engine 和 Docker Compose v2.40 或更高版本，确认当前账号有权运行 Docker。
 
-单机示例验证同一沙箱的文件和解释器状态能否接续。[跨主机恢复](platform.zh-CN.md)还需要同池的另一台可用主机、共享检查点和恢复密钥。
+需要通过 SSH 纳管远程 Worker 时，选择[原生安装](deployment/README.zh-CN.md#b-原生安装)。同一台主机只选一种方式，避免端口冲突。
 
-[弹性与预热](implementation/runtime.zh-CN.md) · [启动实测](benchmarks/local.json) · [OCI 模板](template-builds.zh-CN.md) · [凭证注入](networking.zh-CN.md) · [原生 SDK](../sdk/README.zh-CN.md) · [运维](operations/README.zh-CN.md)
+## 使用 Docker Compose 启动控制面
 
-## 安装服务
-
-准备一台全新的 Ubuntu 24.04 x86-64 服务器，启用 systemd 和 cgroup v2，确保可以访问公网并使用 sudo。建议预留 4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。执行 `cat /sys/fs/cgroup/cgroup.controllers`，确认输出包含 `cpu`、`memory` 和 `pids`。
+在**终端 1** 使用全新目录检出代码。控制面镜像和 Worker 使用同一个版本。后续启动时，Compose 会从项目的 `.env` 读取镜像配置。
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-sudo bash install.sh
+echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
+docker pull opensandboxlabs/opensandbox:v1.0
+docker compose up -d --no-build --wait
+curl -fsS http://127.0.0.1:18789/controlz
 ```
 
-[安装脚本](../install.sh) 会安装依赖，构建 Rust 程序和沙箱根文件系统，用 Docker Compose 启动 PostgreSQL 和 Redis，随后启动 API、本机 gVisor Worker 和监控组件。最后会运行[真实 SDK 冒烟测试](../tests/ubuntu-smoke.mjs)。请保留安装目录，妥善保护其中存放密钥的 `.state/` 目录。
+确认 `/controlz` 返回的 `status` 为 `ready`，PostgreSQL 和 Redis 都为 `up`。此时 `workers` 为 0，`/readyz` 返回 HTTP 503 属于正常现象。
+
+## 启动宿主机 Worker
+
+在同一台服务器另开**终端 2**，进入刚才克隆的目录。安装脚本会构建运行时和沙箱根文件系统。Worker 在前台运行，请保持终端开启。
 
 ```bash
-sudo ./opensandbox doctor
+cd OpenSandbox
+sudo bash install.sh compose-worker
+```
+
+回到**终端 1**，等待以下检查返回 `status` 为 `ready`，且 `workers` 至少为 1。
+
+```bash
 curl -fsS http://127.0.0.1:18789/readyz
 ```
-
-就绪接口应返回 `status=ready`，PostgreSQL 和 Redis 状态均为 `up`，且至少有一个 Worker 在线。
 
 ## 从本机访问控制台
 
@@ -39,13 +46,13 @@ curl -fsS http://127.0.0.1:18789/readyz
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 user@server
 ```
 
-回到服务器的安装目录，生成工作区登录链接。
+在终端 1 生成工作区的一次性登录链接。
 
 ```bash
-sudo ./opensandbox link
+docker compose exec api opensandbox link
 ```
 
-将完整链接复制到本机浏览器打开，保留 `#` 后的内容。链接失效后可重新生成。需要访问运维控制台时，在服务器执行 `sudo ./opensandbox admin`。建议保留本机监听设置，请勿分享登录链接。
+在浏览器中打开完整链接，保留 `#` 后的内容。如需访问管理控制台，运行 `docker compose exec api opensandbox admin`。请勿分享登录链接。
 
 ## 运行 SDK 示例
 
@@ -65,16 +72,11 @@ unset E2B_API_KEY
 
 ## 日常操作与排障
 
-在服务器的安装目录执行以下命令。
+在终端 1 查看组件状态和 API 日志。初始化容器以状态码 0 退出属于正常现象。如果就绪检查持续返回 503，请查看终端 2 中的 Worker 日志。
 
-| 命令 | 用途 |
-| --- | --- |
-| `sudo ./opensandbox status` | 查看进程和服务状态。 |
-| `sudo ./opensandbox smoke` | 使用安装时生成的本地凭据重新运行 SDK 冒烟测试。 |
-| `sudo ./opensandbox monitor status` | 检查监控组件。 |
-| `sudo ./opensandbox stop` | 停止平台及其托管的数据库容器。 |
-| `sudo ./opensandbox up` | 沿用已有状态重新构建并启动服务。 |
+```bash
+docker compose ps -a
+docker compose logs --tail 100 api
+```
 
-控制台无法打开时，先在服务器请求 `/readyz`，再从本机请求。如果只有本机失败，检查 SSH 隧道和端口占用。SDK 返回 401 或 403 时，检查密钥所属工作区、权限和两个 SDK 地址。在独立测试机上可用 `sudo ./opensandbox test` 执行完整回归，分阶段日志保存在 `.cache/runs/`。
-
-运行入口为 `./opensandbox`，环境变量前缀为 `OPENSANDBOX_*`，可选的 Rust 命令行工具名为 `opensandboxctl`。采用这套命名时请使用全新安装。旧部署状态、加密检查点和自定义服务单元不会自动迁移。
+停止时先在终端 2 按 Ctrl+C，再在终端 1 执行 `docker compose down`。保留命名卷和 `.state/` 目录。重启时运行 `docker compose up -d --no-build --wait`，再启动宿主机 Worker。监控、备份和源码构建详见 [Compose 指南](compose.zh-CN.md)。

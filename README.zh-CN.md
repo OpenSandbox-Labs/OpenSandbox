@@ -6,7 +6,7 @@
 
 在自己的 Linux 主机上使用 gVisor 隔离运行智能体代码。Rust 管控服务负责调度会话，Worker 根据本机负载动态调整每个会话的 CPU 和内存。
 
-一台 Ubuntu 服务器即可运行。默认安装方式在本机运行 gVisor，使用 Docker Compose 启动 PostgreSQL 和 Redis，无需 KVM。
+推荐在一台 Ubuntu 主机上使用 Docker Compose 部署控制面，本机运行 gVisor Worker，无需 KVM。
 
 ## 核心特性
 
@@ -22,30 +22,36 @@
 
 [启动测试](tests/local-startup.mjs)使用 E2B SDK。预热池创建 P95 为 44.3 ms，首条输出 P95 为 104.7 ms。已缓存镜像按需创建 P50 为 255.4 ms，从工作盘快照创建为 255.6 ms。计时不含预热和镜像分发，结果取决于宿主机和负载。[查看 36 次采样](docs/benchmarks/local.json)。
 
-## Docker Compose
+## 使用 Docker Compose 快速入门
 
-在安装了 Docker Engine 和 Compose v2 的 x86-64 Linux 主机上，从仓库根目录执行以下命令，启动 API、用户和管理控制台、PostgreSQL、Redis、MinIO、两个 Exporter、Prometheus、Alertmanager 和 Grafana。Worker 独立运行，控制面容器无需特权。
+**推荐使用 Docker Compose 部署。** Compose 启动 API、用户控制台、管理控制台、PostgreSQL、Redis、MinIO 和监控组件。同一台 Linux 主机上的 gVisor Worker 负责执行沙箱任务。
 
-```bash
-docker compose up -d --build --wait
-docker compose exec api opensandbox link
-docker compose exec api opensandbox admin
-```
-
-Compose 从当前代码构建镜像。Worker 将 OCI 模板和加密的会话检查点写入 MinIO 私有桶。要执行沙箱，请在同一台 Ubuntu 24.04 主机另开终端运行 `sudo bash install.sh compose-worker`。监控、参数和升级步骤见 [Compose 指南](docs/compose.zh-CN.md)。同一台主机请选择一种安装方式。
-
-## 快速入门
-
-准备一台启用 cgroup v2、可访问公网的全新 Ubuntu 24.04 服务器。建议使用 x86-64、4 核 CPU、8 GiB 内存和 40 GiB 可用磁盘。安装脚本以 root 身份安装依赖、编译运行时、启动服务并执行冒烟测试。
+在已安装 Docker Engine 和 Compose v2.40 或更高版本的 Ubuntu 24.04 x86-64 主机上，打开终端 1。
 
 ```bash
-git clone https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
-sudo bash install.sh
-sudo ./opensandbox link
+echo 'OPENSANDBOX_IMAGE=opensandboxlabs/opensandbox:v1.0' >> .env
+docker pull opensandboxlabs/opensandbox:v1.0
+docker compose up -d --no-build --wait
+curl -fsS http://127.0.0.1:18789/controlz
 ```
 
-打开最后一条命令输出的一次性链接。使用远程服务器时，先在本机[建立 SSH 隧道](docs/quickstart.zh-CN.md#从本机访问控制台)。运行 `sudo ./opensandbox admin` 可单独生成管理员链接。请妥善保管这两类链接。
+在同一台主机的终端 2 启动 Worker，保持终端开启。
+
+```bash
+cd OpenSandbox
+sudo bash install.sh compose-worker
+```
+
+回到终端 1，确认 Worker 就绪后打开登录链接。
+
+```bash
+curl -fsS http://127.0.0.1:18789/readyz
+docker compose exec api opensandbox link
+```
+
+[快速入门与 SSH 访问](docs/quickstart.zh-CN.md) · [Compose 配置](docs/compose.zh-CN.md) · [原生安装与远程节点](docs/deployment/README.zh-CN.md#b-原生安装)
 
 ## 使用 E2B SDK 执行任务
 
@@ -97,7 +103,7 @@ E2B SDK / CLI / 控制台
 | [deploy/](deploy/) | 节点部署、监控和服务管理 |
 | [tests/](tests/) | SDK、浏览器、集成和故障恢复测试 |
 
-执行 `node tests/protocol.mjs` 可离线检查协议契约。完整回归会启动服务并模拟故障，请在已安装平台的独立 Ubuntu 测试机上执行 `sudo ./opensandbox test`。详见[日常操作与排障](docs/quickstart.zh-CN.md#日常操作与排障)。
+执行 `node tests/protocol.mjs` 可离线检查协议契约。完整回归会启动服务并模拟故障，请在已安装平台的独立 Ubuntu 测试机上执行 `sudo ./opensandbox test`。详见[原生安装](docs/deployment/README.zh-CN.md#b-原生安装)。
 
 [发布验收清单与报告生成工具](tests/release/README.zh-CN.md)
 

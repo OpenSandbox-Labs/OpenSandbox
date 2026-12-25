@@ -11,7 +11,7 @@
 | Handle an incident | [Troubleshooting](troubleshooting/README.md) | Locate the failing layer, preserve evidence and retry the affected operation safely. |
 | Understand the code | [Implementation](implementation/README.md) | Follow a request from authentication to placement, guest execution and recovery. |
 
-For a first run, follow the [Ubuntu quickstart](quickstart.md). For a containerized control plane, follow [Compose](compose.md) and start the host worker separately. Both guides use the same default API port.
+Start with the [Docker Compose quickstart](quickstart.md). See [Compose configuration](compose.md) for ports, storage and monitoring.
 
 ## Find a specific topic
 
