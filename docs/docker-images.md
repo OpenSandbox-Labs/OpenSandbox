@@ -4,23 +4,31 @@
 
 Use this workflow in v1.5 or later when you already have a Linux image. If you have source files instead, see [Build from a Dockerfile](templates.md). The import creates a workspace template. It runs the image under gVisor with UID 1000 and a read-only root filesystem. Choose an image that can start without privileged access, a Docker socket or host devices.
 
-## Enable imports on a worker
+## Configure import policy
 
-On a dedicated [Compose installation](quickstart.md), check that the host worker has `skopeo`, `umoci`, `patchelf`, `bubblewrap` and `curl`. Use `sudo systemctl edit opensandbox-compose-worker.service` to add this drop-in. Choose only the registry hosts your tenants may access.
+Starting in v1.5.1, operators can set a global import policy in the admin console or select a workspace to override individual fields. These are the defaults.
 
-```ini
-[Service]
-Environment=OPENSANDBOX_IMAGE_IMPORT=1
-Environment=OPENSANDBOX_REGISTRIES=docker.io,ghcr.io
+```json
+{
+  "enabled": true,
+  "registries": ["docker.io", "ghcr.io"],
+  "uploadGiB": 10,
+  "expandedGiB": 30,
+  "concurrency": 2,
+  "daily": 10,
+  "minFreeGiB": 5
+}
 ```
 
-Restart the worker during a maintenance window. For Harbor or Alibaba Cloud ACR, add the exact registry host to the comma-separated list. Use a host and optional port without the scheme or repository path. Ensure that the worker trusts the registry certificate and can reach its authentication and blob endpoints.
+Use `/admin/api/import-policy` for the global policy. Append `?team=<workspace ID>` to target a workspace. `GET` returns the effective values. `PUT` replaces all settings at that scope. For example, sending `{"daily":20}` for a workspace makes every other field inherit the global value. `DELETE` clears the selected scope, restoring inheritance for a workspace or defaults for the global policy.
 
-After the next heartbeat, check `GET /template-imports` with an unrestricted workspace key. Expect `enabled: true` and your host in `registries`. An empty list means the workspace has no eligible import worker advertising a registry. Check node pool access, worker health and environment settings.
+On a [Compose installation](quickstart.md), check that the host worker has `skopeo`, `umoci`, `patchelf`, `bubblewrap` and `curl`. Set `OPENSANDBOX_IMAGE_IMPORT=0` to exclude a worker even when policy allows imports. `OPENSANDBOX_REGISTRIES` supplies a comma-separated fallback when no policy specifies registries. Restart affected services after changing environment variables.
+
+For Harbor or Alibaba Cloud ACR, add the exact host to `registries`, optionally with a port but without a scheme or path. Check that the worker trusts the certificate and can reach authentication and blob endpoints. After its next heartbeat, check `enabled`, `registries` and `policy` in `GET /template-imports` with an unrestricted workspace key. If imports are unavailable, check pool access, worker health and free disk space. The worker reserves `minFreeGiB` of free space.
 
 Imports perform static image checks. To require vulnerability scanning and signature verification, provision Syft, Grype, cosign and signing keys as in [Build and verification](template-builds.md) and set `OPENSANDBOX_ATTEST=1` on the worker. Reject images containing credentials, including secrets in old layers.
 
-For private CAs, install the public CA certificate on the worker at `/etc/containers/certs.d/<host:port>/ca.crt`. Use uncompressed or gzip OCI layers with at most 4 GiB of expanded tar data across all layers. Manual retries and update checks count toward the daily import limit.
+For private CAs, install the public CA certificate on the worker at `/etc/containers/certs.d/<host:port>/ca.crt`. Use uncompressed or gzip OCI layers with at most `expandedGiB` (30 GiB by default) of expanded tar data across all layers. Manual retries and update checks count toward the daily import limit.
 
 ## Create a template
 
@@ -46,14 +54,20 @@ The [Python SDK](../sdk/python/README.md) example starts an instance, checks the
 
 ## Upload a local image
 
-Choose **Local archive** instead of Registry. Export one Linux image for the worker architecture using `docker save`. The upload accepts up to 256 MiB. Use a registry for larger images. Do not include remote credentials or enable automatic updates for an archive.
+Choose **Local archive** instead of Registry. Export one Linux image for the worker architecture using `docker save`. Do not include remote credentials or enable automatic updates for an archive.
 
 ```bash
 docker save -o image.tar my-app:1.0
 opensandboxctl import-image my-app --archive image.tar --wait
 ```
 
-The HTTP equivalent sends the raw tar body to `POST /template-imports/upload?name=my-app` with `Content-Type: application/octet-stream`. Keep sensitive data out of query parameters. A successful import releases the uploaded archive. Failed uploads retained for retry expire after 24 hours.
+The console checks `multipart` in `GET /template-imports` before uploading directly to S3-compatible storage. The archive limit is `policy.uploadGiB` (10 GiB by default, adjustable from 1 to 150 GiB). Complete the upload within one hour. With 16 MiB parts, even the largest archive fits within 9,600 parts. Presigned URLs use the storage endpoint by default. If the browser cannot reach it, set `OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT` to a browser-accessible HTTPS endpoint. Local tests can use localhost. Configure MinIO CORS to allow `PUT` from the console origin and expose the `ETag` response header.
+
+1. Send `{"name":"my-app","size":104857600}` to `POST /template-imports/uploads`, replacing `size` with the actual byte count. Include other template options alongside `name`. The response contains `id`, `partSize` and an ordered `urls` array.
+2. Split the file into `partSize`-byte slices. The last may be shorter. `PUT` each slice directly to its corresponding presigned URL without the workspace key. Save the response `ETag` headers in part order.
+3. Send `{"etags":["…","…"]}` to `POST /template-imports/uploads/{id}/complete` to receive the import job. To cancel before completion, use `DELETE /template-imports/uploads/{id}`.
+
+Without S3, the legacy upload endpoint accepts up to 256 MiB. Send the raw tar body to `POST /template-imports/upload?name=my-app` with `Content-Type: application/octet-stream`. Keep sensitive data out of query parameters. A successful import releases the uploaded archive. Failed uploads retained for retry expire after 24 hours.
 
 ## Manage imports through the API
 
@@ -81,7 +95,7 @@ After launching multiple instances, query the job's `/memory` endpoint with the 
 
 The worker claims a queued job from PostgreSQL, pins the source digest, converts the image to OCI, checks it, injects the guest and runs an isolated trial. The resulting `imageDigest` can differ from `sourceDigest`. Use `autoUpdate: true` on a tag to check hourly. For reproducible deployments, use a repository followed by `@sha256:` and its digest and leave automatic updates disabled.
 
-- **Queued**. Verify the worker and registry list. A workspace can have two outstanding jobs and submit ten imports in 24 hours.
+- **Queued**. Verify the worker and registry list. Check the workspace limits for outstanding jobs (`concurrency`) and submissions in 24 hours (`daily`).
 - **Pull or scan failed**. Check the repository, architecture, registry access and scanning policy. Never paste credentials into the image address.
 - **Trial failed**. Check the image entrypoint, working directory and probe under UID 1000. Write temporary data to `/tmp` and persistent work to `/home/user`.
 - **Initialization failed**. Check quota, node capacity and the current template revision before retrying. Check for an existing template before submitting a second import.

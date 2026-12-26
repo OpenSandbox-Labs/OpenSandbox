@@ -22,7 +22,7 @@
 
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
-- **环境复用**。从 Dockerfile 构建 [OCI 模板](docs/template-builds.zh-CN.md)，或[导入 Docker 镜像](docs/docker-images.zh-CN.md)。运维人员启用导入后，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
+- **环境复用**。从 Dockerfile 构建 [OCI 模板](docs/template-builds.zh-CN.md)，或[导入 Docker 镜像](docs/docker-images.zh-CN.md)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
 - **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
 - **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。
 - **开发与运维**。可使用 [E2B 兼容接口](docs/guides/e2b.zh-CN.md)或 [Python、TypeScript、Go、Rust 原生 SDK](sdk/README.zh-CN.md)。在控制台管理工作区配额，通过 Grafana 查看容量。
@@ -45,7 +45,7 @@ cargo add opensandbox-sdk
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.0/deploy/install-release.sh | sudo bash -s -- install v1.5.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.1/deploy/install-release.sh | sudo bash -s -- install v1.5.1
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。

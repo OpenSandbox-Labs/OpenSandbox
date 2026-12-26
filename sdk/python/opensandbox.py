@@ -16,6 +16,22 @@ def _import_id(uid):
     return uid
 
 
+def _put_part(url, data):
+    # 独立连接不附带网关密钥，http.client 不跟随重定向。
+    target = urlsplit(url)
+    transport = {"http": http.client.HTTPConnection, "https": http.client.HTTPSConnection}[target.scheme]
+    conn = transport(target.hostname, target.port, timeout=120)
+    try:
+        conn.request("PUT", target.path + ("?" + target.query if target.query else ""), data)
+        response = conn.getresponse()
+        tag = response.getheader("ETag")
+        if not 200 <= response.status < 300 or not tag:
+            raise RuntimeError("part upload failed")
+        return tag
+    finally:
+        conn.close()
+
+
 class Client:
     def __init__(self):
         url = urlsplit(os.environ["OPENSANDBOX_URL"])
@@ -51,12 +67,28 @@ class Client:
         return self._request("POST", "/template-imports", {**options, "name": name, "image": image})
 
     def upload_image(self, name, archive, **options):
-        # 网关可能在大文件发送完之前关闭连接，提前返回明确的容量错误。
-        if not 0 < len(archive) <= 256 * 1024 * 1024:
-            raise ValueError("expected a nonempty Docker archive up to 256 MiB")
-        # 二进制正文仅发给管控网关，仓库密码不得拼进查询参数。
+        if not archive:
+            raise ValueError("expected a nonempty Docker archive")
         if not options.keys() <= {"cpuCount", "memoryMB", "diskSizeMB", "snapshot", "prewarm", "description"}:
             raise ValueError("unsupported archive option")
+        if self.imports().get("multipart") is True:
+            plan = self._request("POST", "/template-imports/uploads", {**options, "name": name, "size": len(archive)})
+            path = "/template-imports/uploads/" + _import_id(plan["id"])
+            try:
+                size, urls = plan["partSize"], plan["urls"]
+                if not isinstance(size, int) or size <= 0 or len(urls) != (len(archive) + size - 1) // size:
+                    raise ValueError("invalid upload plan")
+                data = memoryview(archive)
+                tags = [_put_part(url, data[i*size:(i+1)*size]) for i, url in enumerate(urls)]
+                return self._request("POST", path + "/complete", {"etags": tags})
+            except BaseException:
+                try:
+                    self._request("DELETE", path)
+                except Exception:
+                    pass
+                raise
+        if len(archive) > 256 * 1024 * 1024:
+            raise ValueError("gateway archive limit is 256 MiB")
         query = urlencode({"name": name, **{k: str(v).lower() if isinstance(v, bool) else v for k, v in options.items()}})
         return self._request("POST", "/template-imports/upload?" + query, archive,
                              {"x-api-key": self._key, "content-type": "application/octet-stream"})

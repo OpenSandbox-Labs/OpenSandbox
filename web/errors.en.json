@@ -633,5 +633,16 @@
   "需要镜像参数": "Image settings are required",
   "snapshot 和 autoUpdate 必须为布尔值": "snapshot and autoUpdate must be booleans",
   "没有启用镜像导入的可用 Worker": "No available worker has image imports enabled",
-  "本地归档不能设置远端镜像、凭证或自动更新": "Local archives cannot use remote images, credentials or automatic updates"
+  "本地归档不能设置远端镜像、凭证或自动更新": "Local archives cannot use remote images, credentials or automatic updates",
+  "归档大小无效": "Invalid archive size",
+  "已达到工作区镜像导入并发或每日配额": "Workspace concurrent or daily image import limit reached",
+  "归档超过工作区上传上限": "Archive exceeds the workspace upload limit",
+  "对象存储上传失败": "Upload to object storage failed",
+  "上传已结束": "Upload already finished",
+  "上传已过期": "Upload expired",
+  "分片数量或 ETag 无效": "Invalid part count or ETag",
+  "请检查上传分片和 ETag": "Check uploaded parts and ETags",
+  "归档长度不匹配": "Archive size mismatch",
+  "导入策略须为对象": "Import policy must be an object",
+  "导入策略字段无效：registries": "Invalid registry list"
 }

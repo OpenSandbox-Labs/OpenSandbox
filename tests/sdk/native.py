@@ -6,6 +6,13 @@ if os.environ.get("OPENSANDBOX_IMPORT_CONTRACT") == "1":
     job = client.import_image("py", "python:3.12-slim", prewarm=1)
     assert client.wait_import(job["id"])["templateID"] == "tpl-one"
     assert client.upload_image("local", bytes([0, 255]))["id"] == "imp-two"
+    assert client.upload_image("parts", bytes([0, 255, 128]), prewarm=1)["id"] == "imp-three"
+    try:
+        client.upload_image("parts", bytes([0, 255, 128]), prewarm=1)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("redirect accepted")
 if archive := os.getenv("OPENSANDBOX_TEST_ARCHIVE"):
     with open(archive, "rb") as source:
         job = client.upload_image("python-import", source.read())

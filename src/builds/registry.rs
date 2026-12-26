@@ -8,7 +8,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn valid_host(host: &str) -> bool {
+pub(crate) fn valid_host(host: &str) -> bool {
     let name = match host.split_once(':') {
         Some((name, port))
             if port
@@ -228,8 +228,8 @@ fn skopeo(
 }
 
 fn allowed(raw: &str) -> Result<String> {
-    let (host, source) = parse(raw)?;
-    ensure!(registries().contains(&host), "Worker 未授权该仓库");
+    // Worker 领取时已按工作区最新策略检查主机，再次解析以固定规范化引用。
+    let (_, source) = parse(raw)?;
     Ok(source)
 }
 
@@ -251,7 +251,7 @@ pub fn resolve(raw: &str, auth: Auth<'_>) -> Result<String> {
     Ok(inspect(&allowed(raw)?, auth)?.0)
 }
 
-pub fn pull(raw: &str, digest: &str, auth: Auth<'_>, dest: &Path) -> Result<()> {
+pub fn pull(raw: &str, digest: &str, auth: Auth<'_>, dest: &Path, reserve: u64) -> Result<()> {
     pin(digest)?;
     let source = allowed(raw)?;
     let repo = if let Some((repo, expected)) = source.split_once('@') {
@@ -285,6 +285,16 @@ pub fn pull(raw: &str, digest: &str, auth: Auth<'_>, dest: &Path) -> Result<()> 
             .chain([&manifest["config"]])
             .all(|d| d.get("urls").is_none() && d.get("data").is_none()),
         "不支持外部或内嵌镜像层"
+    );
+    // 在下载前按平台清单核对压缩层和配置总量，避免拉取时侵占节点预留空间。
+    let bytes = layers
+        .iter()
+        .chain([&manifest["config"]])
+        .try_fold(reserve, |sum, d| sum.checked_add(d["size"].as_u64()?))
+        .context("镜像层大小无效")?;
+    ensure!(
+        crate::disk::space(dest.parent().unwrap())?.1 >= bytes,
+        "节点剩余空间不足"
     );
     skopeo(&pinned, auth, None, Some(dest))?;
     Ok(())

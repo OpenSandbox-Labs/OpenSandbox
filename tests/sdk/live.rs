@@ -62,6 +62,10 @@ async fn lifecycle() -> TestResult {
             .upload_image("local", vec![0, 255], serde_json::json!({}))
             .await?;
         assert_eq!(local.data["id"], "imp-two");
+        let upload =
+            || client.upload_image("parts", vec![0, 255, 128], serde_json::json!({"prewarm":1}));
+        assert_eq!(upload().await?.data["id"], "imp-three");
+        assert!(upload().await.is_err());
     }
     if let Ok(path) = std::env::var("OPENSANDBOX_TEST_ARCHIVE") {
         let job = client

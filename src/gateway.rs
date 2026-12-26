@@ -190,15 +190,26 @@ pub fn bytes(kind: &'static str, data: impl Into<Body>) -> Response {
 }
 fn secure(mut response: Response, rid: &str) -> Response {
     let h = response.headers_mut();
+    const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    // 仅允许页面连接签发分片地址时校验过的存储源，不放宽脚本和其他资源来源。
+    let mut policy = HeaderValue::from_static(CSP);
+    if h.get("content-type")
+        .is_some_and(|v| v.as_bytes().starts_with(b"text/html"))
+        && crate::artifact::enabled()
+        && let Ok(url) = crate::artifact::upload_endpoint()
+        && let Ok(value) = HeaderValue::from_str(&format!(
+            "{CSP}; connect-src 'self' {}",
+            url.origin().ascii_serialization()
+        ))
+    {
+        policy = value;
+    }
+    h.insert("content-security-policy", policy);
     h.insert("x-request-id", HeaderValue::from_str(rid).unwrap());
     for (k, v) in [
         ("cache-control", "no-store"),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
-        (
-            "content-security-policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-        ),
         (
             "permissions-policy",
             "camera=(), microphone=(), geolocation=()",

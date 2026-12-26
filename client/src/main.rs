@@ -152,16 +152,12 @@ async fn run(command: Command) -> Result<u8> {
             let options = serde_json::from_str(&options)
                 .map_err(|_| Error::local("input", "导入选项须为 JSON 对象"))?;
             let job = if let Some(path) = archive {
-                // 和网关的归档上限对齐，即使输入不是普通文件也限制内存占用。
-                const LIMIT: u64 = 256 * 1024 * 1024;
-                let mut bytes = Vec::new();
-                File::open(path)
-                    .and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes))
-                    .map_err(|_| Error::local("io", "无法读取归档"))?;
-                if bytes.len() as u64 > LIMIT {
-                    return Err(Error::local("input", "归档不能超过 256 MiB"));
-                }
-                c.upload_image(&name, bytes, options).await?
+                let file = File::open(path).map_err(|_| Error::local("io", "无法打开归档"))?;
+                let size = file
+                    .metadata()
+                    .map_err(|_| Error::local("io", "无法读取归档大小"))?
+                    .len();
+                c.upload_reader(&name, size, file, options).await?
             } else {
                 c.import_image(&name, image.as_deref().unwrap_or_default(), options)
                     .await?

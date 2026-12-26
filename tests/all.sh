@@ -83,6 +83,7 @@ done
 if [[ ${OPENSANDBOX_IMAGE_IMPORT:-0} == 1 ]]; then
   stage registry bash tests/accept.sh registry
   stage registry-sdk bash tests/accept.sh registry-sdk
+  stage registry-minio bash tests/registry-minio.sh
 fi
 stage language bash tests/accept.sh language
 stage portal-install npm ci --prefix portal --ignore-scripts --no-audit --no-fund

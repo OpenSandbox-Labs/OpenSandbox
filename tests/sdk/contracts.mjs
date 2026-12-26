@@ -5,6 +5,8 @@ import { once } from "node:events";
 import { promisify } from "node:util";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const frame = (value, type = 0) => {
   const data = Buffer.from(JSON.stringify(value)),
@@ -15,15 +17,48 @@ const frame = (value, type = 0) => {
 };
 const installed = process.env.SDK_INSTALLED;
 let token, file, destroyed;
+let mode = "multipart";
+const dir = await mkdtemp(tmpdir() + "/upload-contract-");
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = Buffer.concat(chunks),
     h = req.headers;
   res.setHeader("x-request-id", "contract");
+  if (req.url.startsWith("/part/")) {
+    assert.equal(req.method, "PUT");
+    for (const key of ["x-api-key", "x-access-token", "authorization"]) assert.equal(h[key], undefined);
+    const i = ["/part/0?sig=test", "/part/1?sig=test"].indexOf(req.url);
+    assert.deepEqual(body, Buffer.from(i === 0 ? [0,255] : [128]));
+    assert.ok(i >= 0);
+    if (mode === "redirect") {
+      res.writeHead(307, { Location: "/must-not-follow" });
+    } else {
+      res.setHeader("ETag", '"tag-' + i + '"');
+    }
+    return res.end();
+  }
   if (req.url.startsWith("/template-imports")) {
     assert.equal(h["x-api-key"], "test-only");
     assert.equal(h["x-access-token"], undefined);
+    if (req.url === "/template-imports" && req.method === "GET")
+      return res.end(JSON.stringify({ multipart: mode !== "legacy" }));
+    if (req.url === "/template-imports/uploads" && req.method === "POST") {
+      assert.deepEqual(JSON.parse(body), { name: "parts", size: 3, prewarm: 1 });
+      const urls = [0,1].map(i => `http://127.0.0.1:${server.address().port}/part/${i}?sig=test`);
+      return res.end(JSON.stringify({id: "up-one", partSize: 2, urls}));
+    }
+    if (req.url === "/template-imports/uploads/up-one/complete" && req.method === "POST") {
+      assert.equal(mode, "multipart");
+      assert.deepEqual(JSON.parse(body), { etags: ['"tag-0"', '"tag-1"'] });
+      mode = "redirect";
+      return res.end('{"id":"imp-three","status":"queued"}');
+    }
+    if (req.url === "/template-imports/uploads/up-one" && req.method === "DELETE") {
+      assert.equal(mode, "redirect");
+      mode = "aborted";
+      return res.end("{}");
+    }
     if(req.url === "/template-imports" && req.method === "POST"){
       assert.deepEqual(JSON.parse(body),{name:"py",image:"python:3.12-slim",prewarm:1});
       return res.end('{"id":"imp-one","status":"queued"}');
@@ -36,6 +71,8 @@ const server = createServer(async (req, res) => {
       assert.equal(h["content-type"],"application/octet-stream");
       assert.equal(new URL(req.url,"http://localhost").searchParams.get("name"),"local");
       assert.deepEqual(body, Buffer.from([0,255]));
+      assert.equal(mode, "legacy");
+      mode = "multipart";
       return res.end('{"id":"imp-two","status":"queued"}');
     }
     assert.fail("Unexpected import operation");
@@ -97,6 +134,14 @@ try {
     "--options", '{"prewarm":1}', "--wait"
   ], {cwd:root,env:{...process.env,OPENSANDBOX_URL:"http://127.0.0.1:"+server.address().port,E2B_API_KEY:"test-only"}});
   assert.equal(JSON.parse(cli.stdout).data.templateID,"tpl-one");
+  const archive = dir + "/test.tar";
+  await writeFile(archive, Buffer.from([0,255,128]));
+  const uploaded = await promisify(execFile)("cargo", [
+    "run", "--quiet", "--locked", "--manifest-path", "client/Cargo.toml",
+    "--bin", "opensandboxctl", "--", "import-image", "parts", "--archive", archive,
+    "--options", '{"prewarm":1}'
+  ], {cwd:root,env:{...process.env,OPENSANDBOX_URL:"http://127.0.0.1:"+server.address().port,E2B_API_KEY:"test-only"}});
+  assert.equal(JSON.parse(uploaded.stdout).data.id, "imp-three");
   console.log("PASS opensandboxctl");
   for (const [cmd, args, cwd] of [
     [installed ? installed + "/venv/bin/python" : "python3", [installed ? installed + "/native.py" : "tests/sdk/native.py"], ""],
@@ -117,6 +162,7 @@ try {
       "",
     ],
   ]) {
+    mode = "legacy";
     destroyed = false;
     const child = spawn(cmd, args, {
       cwd: root + cwd,
@@ -130,9 +176,11 @@ try {
       },
     });
     assert.equal((await once(child, "exit"))[0], 0);
+    assert.equal(mode, "aborted");
     assert.ok(destroyed);
     console.log("PASS", cmd);
   }
 } finally {
+  await rm(dir, { recursive: true, force: true });
   server.close();
 }
