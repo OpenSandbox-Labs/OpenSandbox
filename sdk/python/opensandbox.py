@@ -5,7 +5,15 @@ import json
 import os
 import struct
 import uuid
+import time
+import re
 from urllib.parse import urlencode, urlsplit
+
+
+def _import_id(uid):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", uid):
+        raise ValueError("invalid import or credential ID")
+    return uid
 
 
 class Client:
@@ -35,6 +43,50 @@ class Client:
             return body if raw or not body else json.loads(body)
         finally:
             conn.close()
+
+    def imports(self):
+        return self._request("GET", "/template-imports")
+
+    def import_image(self, name, image, **options):
+        return self._request("POST", "/template-imports", {**options, "name": name, "image": image})
+
+    def upload_image(self, name, archive, **options):
+        # 网关可能在大文件发送完之前关闭连接，提前返回明确的容量错误。
+        if not 0 < len(archive) <= 256 * 1024 * 1024:
+            raise ValueError("expected a nonempty Docker archive up to 256 MiB")
+        # 二进制正文仅发给管控网关，仓库密码不得拼进查询参数。
+        if not options.keys() <= {"cpuCount", "memoryMB", "diskSizeMB", "snapshot", "prewarm", "description"}:
+            raise ValueError("unsupported archive option")
+        query = urlencode({"name": name, **{k: str(v).lower() if isinstance(v, bool) else v for k, v in options.items()}})
+        return self._request("POST", "/template-imports/upload?" + query, archive,
+                             {"x-api-key": self._key, "content-type": "application/octet-stream"})
+
+    def import_job(self, uid, action=None):
+        path = "/template-imports/" + _import_id(uid)
+        if action is None or action == "memory":
+            return self._request("GET", path + ("/memory" if action else ""))
+        if action not in ("retry", "check", "stop"):
+            raise ValueError("invalid import action")
+        return self._request("POST", path + "/" + action, {})
+
+    def wait_import(self, uid, timeout=900):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            job = self.import_job(uid)
+            if job["status"] == "ready":
+                return job
+            if job["status"] == "failed":
+                raise RuntimeError(job.get("error") or "image import failed")
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+        raise TimeoutError("image import still pending")
+
+    def add_registry(self, name, registry, username, password):
+        return self._request("POST", "/template-imports/credentials", {
+            "name": name, "registry": registry, "username": username, "password": password
+        })
+
+    def remove_registry(self, uid):
+        return self._request("DELETE", "/template-imports/credentials/" + _import_id(uid))
 
     def build_template(self, team, name, runtime_config):
         return self._request("POST", "/pop/2026-08-20/templates", {

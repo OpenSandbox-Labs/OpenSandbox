@@ -1,9 +1,18 @@
 //! 保留原始 OCI 层和配置，只在最上层加入 guest 和启动说明。
 use super::sha;
 use crate::store::home;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
+
+// 不能用 exists() 检查上游文件，悬空链接同样占用路径，其他错误应中止导入。
+fn absent(path: &Path) -> Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+    }
+}
 
 pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
     let blobs = layout.join("blobs/sha256");
@@ -21,10 +30,7 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
         "无法检查镜像布局"
     );
     let root = bundle.join("rootfs");
-    ensure!(
-        root.join(".opensandbox").symlink_metadata().is_err(),
-        "镜像占用保留目录"
-    );
+    ensure!(absent(&root.join(".opensandbox"))?, "镜像占用保留目录");
     // Debian usrmerge 的 /bin 是相对链接。只接受已知布局，不沿镜像链接访问宿主。
     let bin = match fs::read_link(root.join("bin")) {
         Ok(p) => {
@@ -41,6 +47,7 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
         root.join(bin).symlink_metadata()?.is_dir(),
         "镜像必须包含 bin 目录"
     );
+    let fallback = absent(&root.join(bin).join("bash"))?;
     let cache = home().join(".cache");
     let base = fs::read_to_string(cache.join("image"))?;
     let base = cache
@@ -53,6 +60,7 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
             .arg(base)
             .arg(&tree)
             .arg(bin)
+            .arg(if fallback { "1" } else { "0" })
             .status()?
             .success(),
         "无法打包 guest，请检查 patchelf 和基础镜像"
@@ -62,6 +70,10 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(launch, fs::Permissions::from_mode(0o644))?;
     let tar = tmp.join("runtime.tar");
+    let mut files = vec![format!("{bin}/opensandbox-guest")];
+    if fallback {
+        files.push(format!("{bin}/bash"));
+    }
     ensure!(
         Command::new("tar")
             .args(["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "-C"])
@@ -69,13 +81,8 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
             .arg("-cf")
             .arg(&tar)
             // scratch 通常不带根目录条目。显式写入 0755 的根，避免解包继承宿主 0077 umask。
-            .args([
-                "--no-recursion",
-                ".",
-                "--recursion",
-                ".opensandbox",
-                &format!("{bin}/opensandbox-guest")
-            ])
+            .args(["--no-recursion", ".", "--recursion", ".opensandbox",])
+            .args(files)
             .status()?
             .success(),
         "guest 打包失败"

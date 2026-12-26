@@ -13,6 +13,32 @@ function path(id: string) {
   if (!/^rl-[a-zA-Z0-9_-]+$/.test(id)) throw Error("invalid sandbox ID");
   return "/sandboxes/" + id;
 }
+export type ImportJob = {
+  id: string;
+  status: "queued" | "building" | "ready" | "failed";
+  templateID?: string;
+  imageDigest?: string;
+  sourceDigest?: string;
+  snapshotID?: string | null;
+  revision?: string;
+  publishedDigest?: string;
+  autoUpdate?: boolean;
+  error?: string;
+  stage?: string;
+  logs?: string[];
+};
+type ArchiveOptions = {
+  cpuCount?: number; memoryMB?: number; diskSizeMB?: number;
+  description?: string; snapshot?: boolean; prewarm?: number;
+};
+export type ImportOptions = ArchiveOptions & {
+  credentialID?: string; autoUpdate?: boolean;
+  startCommand?: string; initCommand?: string; readyCommand?: string;
+};
+function importID(id: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw Error("invalid import or credential ID");
+  return id;
+}
 export class Client {
   #request: Request;
   constructor(endpoint = env.OPENSANDBOX_URL, key = env.E2B_API_KEY) {
@@ -37,7 +63,7 @@ export class Client {
         method,
         headers: headers ?? {
           "x-api-key": key,
-          "content-type": "application/json",
+          "content-type": binary ? "application/octet-stream" : "application/json",
         },
         body: binary ? new Uint8Array(body) : JSON.stringify(body),
         redirect: "error",
@@ -51,6 +77,54 @@ export class Client {
       }
       return Buffer.from(await res.arrayBuffer());
     };
+  }
+  async #imports(method: string, suffix = "", body?: object) {
+    const bytes = await this.#request(method, "/template-imports" + suffix, body);
+    return bytes.length ? JSON.parse(bytes.toString()) : undefined;
+  }
+  async imports() {
+    return this.#imports("GET");
+  }
+  async importImage(name: string, image: string, options: ImportOptions = {}): Promise<ImportJob> {
+    return this.#imports("POST", "", { ...options, name, image });
+  }
+  async uploadImage(name: string, archive: Buffer, options: ArchiveOptions = {}): Promise<ImportJob> {
+    // 发送前校验网关上限，避免上传中途断开。
+    if (!archive.length || archive.length > 256 * 1024 * 1024)
+      throw Error("expected a nonempty Docker archive up to 256 MiB");
+    // 归档查询参数显式列举，拒绝意外带入凭证。
+    const query = new URLSearchParams({ name });
+    for (const [key, value] of Object.entries(options)) {
+      if (!["cpuCount","memoryMB","diskSizeMB","snapshot","prewarm","description"].includes(key))
+        throw Error("unsupported archive option");
+      if (value !== undefined) query.set(key, String(value));
+    }
+    return this.#imports("POST", "/upload?" + query, archive);
+  }
+  async importJob(id: string, action?: "retry" | "check" | "stop"): Promise<ImportJob> {
+    const path = "/" + importID(id);
+    if (!action) return this.#imports("GET", path);
+    if (!["retry", "check", "stop"].includes(action)) throw Error("invalid import action");
+    return this.#imports("POST", path + "/" + action, {});
+  }
+  async importMemory(id: string) {
+    return this.#imports("GET", "/" + importID(id) + "/memory");
+  }
+  async waitImport(id: string, timeoutMs = 900000): Promise<ImportJob & {templateID: string}> {
+    const end = performance.now() + timeoutMs;
+    while (performance.now() < end) {
+      const job = await this.importJob(id);
+      if (job.status === "failed") throw Error(job.error || "image import failed");
+      if (job.status === "ready" && job.templateID) return {...job, templateID: job.templateID};
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000, end - performance.now())));
+    }
+    throw Error("image import still pending");
+  }
+  async addRegistry(name: string, registry: string, username: string, password: string) {
+    return this.#imports("POST", "/credentials", {name, registry, username, password});
+  }
+  async removeRegistry(id: string) {
+    return this.#imports("DELETE", "/credentials/" + importID(id));
   }
   async buildTemplate(
     teamID: string,

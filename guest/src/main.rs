@@ -124,9 +124,6 @@ fn main() {
         }
 
         Some("interpreter") => {
-            if std::path::Path::new("/.opensandbox/launch.json").is_file() {
-                std::env::set_var("PYTHONHOME", "/.opensandbox");
-            }
             if interpreter::serve(&std::env::args().nth(2).unwrap_or_default()).is_err() {
                 std::process::exit(1);
             }

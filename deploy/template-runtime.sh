@@ -2,6 +2,7 @@
 # 只操作受信基础镜像和空白暂存目录，不对上游文件树执行 ldd、chroot 或写操作。
 set -euo pipefail
 base=$1 stage=$2 bin=$3
+fallback=${4:-0}
 runtime=$stage/.opensandbox
 mkdir -p "$runtime/lib" "$stage/$bin"
 guest=$stage/$bin/opensandbox-guest
@@ -29,10 +30,21 @@ tar xzf "$pkg" --strip-components=1 -C "$runtime" --exclude='*/site-packages' --
 # 仅解析受信程序和已校验的 Python 扩展依赖，私有加载器不覆盖用户镜像的 libc。
 loader=$(patchelf --print-interpreter "$guest")
 cp -L "$loader" "$runtime/lib/"
-LD_LIBRARY_PATH="$runtime/lib" ldd "$guest" "$runtime"/lib/python3.12/lib-dynload/*.so >"$stage/ldd"
+# 保留镜像自带的 Bash。精简镜像缺失时补齐管理命令和持久解释器所需的 Bash。
+bins=("$guest")
+if [[ $fallback == 1 ]]; then
+  cp "$base/bin/bash" "$stage/$bin/bash"
+  bins+=("$stage/$bin/bash")
+fi
+# 仅向用户 Python 暴露辅助模块，不让 guest 的独立标准库覆盖镜像自己的解释器。
+install -Dm644 "$(dirname "$0")/opensandbox_memory.py" "$runtime/helpers/opensandbox_memory.py"
+install -m644 "$runtime/helpers/opensandbox_memory.py" "$runtime/lib/python3.12/"
+LD_LIBRARY_PATH="$runtime/lib" ldd "${bins[@]}" "$runtime"/lib/python3.12/lib-dynload/*.so >"$stage/ldd"
 if grep -q 'not found' "$stage/ldd"; then echo 'guest 动态库缺失' >&2; exit 1; fi
 awk '/ => \// {print $3}' "$stage/ldd" | sort -u | while read -r dep; do
   [[ $dep == "$runtime/"* ]] || cp -L "$dep" "$runtime/lib/"
 done
-patchelf --set-interpreter "/.opensandbox/lib/${loader##*/}" --force-rpath --set-rpath /.opensandbox/lib "$guest"
+for executable in "${bins[@]}"; do
+  patchelf --set-interpreter "/.opensandbox/lib/${loader##*/}" --force-rpath --set-rpath /.opensandbox/lib "$executable"
+done
 chmod -R u=rwX,go=rX "$stage"

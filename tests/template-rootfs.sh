@@ -7,12 +7,14 @@ name=guest-root-$$
 trap 'rm -rf "$tmp"; rm -f ".cache/imports/$name"' EXIT
 base=$(cat .cache/image)
 cp -a ".cache/oci/$base" "$tmp/layout"
-umoci config --image "$tmp/layout:runtime" --config.env GUEST_MARKER=original \
-  --config.entrypoint /bin/bash --config.cmd=-c --config.cmd='printf "%s" "$GUEST_MARKER" > /home/user/started'
+umoci config --image "$tmp/layout:runtime" --config.env GUEST_MARKER=original --config.env PYTHONPATH=/opt/custom --config.workingdir /usr \
+  --config.entrypoint /bin/bash --config.cmd=-c --config.cmd='printf "%s" "$GUEST_MARKER:$PWD:$PYTHONPATH" > /home/user/started'
 ./opensandbox template-import --rootfs "$tmp/layout" "$name"
 id=$(cat ".cache/imports/$name")
 root=.cache/images/$id
 test ! -d "$root/opt/imported"
+cmp deploy/opensandbox_memory.py "$root/.opensandbox/helpers/opensandbox_memory.py"
+cmp deploy/opensandbox_memory.py "$root/.opensandbox/lib/python3.12/opensandbox_memory.py"
 cmp ".cache/images/$base/bin/bash" "$root/bin/bash"
 jq -e '.Entrypoint == ["/bin/bash"] and (.Env | index("GUEST_MARKER=original") != null)' "$root/.opensandbox/launch.json"
 # 仅在私有挂载、PID 与网络命名空间启动本测试自建的可信镜像，不接受外部镜像参数。
@@ -35,5 +37,5 @@ for i in {1..100}; do
   sleep 0.05
 done
 [[ -s "$tmp/work/started" ]] || { echo "guest 未执行镜像入口，请核对 guest 二进制和基础镜像版本" >&2; exit 1; }
-[[ $(cat "$tmp/work/started") == original ]]
+[[ $(cat "$tmp/work/started") == original:/usr:/opt/custom:/.opensandbox/helpers ]]
 '

@@ -15,6 +15,35 @@ use std::{
     about = "OpenSandbox 沙箱客户端。读取 OPENSANDBOX_URL 和 E2B_API_KEY，输出 JSON。"
 )]
 enum Command {
+    /// 从镜像引用或 docker save 归档创建模板
+    ImportImage {
+        name: String,
+        #[arg(required_unless_present = "archive", conflicts_with = "archive")]
+        image: Option<String>,
+        #[arg(long)]
+        archive: Option<PathBuf>,
+        /// JSON 规格、探针和预热参数。私有镜像使用 credentialID
+        #[arg(long, default_value = "{}")]
+        options: String,
+        #[arg(long)]
+        wait: bool,
+    },
+    /// 列出工作区导入任务和凭证名称
+    Imports,
+    /// 查询任务、重试、检查更新、停止自动更新或读取内存统计
+    ImportJob {
+        id: String,
+        #[arg(long,value_parser=["retry","check","stop","memory"])]
+        action: Option<String>,
+    },
+    /// 从标准输入读取单行密码，避免写入进程参数
+    RegistryAdd {
+        name: String,
+        registry: String,
+        username: String,
+    },
+    /// 删除镜像仓库凭证
+    RegistryRemove { id: String },
     /// 创建沙箱，可用相同幂等键和参数找回结果
     Create {
         #[arg(long, default_value = "base")]
@@ -91,6 +120,64 @@ async fn run(command: Command) -> Result<u8> {
     let c = Client::from_env()?;
     let mut exit = 0;
     let out = match command {
+        Command::Imports => json!(c.imports().await?),
+        Command::ImportJob { id, action } => json!(c.import_job(&id, action.as_deref()).await?),
+        Command::RegistryAdd {
+            name,
+            registry,
+            username,
+        } => {
+            let mut password = String::new();
+            std::io::stdin()
+                .read_line(&mut password)
+                .map_err(|_| Error::local("io", "无法读取仓库密码"))?;
+            json!(
+                c.add_registry(
+                    &name,
+                    &registry,
+                    &username,
+                    password.trim_end_matches(['\r', '\n'])
+                )
+                .await?
+            )
+        }
+        Command::RegistryRemove { id } => json!(c.remove_registry(&id).await?),
+        Command::ImportImage {
+            name,
+            image,
+            archive,
+            options,
+            wait,
+        } => {
+            let options = serde_json::from_str(&options)
+                .map_err(|_| Error::local("input", "导入选项须为 JSON 对象"))?;
+            let job = if let Some(path) = archive {
+                // 和网关的归档上限对齐，即使输入不是普通文件也限制内存占用。
+                const LIMIT: u64 = 256 * 1024 * 1024;
+                let mut bytes = Vec::new();
+                File::open(path)
+                    .and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes))
+                    .map_err(|_| Error::local("io", "无法读取归档"))?;
+                if bytes.len() as u64 > LIMIT {
+                    return Err(Error::local("input", "归档不能超过 256 MiB"));
+                }
+                c.upload_image(&name, bytes, options).await?
+            } else {
+                c.import_image(&name, image.as_deref().unwrap_or_default(), options)
+                    .await?
+            };
+            if wait {
+                let id = job.data["id"]
+                    .as_str()
+                    .ok_or_else(|| Error::local("protocol", "未返回任务 ID"))?;
+                json!(
+                    c.wait_import(id, std::time::Duration::from_secs(900))
+                        .await?
+                )
+            } else {
+                json!(job)
+            }
+        }
         Command::Create {
             template,
             lease_secs,

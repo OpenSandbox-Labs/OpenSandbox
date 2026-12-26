@@ -68,6 +68,8 @@ case "$1" in
   startup-benchmark) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/startup-benchmark.mjs ;;
   fork|lineage|image-cache|image-web|image-version|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
   setup|language|identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
+  registry-sdk) bash tests/registry-sdk.sh ;;
+  registry) node tests/registry.mjs; node tests/registry-web.mjs ;;
   density|state-cost|sharing) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
   manual-operations) node tests/manual-operations.mjs ;;

@@ -79,6 +79,11 @@ done
 for suite in network-sdk network-meter late-network sts-guide m2m-guide network-web official-cli team-guide template-api snapshot-guide file-guide interpreter-guide volume-guide logs-guide metrics-guide logs-web manual-web manual-api manual-operations; do
   stage "$suite" bash tests/accept.sh "$suite"
 done
+# 仅在显式启用导入的独立节点执行，基础回归不要求外部仓库或私有凭证。
+if [[ ${OPENSANDBOX_IMAGE_IMPORT:-0} == 1 ]]; then
+  stage registry bash tests/accept.sh registry
+  stage registry-sdk bash tests/accept.sh registry-sdk
+fi
 stage language bash tests/accept.sh language
 stage portal-install npm ci --prefix portal --ignore-scripts --no-audit --no-fund
 stage portal-build npm run --prefix portal build

@@ -76,6 +76,7 @@ export const sections = [
     '模板',
     [
       ['Built-in Templates', '内置模板', 'manual/market'],
+      ['Docker images', 'Docker 镜像', 'docker-images'],
       ['Dockerfile', 'Dockerfile', 'templates'],
       ['Import OCI', '导入 OCI', 'templates#oci', 'Direct import', '直接导入'],
       [

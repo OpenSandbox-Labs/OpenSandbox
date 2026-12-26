@@ -50,6 +50,28 @@ async fn exercise(s: &mut Sandbox) -> TestResult {
 #[ignore = "requires OPENSANDBOX_URL and E2B_API_KEY"]
 async fn lifecycle() -> TestResult {
     let client = Client::from_env()?;
+    if std::env::var("OPENSANDBOX_IMPORT_CONTRACT").as_deref() == Ok("1") {
+        let job = client
+            .import_image("py", "python:3.12-slim", serde_json::json!({"prewarm":1}))
+            .await?;
+        let ready = client
+            .wait_import(job.data["id"].as_str().unwrap(), Duration::from_secs(20))
+            .await?;
+        assert_eq!(ready.data["templateID"], "tpl-one");
+        let local = client
+            .upload_image("local", vec![0, 255], serde_json::json!({}))
+            .await?;
+        assert_eq!(local.data["id"], "imp-two");
+    }
+    if let Ok(path) = std::env::var("OPENSANDBOX_TEST_ARCHIVE") {
+        let job = client
+            .upload_image("rust-import", std::fs::read(path)?, serde_json::json!({}))
+            .await?;
+        let ready = client
+            .wait_import(job.data["id"].as_str().unwrap(), Duration::from_secs(300))
+            .await?;
+        assert!(ready.data["templateID"].is_string());
+    }
     let mut sandbox = client
         .create("base", Duration::from_secs(300), None)
         .await?

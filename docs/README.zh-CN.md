@@ -31,7 +31,7 @@ OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境
 | 问题 | 相关文档 |
 | --- | --- |
 | 如何执行命令或连接编辑器？ | [SDK 示例](../sdk/README.zh-CN.md) · [Rust 客户端](sdk.zh-CN.md) · [VS Code](vscode.zh-CN.md) · [协议支持范围](../protocol-support.json) |
-| 如何准备并分发模板？ | [模板生命周期](templates.zh-CN.md) · [构建与校验](template-builds.zh-CN.md) · [镜像层复用与按需挂载](lazy.zh-CN.md) |
+| 如何准备并分发模板？ | [导入 Docker 镜像](docker-images.zh-CN.md) · [从 Dockerfile 构建](templates.zh-CN.md) · [构建与校验](template-builds.zh-CN.md) · [镜像层复用与按需挂载](lazy.zh-CN.md) |
 | 沙箱会在哪台机器上运行？ | [多节点管理与身份认证](platform.zh-CN.md) · [调度与超卖](scheduling.zh-CN.md) |
 | Agent 两次调用之间如何管理资源？ | [会话运行机制与暂停模式](implementation/runtime.zh-CN.md) · [内存主动回收](memory-reclaim.zh-CN.md) |
 | 出站凭证在哪里注入？ | [网络模式、出站策略与凭证](networking.zh-CN.md) |

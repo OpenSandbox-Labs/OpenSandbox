@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const frame = (value, type = 0) => {
@@ -20,6 +21,25 @@ const server = createServer(async (req, res) => {
   const body = Buffer.concat(chunks),
     h = req.headers;
   res.setHeader("x-request-id", "contract");
+  if (req.url.startsWith("/template-imports")) {
+    assert.equal(h["x-api-key"], "test-only");
+    assert.equal(h["x-access-token"], undefined);
+    if(req.url === "/template-imports" && req.method === "POST"){
+      assert.deepEqual(JSON.parse(body),{name:"py",image:"python:3.12-slim",prewarm:1});
+      return res.end('{"id":"imp-one","status":"queued"}');
+    }
+    if(req.url === "/template-imports/imp-one" && req.method === "GET"){
+      return res.end('{"id":"imp-one","status":"ready","templateID":"tpl-one"}');
+    }
+    if(req.url.startsWith("/template-imports/upload?")){
+      assert.equal(req.method,"POST");
+      assert.equal(h["content-type"],"application/octet-stream");
+      assert.equal(new URL(req.url,"http://localhost").searchParams.get("name"),"local");
+      assert.deepEqual(body, Buffer.from([0,255]));
+      return res.end('{"id":"imp-two","status":"queued"}');
+    }
+    assert.fail("Unexpected import operation");
+  }
   if (req.url.startsWith("/sandboxes")) {
     assert.equal(h["x-api-key"], "test-only");
     assert.equal(h["x-access-token"], undefined);
@@ -70,6 +90,14 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 try {
+  // 在协议替身上验证 CLI 提交、轮询和 JSON 输出，正常的原生验收不依赖导入开关。
+  const cli = await promisify(execFile)("cargo",[
+    "run", "--quiet", "--locked", "--manifest-path", "client/Cargo.toml",
+    "--bin", "opensandboxctl", "--", "import-image", "py", "python:3.12-slim",
+    "--options", '{"prewarm":1}', "--wait"
+  ], {cwd:root,env:{...process.env,OPENSANDBOX_URL:"http://127.0.0.1:"+server.address().port,E2B_API_KEY:"test-only"}});
+  assert.equal(JSON.parse(cli.stdout).data.templateID,"tpl-one");
+  console.log("PASS opensandboxctl");
   for (const [cmd, args, cwd] of [
     [installed ? installed + "/venv/bin/python" : "python3", [installed ? installed + "/native.py" : "tests/sdk/native.py"], ""],
     ["node", [installed ? installed + "/native.mjs" : "tests/sdk/native.mts"], ""],
@@ -95,6 +123,7 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
+        OPENSANDBOX_IMPORT_CONTRACT: "1",
         PYTHONPATH: installed ? "" : root + "sdk/python",
         OPENSANDBOX_URL: "http://127.0.0.1:" + server.address().port,
         E2B_API_KEY: "test-only",
