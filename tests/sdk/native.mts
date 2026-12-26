@@ -6,6 +6,11 @@ if (process.env.OPENSANDBOX_IMPORT_CONTRACT === "1") {
   assert.equal((await client.waitImport(job.id)).templateID, "tpl-one");
   assert.equal((await client.uploadImage("local", Buffer.from([0,255]))).id, "imp-two");
 }
+if (process.env.OPENSANDBOX_TEST_ARCHIVE) {
+  const { readFileSync } = await import("node:fs");
+  const job = await client.uploadImage("ts-import", readFileSync(process.env.OPENSANDBOX_TEST_ARCHIVE));
+  assert.ok((await client.waitImport(job.id)).templateID);
+}
 const box = await client.create();
 try {
   const data = Buffer.from([0, 255, 1, 128]);

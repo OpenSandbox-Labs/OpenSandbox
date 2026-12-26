@@ -299,6 +299,10 @@ func (c *Client) ImportImage(name, image string, options map[string]any) (Import
 }
 func (c *Client) UploadImage(name string, archive []byte, options map[string]any) (ImportJob, error) {
 	var job ImportJob
+	// 在发起网络请求前校验网关上限，避免上传中途断开。
+	if len(archive) == 0 || len(archive) > 256<<20 {
+		return job, errors.New("expected a nonempty Docker archive up to 256 MiB")
+	}
 	q := url.Values{"name": {name}}
 	// 只把非敏感的规格参数加入 URL。
 	for key, value := range options {

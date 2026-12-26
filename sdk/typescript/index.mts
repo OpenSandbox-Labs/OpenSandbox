@@ -89,6 +89,9 @@ export class Client {
     return this.#imports("POST", "", { ...options, name, image });
   }
   async uploadImage(name: string, archive: Buffer, options: ArchiveOptions = {}): Promise<ImportJob> {
+    // 发送前校验网关上限，避免上传中途断开。
+    if (!archive.length || archive.length > 256 * 1024 * 1024)
+      throw Error("expected a nonempty Docker archive up to 256 MiB");
     // 归档查询参数显式列举，拒绝意外带入凭证。
     const query = new URLSearchParams({ name });
     for (const [key, value] of Object.entries(options)) {

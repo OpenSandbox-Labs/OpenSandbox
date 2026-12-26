@@ -252,6 +252,10 @@ impl Client {
         archive: Vec<u8>,
         options: Value,
     ) -> Result<Reply> {
+        // 发送前校验网关上限，避免上传中途断开。
+        if archive.is_empty() || archive.len() > 256 << 20 {
+            return Err(Error::local("input", "请提供不超过 256 MiB 的非空归档"));
+        }
         // 查询参数不传密码、镜像凭证和初始化脚本。
         let mut req = self
             .control(Method::POST, "template-imports/upload")

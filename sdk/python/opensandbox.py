@@ -51,6 +51,9 @@ class Client:
         return self._request("POST", "/template-imports", {**options, "name": name, "image": image})
 
     def upload_image(self, name, archive, **options):
+        # 网关可能在大文件发送完之前关闭连接，提前返回明确的容量错误。
+        if not 0 < len(archive) <= 256 * 1024 * 1024:
+            raise ValueError("expected a nonempty Docker archive up to 256 MiB")
         # 二进制正文仅发给管控网关，仓库密码不得拼进查询参数。
         if not options.keys() <= {"cpuCount", "memoryMB", "diskSizeMB", "snapshot", "prewarm", "description"}:
             raise ValueError("unsupported archive option")

@@ -63,6 +63,15 @@ async fn lifecycle() -> TestResult {
             .await?;
         assert_eq!(local.data["id"], "imp-two");
     }
+    if let Ok(path) = std::env::var("OPENSANDBOX_TEST_ARCHIVE") {
+        let job = client
+            .upload_image("rust-import", std::fs::read(path)?, serde_json::json!({}))
+            .await?;
+        let ready = client
+            .wait_import(job.data["id"].as_str().unwrap(), Duration::from_secs(300))
+            .await?;
+        assert!(ready.data["templateID"].is_string());
+    }
     let mut sandbox = client
         .create("base", Duration::from_secs(300), None)
         .await?
