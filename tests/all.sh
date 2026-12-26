@@ -45,6 +45,7 @@ stage web-build npm run --prefix web build
 stage server cargo build --locked
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
 stage scheduler-index cargo test --locked --test scheduler_index
+stage incremental-image node tests/incremental-image.mjs
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
 stage worker-mtls bash tests/worker-mtls.sh
@@ -62,7 +63,7 @@ if [[ -n $(command -v pg_config) && -n $(command -v redis-server) && -x $(pg_con
 else
   echo "未执行 stateless-api，独立专项需要本机 PostgreSQL 和 Redis 工具" | tee -a "$report/summary"
 fi
-for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
+for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web startup-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
 stage local-elastic bash tests/accept.sh local-elastic
 stage local-elastic-web bash tests/accept.sh local-elastic-web
 stage local-startup bash tests/accept.sh local-startup

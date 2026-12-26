@@ -2,8 +2,10 @@
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash,randomBytes} from 'node:crypto'
 import {once} from 'node:events'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
 import {createServer} from 'node:net'
+import {createServer as httpServer,request} from 'node:http'
+import {request as secureRequest} from 'node:https'
 import {join,resolve} from 'node:path'
 import {assert,client,save,until} from './runtime.mjs'
 
@@ -31,7 +33,7 @@ async function idle(roots){
   const {sessions,active,cpuCount,memoryMB,diskSizeMB,concurrency,templates}=await tenant.quota()
   return {sessions,active,cpuCount,memoryMB,diskSizeMB,concurrency,templates}
 }
-let worker,digest,template,sid,paused=false,approved=false
+let proxy,originReads=0,worker,digest,template,sid,paused=false,approved=false
 try{
   const src=join(tmp,'src'),layout=join(tmp,'layout')
   mkdirSync(join(src,'app'),{recursive:true})
@@ -84,7 +86,27 @@ try{
   if(env.OPENSANDBOX_ARTIFACT_ENDPOINT) credentials.push('artifact-access','artifact-secret')
   for(const key of credentials)
     writeFileSync(join(tmp,key),readFileSync(join(state,key)),{mode:0o600})
-  worker=spawn(bin,['worker'],{env:{...env,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
+  const peerEnv={}
+  if(archiveSha){
+    const upstream=new URL(env.OPENSANDBOX_ARTIFACT_ENDPOINT)
+    const forward=upstream.protocol==='https:'?secureRequest:request
+    // 仅统计第二个 Worker 对该归档的 GET。保留原请求 Host，确保对象服务仍验证签名。
+    proxy=httpServer((req,res)=>{
+      if(req.method==='GET'&&req.url.endsWith('/'+archiveSha))originReads++
+      const transfer=forward(upstream,{path:req.url,method:req.method,headers:req.headers},reply=>{
+        res.writeHead(reply.statusCode,reply.headers)
+        reply.pipe(res)
+      })
+      transfer.on('error',()=>res.destroy())
+      req.pipe(transfer)
+    })
+    proxy.listen(0,'127.0.0.1')
+    await once(proxy,'listening')
+    peerEnv.OPENSANDBOX_ARTIFACT_ENDPOINT='http://127.0.0.1:'+proxy.address().port
+    peerEnv.OPENSANDBOX_OCI_PEERS=join(dirs[0],'oci')
+    assert.equal(createHash('sha256').update(readFileSync(join(caches[0],'archive'))).digest('hex'),archiveSha)
+  }
+  worker=spawn(bin,['worker'],{env:{...env,...peerEnv,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
     OPENSANDBOX_NODE:target,OPENSANDBOX_WORKER_PORT:String(port),OPENSANDBOX_POOL_ID:original.pool},stdio:'inherit'})
   await until(async()=>{
     assert.equal(worker.exitCode,null,'第二个 Worker 提前退出')
@@ -97,6 +119,26 @@ try{
   await configure('all')
   await wait('all',2)
   assert.equal(statSync(file).ino,inode)
+  if(archiveSha){
+    assert.equal(originReads,0,'空盘 Worker 应先从授权 peer 读取')
+    // 两端同时损坏，强制新规则触发重验，必须重新从真实对象存储拉取。
+    writeFileSync(join(caches[0],'archive'),'corrupt')
+    writeFileSync(file,'corrupt')
+    await configure('replicas',2)
+    await wait('replicas',2)
+    assert.equal(readFileSync(file,'utf8'),name)
+    assert.ok(originReads>0,'错误摘要必须回源')
+    const reads=originReads
+    const peerFile=join(caches[0],'archive')
+    rmSync(peerFile)
+    symlinkSync(join(tmp,'archive'),peerFile)
+    writeFileSync(file,'corrupt')
+    await configure('all')
+    await wait('all',2)
+    assert.equal(readFileSync(file,'utf8'),name)
+    assert.ok(originReads>reads,'即使链接目标摘要正确也必须拒绝并回源')
+    console.log('PASS 两个 Worker 首次复用归档零回源、损坏与符号链接各自触发重新下载并校验')
+  }else console.log('SKIP peer 归档测试需要配置对象存储')
   await configure('replicas',1)
   const selected=(await wait('replicas',1)).nodes.find(n=>n.status==='ready').node
   // 两个节点均有余量时，只有一个副本就绪，优先派给该节点。
@@ -141,7 +183,7 @@ try{
   sid=null
   await until(async()=> (await tenant.ui(path)).mode==='off'&&caches.every(p=>!existsSync(p)),'关闭规则后回收两端镜像副本',60)
   assert.equal(readFileSync(join(state,'runs',ns,'oci',artifact.layers[0].diffId.slice(7),'proof'),'utf8'),name)
-  save('image-cache',{digest,all:all.nodes,smart:smart.desired,startup:box.startup.imageCache,usage:before})
+  save('image-cache',{peerFallbackReads:archiveSha?originReads:null,digest,all:all.nodes,smart:smart.desired,startup:box.startup.imageCache,usage:before})
   console.log('PASS 源节点停调后新节点命中并读取应用文件、损坏后修复、智能模式保留一份、在用保护、关闭后物理回收')
 }finally{
   try{
@@ -155,6 +197,7 @@ try{
       worker.kill('SIGTERM')
       await done
     }
+    proxy?.close()
     rmSync(tmp,{recursive:true,force:true})
     await Promise.all([tenant,other,admin].map(t=>t.logout()))
   }

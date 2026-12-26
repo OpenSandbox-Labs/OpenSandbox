@@ -2,6 +2,26 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
+## v1.6 single-host comparison
+
+We ran optimized v1.5.1 and v1.6.0 builds in order on one shared Linux host using the same image. Each path ran 12 serial rounds, so P99 is the sample maximum. Timing starts with the E2B SDK request and ends at verified command output, or at confirmation of paused state. Restore checks file continuity. Other suites ran concurrently, so treat these as observations.
+
+| Path | v1.5.1 P50 / P99 (ms) | v1.6.0 P50 / P99 (ms) |
+|---|---:|---:|
+| Local image | 446.64 / 609.65 | 422.70 / 505.48 |
+| Warm hit | 165.74 / 341.96 | 170.97 / 298.40 |
+| Fork | 839.59 / 1008.64 | 777.37 / 906.05 |
+| Checkpoint | 119.90 / 145.36 | 99.54 / 134.50 |
+| Restore | 474.73 / 595.17 | 430.91 / 531.40 |
+| Freeze | 32.93 / 44.08 | 27.59 / 32.02 |
+| Thaw | 123.71 / 253.82 | 111.24 / 220.41 |
+
+Median warm create API time fell from 48.10 to 44.66 ms, but median first output rose by 5.23 ms. Warm, local, fork, checkpoint and restore each missed at least one latency target.
+
+Ten separate MinIO rounds used a fresh read-only rclone mount on the same host. At most 103.4 MiB of a 586 MiB EROFS image transferred through verified first output. P50 was 1576 ms and P99 was 1838 ms, missing the 500 ms median target. This excludes image preparation and measures loopback traffic only.
+
+[Raw samples](benchmarks/startup-v16.json) · `SAMPLES=100 bash tests/accept.sh startup-v16` · `LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh`
+
 Run from the repository root with Node.js 22+, Bash and a disposable workspace on a running [installation](quickstart.md). The key needs create, execute, pause, connect, fork and delete access. Allow at least two simultaneous sandboxes per client. The run consumes quota and may incur charges.
 
 ```bash

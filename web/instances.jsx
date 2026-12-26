@@ -310,6 +310,26 @@ export function useCreate() {
   const {open}=useApp()
   return (source,networkOpen=false)=>open(close=><Creation {...{source,close,networkOpen}}/>)
 }
+function Startup({data}) {
+  const {layer,stagesMs:stages,workerMs,queueMs,prewarmMs}=data
+  const runtime=layer==="warm"?"就绪检查与初始化":layer==="snapshot"?"快照加载与恢复":"运行时启动"
+  // 只展示服务端已测量的固定字段，历史实例没有分段时仍能查看总耗时。
+  const rows=[["镜像准备",stages.image],["存储卷挂载",stages.mounts],["环境准备",stages.environment],[runtime,stages.runtime]]
+  return <section aria-label="启动阶段" className="grid gap-3 text-sm">
+    <div className={line}><strong>启动阶段</strong>
+      {queueMs!=null&&<span className={desc}>实例锁等待 {fmt(queueMs)} ms</span>}
+      {layer==="warm"&&prewarmMs!=null&&<span className={desc}>预热准备（另计） {fmt(prewarmMs)} ms</span>}
+    </div>
+    <dl className="grid grid-cols-[max-content_1fr_max-content] items-center gap-x-4 gap-y-2">
+      {rows.map(([label,ms])=>ms!=null&&<div key={label} className="contents">
+        <dt>{label}</dt><dd className="col-span-2 grid grid-cols-subgrid items-center">
+          <div className="rounded-full bg-surface-secondary h-1.5"><div className="h-full rounded-full bg-current" style={{width:(workerMs?100*ms/workerMs:0)+"%"}}/></div>
+          <span className="text-right tabular-nums">{fmt(ms)} ms</span>
+        </dd>
+      </div>)}
+    </dl>
+  </section>
+}
 function Info({ row, close, initialTab="summary" }) {
   const {open,go,writable,me}=useApp()
   const [tab,select]=useState(initialTab)
@@ -342,6 +362,7 @@ function Info({ row, close, initialTab="summary" }) {
         }}/>
         <Facts entries={{
           启动方式:r.startup&&(({warm:"空白实例预热",image:"镜像启动",snapshot:"快照恢复"})[r.startup.layer]),
+          预热池:r.prewarming||r.trial?undefined:({warm:"命中",image:"未命中"})[r.startup?.layer],
           执行端启动耗时:r.startup?.workerMs!=null?fmt(r.startup.workerMs)+" ms":undefined,
           周期任务:r.periodic&&(r.periodic.nextAt?"下次 "+date(r.periodic.nextAt):"已停止"),
           创建时间:date(r.created),最近调用:date(r.last),运行到期:r.state==="running"?date(r.endAt):undefined,
@@ -352,6 +373,7 @@ function Info({ row, close, initialTab="summary" }) {
           进程数:r.actual?.pidsLimit?r.actual.pids+" / "+r.actual.pidsLimit:r.actual?.pids,OOM次数:r.actual?.oom,
         }}/>
       </div>
+      {r.startup?.stagesMs&&<Startup data={r.startup}/>}
       {r.autoscaling&&<Facts entries={{
         自动弹性下限:r.autoscaling.min.cpuCount+" 核 · "+r.autoscaling.min.memoryMB+" MiB",
         配额上限:r.autoscaling.max.cpuCount+" 核 · "+r.autoscaling.max.memoryMB+" MiB",

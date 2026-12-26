@@ -83,9 +83,12 @@ fn pull(cache: &Path, layout: &Path, id: &str) -> Result<()> {
     let blobs = layout.join("blobs/sha256");
     fs::create_dir_all(&blobs)?;
     let path = blobs.join(id);
-    incremental::fetch(cache, &blobs, id)?;
-    for hash in children(&read(&path)?)? {
-        incremental::fetch(cache, &blobs, hash)?;
+    incremental::fetch(cache, &blobs, id, None)?;
+    // 清单从可信源取回并验证后，才允许按其指定的长度和摘要读取其他节点的配置和层。
+    let manifest = read(&path)?;
+    let layers = manifest["layers"].as_array().context("缺少 OCI 层")?;
+    for child in layers.iter().chain([&manifest["config"]]) {
+        incremental::fetch(cache, &blobs, descriptor(child)?, child["size"].as_u64())?;
     }
     // 索引只指向已验证的指定清单，不能让桶内可变标签决定实际执行的版本。
     fs::write(

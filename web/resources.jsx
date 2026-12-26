@@ -305,13 +305,14 @@ function Prewarm({row:r,close}){
     </Editor>)
   }
   const rule=r.prewarm||{}
-  const initial={enabled:!!r.prewarm,adaptive:!!rule.demandWindowSeconds,window:rule.demandWindowSeconds??60,
+  const initial={enabled:!!r.prewarm,adaptive:!!rule.demandWindowSeconds,window:rule.demandWindowSeconds??60,history:rule.historyWindows??"",
     predictive:!!rule.predictionPeriodSeconds,period:rule.predictionPeriodSeconds??86400,
     elastic:!!rule.autoscaling,maxCPU:rule.autoscaling?.max.cpuCount,maxMemory:rule.autoscaling?.max.memoryMB,minIdle:rule.minIdle??1,maxIdle:rule.maxIdle??1,ttlSeconds:rule.ttlSeconds??300,poolID:rule.poolID||""}
   function save(v){
     return v.enabled?api(path,{
       ...(v.adaptive&&{demandWindowSeconds:+v.window}),
-      // 切回固定目标时，隐藏的周期配置不能随表单提交。
+      // 切回固定目标时，隐藏的历史和周期配置不能随表单提交。
+      ...(v.adaptive&&v.history&&{historyWindows:+v.history}),
       ...(v.adaptive&&v.predictive&&{predictionPeriodSeconds:+v.period}),
       ...(v.elastic&&{autoscaling:{min:{cpuCount:+r.cpuCount,memoryMB:+r.memoryMB},max:{cpuCount:+v.maxCPU,memoryMB:+v.maxMemory}}}),
       minIdle:+v.minIdle,maxIdle:+v.maxIdle,ttlSeconds:+v.ttlSeconds,poolID:v.poolID,expectedBuild:r.build})
@@ -336,6 +337,7 @@ function Prewarm({row:r,close}){
         <Toggle {...f("adaptive")}>按近期创建量补池</Toggle>
         {v.adaptive&&<>
           <Text label="统计窗口（秒）" type="number" required min="10" max="600" {...f("window")}/>
+          <Text label="历史窗口数" type="number" min="3" max="12" step="1" hint="可选，填 3–12。用此前各窗口创建数的中位数保留空位，持续低谷时自动回收。" {...f("history")}/>
           <Toggle {...f("predictive")}>预测周期性需求</Toggle>
           {v.predictive&&<>
             <Text label="预测周期（秒）" type="number" required min={2*v.window} max="86400" {...f("period")}/>
