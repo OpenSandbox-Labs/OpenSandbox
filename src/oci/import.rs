@@ -269,3 +269,56 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
     );
     Ok(out)
 }
+
+// 先检查用户镜像的全部层，再交给 umoci 解包。限制累计解压大小，避免小归档耗尽节点空间。
+pub(crate) fn scan_import(root: &Path) -> Result<()> {
+    use io::Read;
+    let digest = validate(root, layout::architecture())?;
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(root.join("blobs/sha256").join(digest))?)?;
+    let mut remaining = 4_u64 << 30;
+    let safe = |path: &Path| {
+        path.components().all(|p| {
+            matches!(
+                p,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+    };
+    for layer in manifest["layers"].as_array().unwrap() {
+        let file = File::open(verify(root, layer)?)?;
+        let reader: Box<dyn Read> = match layer["mediaType"].as_str() {
+            Some("application/vnd.oci.image.layer.v1.tar+gzip") => {
+                Box::new(flate2::read::MultiGzDecoder::new(file))
+            }
+            Some("application/vnd.oci.image.layer.v1.tar") => Box::new(file),
+            _ => bail!("不支持的镜像压缩格式"),
+        };
+        let mut stream = reader.take(remaining + 1);
+        let mut archive = tar::Archive::new(&mut stream);
+        for item in archive.entries()? {
+            let item = item?;
+            let kind = item.header().entry_type();
+            ensure!(
+                safe(&item.path()?)
+                    && (kind.is_file()
+                        || kind.is_dir()
+                        || kind.is_symlink()
+                        || kind.is_hard_link()),
+                "非法路径或设备"
+            );
+            if kind.is_hard_link() {
+                ensure!(
+                    safe(&item.link_name()?.context("无硬链接目标")?),
+                    "非法硬链接"
+                )
+            }
+        }
+        io::copy(&mut stream, &mut io::sink())?;
+        remaining = stream
+            .limit()
+            .checked_sub(1)
+            .context("镜像解压超过 4 GiB")?;
+    }
+    Ok(())
+}

@@ -78,3 +78,26 @@ Python、TypeScript 和 Rust 使用参数数组，Go 分别传入各参数。命
 - [构建模板](../examples/build_template.py)还需要 `OPENSANDBOX_TEAM_ID`。示例创建可复用模板，通过模板 ID 启动沙箱并读取标记。模板保留在工作区，直到主动删除。
 
 模板方法接收工作区 ID、名称和[模板 API 示例](../tests/template-api.mjs)中的运行时配置。Python 和 Rust 使用 `build_template`，TypeScript 使用 `buildTemplate`，Go 使用 `BuildTemplate`。返回的 ID 标识模板，使用前请检查就绪状态。
+
+## Docker 镜像（v1.5）
+
+使用有模板导入权限的工作区密钥，目标仓库需要在 Worker 允许列表中。提交后保留任务 ID，本地等待超时后仍能继续查询。
+
+```python
+from opensandbox import Client
+
+client = Client()
+job = client.import_image("my-python", "python:3.12-slim", memoryMB=512)
+ready = client.wait_import(job["id"])
+with client.create(ready["templateID"]) as sandbox:
+    print(sandbox.id)
+```
+
+| 客户端 | 提交 | 等待 | 上传 Docker save 字节 |
+| --- | --- | --- | --- |
+| Python | `import_image` | `wait_import(id, timeout=900)` | `upload_image` |
+| TypeScript | `importImage` | `waitImport(id, 900000)` | `uploadImage` |
+| Go | `ImportImage` | `WaitImport(id, 15*time.Minute)` | `UploadImage` |
+| Rust | `import_image` | `wait_import(id, Duration::from_secs(900))` | `upload_image` |
+
+运行 `opensandboxctl import-image my-python python:3.12-slim --wait`。也可以把镜像地址替换为 `--archive /tmp/image.tar`。私有仓库使用 `registry-add NAME HOST USERNAME` 从标准输入读取密码，导入时仅传入已保存的凭证 ID，如 `--options '{"credentialID":"cred-example"}'`。用 `opensandboxctl import-job ID` 查询进度，可加 `--action` 执行 `check`（检查更新）、`stop`（停止自动更新）、`retry`（重试）或 `memory`（内存统计）。

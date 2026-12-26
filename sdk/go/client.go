@@ -268,3 +268,106 @@ func (g Git) Commit(message, dir string) error {
 	_, e := g.command(append(args, "commit", "-m", message)...)
 	return e
 }
+
+// ImportJob records the template revision and the source image accepted by the worker.
+type ImportJob struct {
+	SnapshotID, Revision                                                             string
+	AutoUpdate                                                                       bool
+	ID, Status, Stage, TemplateID, ImageDigest, SourceDigest, PublishedDigest, Error string
+	Logs                                                                             []string
+}
+
+var importID = regexp.MustCompile("^[a-zA-Z0-9_-]+$")
+
+func (c *Client) Imports() (map[string]any, error) {
+	var out map[string]any
+	b, e := c.request("GET", "/template-imports", nil, nil)
+	if e == nil {
+		e = json.Unmarshal(b, &out)
+	}
+	return out, e
+}
+func (c *Client) ImportImage(name, image string, options map[string]any) (ImportJob, error) {
+	var job ImportJob
+	input := map[string]any{}
+	for k, v := range options {
+		input[k] = v
+	}
+	input["name"], input["image"] = name, image
+	e := c.post("/template-imports", input, &job)
+	return job, e
+}
+func (c *Client) UploadImage(name string, archive []byte, options map[string]any) (ImportJob, error) {
+	var job ImportJob
+	q := url.Values{"name": {name}}
+	// 只把非敏感的规格参数加入 URL。
+	for key, value := range options {
+		switch key {
+		case "cpuCount", "memoryMB", "diskSizeMB", "prewarm", "snapshot", "description":
+			q.Set(key, fmt.Sprint(value))
+		default:
+			return job, errors.New("unsupported archive option")
+		}
+	}
+	b, e := c.request("POST", "/template-imports/upload?"+q.Encode(), archive, map[string]string{"x-api-key": c.key, "content-type": "application/octet-stream"})
+	if e == nil {
+		e = json.Unmarshal(b, &job)
+	}
+	return job, e
+}
+func (c *Client) ImportJob(id string) (ImportJob, error) {
+	var job ImportJob
+	if !importID.MatchString(id) {
+		return job, errors.New("invalid import ID")
+	}
+	b, e := c.request("GET", "/template-imports/"+id, nil, nil)
+	if e == nil {
+		e = json.Unmarshal(b, &job)
+	}
+	return job, e
+}
+func (c *Client) ImportMemory(id string) (map[string]any, error) {
+	var out map[string]any
+	if !importID.MatchString(id) {
+		return nil, errors.New("invalid import ID")
+	}
+	b, e := c.request("GET", "/template-imports/"+id+"/memory", nil, nil)
+	if e == nil {
+		e = json.Unmarshal(b, &out)
+	}
+	return out, e
+}
+func (c *Client) ImportAction(id, action string) (ImportJob, error) {
+	var job ImportJob
+	if !importID.MatchString(id) || (action != "retry" && action != "check" && action != "stop") {
+		return job, errors.New("invalid import action or ID")
+	}
+	e := c.post("/template-imports/"+id+"/"+action, struct{}{}, &job)
+	return job, e
+}
+func (c *Client) WaitImport(id string, timeout time.Duration) (ImportJob, error) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		job, e := c.ImportJob(id)
+		if e != nil || job.Status == "ready" {
+			return job, e
+		}
+		if job.Status == "failed" {
+			return job, fmt.Errorf("image import failed: %s", job.Error)
+		}
+		time.Sleep(min(time.Second, time.Until(deadline)))
+	}
+	return ImportJob{}, errors.New("image import still pending")
+}
+func (c *Client) AddRegistry(name, registry, username, password string) (string, error) {
+	var out struct{ ID string }
+	e := c.post("/template-imports/credentials", map[string]string{"name": name, "registry": registry, "username": username, "password": password}, &out)
+	return out.ID, e
+}
+func (c *Client) RemoveRegistry(id string) error {
+	if !importID.MatchString(id) {
+		return errors.New("invalid credential ID")
+	}
+	_, e := c.request("DELETE", "/template-imports/credentials/"+id, nil, nil)
+	return e
+}

@@ -50,6 +50,13 @@ fn deadline(_signum: &Bound<'_, PyAny>, _frame: &Bound<'_, PyAny>) -> PyResult<(
 pub fn new_session() -> Result<Session, String> {
     // 每个解释器子进程只初始化一次。嵌入模式不能依赖宿主 locale 或 PYTHONUTF8。
     // 在首次 attach 前用 CPython 的初始化函数填满配置，再显式启用 UTF-8。
+    // 仅在嵌入式 Python 启动期间指定私有标准库。不能将 PYTHONHOME 泄漏给
+    // 用户通过 Bash、子进程等启动的不同版本的镜像 Python。
+    let imported = std::path::Path::new("/.opensandbox/launch.json").is_file();
+    let home = std::env::var_os("PYTHONHOME");
+    if imported {
+        std::env::set_var("PYTHONHOME", "/.opensandbox");
+    }
     unsafe {
         use pyo3::ffi;
         let mut config = std::mem::MaybeUninit::uninit();
@@ -61,6 +68,17 @@ pub fn new_session() -> Result<Session, String> {
         }
     }
     Python::attach(|py| {
+        if imported {
+            let environ = py
+                .import("os")
+                .and_then(|os| os.getattr("environ"))
+                .map_err(|e| e.to_string())?;
+            match home {
+                Some(value) => environ.set_item("PYTHONHOME", value),
+                None => environ.del_item("PYTHONHOME"),
+            }
+            .map_err(|e| e.to_string())?;
+        }
         let scope = PyDict::new(py);
         scope
             .set_item("__name__", "__main__")

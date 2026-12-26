@@ -194,3 +194,4 @@ impl Artifact {
         layout::mounts(self).map_err(|_| Fault::worker("节点缺少受信应用层或只读内容校验失败"))
     }
 }
+pub(crate) use import::scan_import;

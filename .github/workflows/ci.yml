@@ -126,7 +126,7 @@ jobs:
           docker load -i dist/image.tar.gz
           sudo mkdir -p /etc/opensandbox
           echo COMPOSE_PROJECT_NAME=osci | sudo tee /etc/opensandbox/opensandbox.env
-          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.4.0}"
+          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.5.0}"
           COMPOSE_PROJECT_NAME=osci bash tests/compose.sh
       - name: Fetch previous stable startup report if available
         if: github.event_name == 'release'

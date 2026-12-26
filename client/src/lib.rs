@@ -231,6 +231,106 @@ impl Client {
         })
     }
     // 与实例复用同一网关，工作区归属由服务端核验。
+    pub async fn imports(&self) -> Result<Reply> {
+        json_request(self.control(Method::GET, "template-imports")).await
+    }
+    pub async fn import_image(&self, name: &str, image: &str, mut options: Value) -> Result<Reply> {
+        let obj = options
+            .as_object_mut()
+            .ok_or_else(|| input("导入选项须为对象"))?;
+        obj.insert("name".into(), json!(name));
+        obj.insert("image".into(), json!(image));
+        json_request(
+            self.control(Method::POST, "template-imports")
+                .json(&options),
+        )
+        .await
+    }
+    pub async fn upload_image(
+        &self,
+        name: &str,
+        archive: Vec<u8>,
+        options: Value,
+    ) -> Result<Reply> {
+        // 查询参数不传密码、镜像凭证和初始化脚本。
+        let mut req = self
+            .control(Method::POST, "template-imports/upload")
+            .query(&[("name", name)]);
+        for (k, v) in options
+            .as_object()
+            .ok_or_else(|| input("导入选项须为对象"))?
+        {
+            if !matches!(
+                k.as_str(),
+                "cpuCount" | "memoryMB" | "diskSizeMB" | "prewarm" | "snapshot" | "description"
+            ) {
+                return Err(input("不支持的归档参数"));
+            }
+            req = req.query(&[(k, v)]);
+        }
+        json_request(
+            req.header("content-type", "application/octet-stream")
+                .body(archive),
+        )
+        .await
+    }
+    pub async fn import_job(&self, id: &str, action: Option<&str>) -> Result<Reply> {
+        if !safe_id(id) {
+            return Err(input("无效的任务 ID"));
+        }
+        let path = format!("template-imports/{id}");
+        let req = match action {
+            None => self.control(Method::GET, &path),
+            Some("memory") => self.control(Method::GET, &format!("{path}/memory")),
+            Some(op @ ("retry" | "check" | "stop")) => self
+                .control(Method::POST, &format!("{path}/{op}"))
+                .json(&json!({})),
+            _ => return Err(input("无效的任务操作")),
+        };
+        json_request(req).await
+    }
+    pub async fn wait_import(&self, id: &str, timeout: Duration) -> Result<Reply> {
+        let start = std::time::Instant::now();
+        while start.elapsed() < timeout {
+            let job = self.import_job(id, None).await?;
+            match job.data["status"].as_str() {
+                Some("ready") => return Ok(job),
+                Some("failed") => {
+                    return Err(Error::local(
+                        "import",
+                        job.data["error"].as_str().unwrap_or("导入失败"),
+                    ));
+                }
+                Some("queued" | "building") => {
+                    tokio::time::sleep(
+                        Duration::from_secs(1).min(timeout.saturating_sub(start.elapsed())),
+                    )
+                    .await
+                }
+                _ => return Err(protocol()),
+            }
+        }
+        Err(Error::local("timeout", "镜像导入尚未完成"))
+    }
+    pub async fn add_registry(
+        &self,
+        name: &str,
+        registry: &str,
+        username: &str,
+        password: &str,
+    ) -> Result<Reply> {
+        json_request(self.control(Method::POST,"template-imports/credentials").json(&json!({"name":name,"registry":registry,"username":username,"password":password}))).await
+    }
+    pub async fn remove_registry(&self, id: &str) -> Result<Reply> {
+        if !safe_id(id) {
+            return Err(input("无效的凭证 ID"));
+        }
+        json_request(self.control(
+            Method::DELETE,
+            &format!("template-imports/credentials/{id}"),
+        ))
+        .await
+    }
     pub async fn build_template(&self, body: &Value) -> Result<Reply> {
         json_request(
             self.control(Method::POST, "pop/2026-08-20/templates")

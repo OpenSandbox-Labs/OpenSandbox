@@ -11,7 +11,7 @@ Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2 (cpu, memory,
 Run once on the server. The installer adds missing Docker and Compose dependencies, verifies the worker archive against its SHA-256 file and pulls the matching API image.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.4.0/deploy/install-release.sh | sudo bash -s -- install v1.4.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.0/deploy/install-release.sh | sudo bash -s -- install v1.5.0
 ```
 
 ## Start the host worker
@@ -46,7 +46,7 @@ Five starting templates are `python` (Python 3.12), `node` (Node.js 22), `java` 
 Use the setup key or create a workspace key in **API Keys** with metadata, lifecycle, execution and file permissions. On your laptop, use Git, Bash and Node.js 22+ in a fresh directory.
 
 ```bash
-git clone --branch v1.4.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.5.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
 npm ci --prefix tests --ignore-scripts
 export OPENSANDBOX_URL=http://127.0.0.1:18789

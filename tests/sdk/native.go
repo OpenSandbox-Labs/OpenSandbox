@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	osb "github.com/OpenSandbox-Labs/OpenSandbox/sdk/go"
+	"os"
+	"time"
 )
 
 func check(e error) {
@@ -13,6 +15,17 @@ func check(e error) {
 func main() {
 	c, e := osb.FromEnv()
 	check(e)
+	if os.Getenv("OPENSANDBOX_IMPORT_CONTRACT") == "1" {
+		job, err := c.ImportImage("py", "python:3.12-slim", map[string]any{"prewarm": 1})
+		check(err)
+		ready, err := c.WaitImport(job.ID, time.Minute)
+		check(err)
+		local, err := c.UploadImage("local", []byte{0, 255}, nil)
+		check(err)
+		if ready.TemplateID != "tpl-one" || local.ID != "imp-two" {
+			panic("template import mismatch")
+		}
+	}
 	s, e := c.Create("base", 300)
 	check(e)
 	defer func() { check(s.Destroy()) }()

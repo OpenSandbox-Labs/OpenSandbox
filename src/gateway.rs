@@ -213,6 +213,9 @@ async fn dispatch(c: &Call) -> Result<Response> {
     let path = c.path.strip_prefix('/').ok_or_else(Fault::absent)?;
     let parts: Vec<_> = path.split('/').collect();
     match parts.as_slice() {
+        ["template-imports", sub @ ..] | ["console", "template-imports", sub @ ..] => {
+            crate::builds::imports::api(c, sub).await.map(ok)
+        }
         ["pop", "2026-08-20", "templates", sub @ ..] => {
             crate::template_api::dispatch(c, sub).await.map(ok)
         }
@@ -545,10 +548,14 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
             | "/manual.en.html" => Some(("docs-redirect.html", "text/html; charset=utf-8")),
             "/assets/locale.js" => Some(("locale.js", "text/javascript; charset=utf-8")),
             "/assets/console.en.js" => Some(("console.en.js", "text/javascript; charset=utf-8")),
-            "/assets/docs-redirect.js" => Some(("docs-redirect.js", "text/javascript; charset=utf-8")),
+            "/assets/docs-redirect.js" => {
+                Some(("docs-redirect.js", "text/javascript; charset=utf-8"))
+            }
             "/assets/console.js" => Some(("console.js", "text/javascript; charset=utf-8")),
             "/assets/console.css" => Some(("console.css", "text/css; charset=utf-8")),
-            "/assets/opensandbox.svg" | "/favicon.ico" => Some(("opensandbox.svg", "image/svg+xml")),
+            "/assets/opensandbox.svg" | "/favicon.ico" => {
+                Some(("opensandbox.svg", "image/svg+xml"))
+            }
             "/" | "/admin" | "/share" => Some(("index.html", "text/html; charset=utf-8")),
             p if p.starts_with("/sandbox/")
                 || (p.starts_with("/admin/") && !p.starts_with("/admin/api/")) =>
@@ -574,12 +581,39 @@ async fn route(st: Store, peer: SocketAddr, req: Request, rid: &str, span: V) ->
     {
         return Err(Fault::bad("不支持压缩请求体"));
     }
-    let raw = tokio::time::timeout(Duration::from_secs(12), to_bytes(body, MAX_BODY))
+    // 只给已鉴权的镜像上传放宽正文限制，普通接口仍使用原来的 1 MiB 上限。
+    let upload = method == "POST"
+        && matches!(
+            path,
+            "/template-imports/upload" | "/console/template-imports/upload"
+        );
+    let _slot = if upload {
+        static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let u = auth::authenticate(&st, &h, peer.ip(), path).await?;
+        crate::builds::imports::authorize(&u)?;
+        if header(&h, "content-type") != "application/octet-stream" {
+            return Err(Fault::bad("仅支持 Docker save 归档"));
+        }
+        Some(SLOTS.try_acquire().map_err(|_| Fault::busy())?)
+    } else {
+        None
+    };
+    let (seconds, limit) = if upload {
+        (300, 256 * MIB as usize)
+    } else {
+        (12, MAX_BODY)
+    };
+    let raw = tokio::time::timeout(Duration::from_secs(seconds), to_bytes(body, limit))
         .await
         .map_err(|_| Fault::new(408, "deadline", "读取请求超时"))?
         .map_err(|_| Fault::new(413, "size", "请求内容过大"))?;
     if method == "POST" && path == "/internal/node-lease" {
-        return Ok(ok(crate::node_identity::accept(&st, header(&h, "x-opensandbox-signature"), &raw).await?));
+        return Ok(ok(crate::node_identity::accept(
+            &st,
+            header(&h, "x-opensandbox-signature"),
+            &raw,
+        )
+        .await?));
     }
     let login = match (method, path) {
         ("POST", "/ops/tickets") => Some("ticket"),

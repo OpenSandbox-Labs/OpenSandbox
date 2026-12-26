@@ -605,6 +605,9 @@ pub async fn serve() -> anyhow::Result<()> {
     w.heartbeat(&mut owner).await?;
     crate::pools::check(&w.st, &pool).await?;
     // 分发不占用沙箱执行槽，独立循环避免大制品阻塞心跳与会话过期回收。
+    if crate::builds::imports::enabled() {
+        tokio::spawn(crate::builds::imports::consume(w.st.clone()));
+    }
     let cache = w.st.clone();
     let distributor = tokio::spawn(async move {
         loop {

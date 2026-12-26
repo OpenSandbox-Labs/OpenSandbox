@@ -212,6 +212,10 @@ impl Worker {
             "browser" => return self.browser(&mut s, j).await,
             "delete" => self.kill(&mut s, "delete", rid).await?,
             "resize" => self.resize(&mut s, args, rid).await?,
+            "memory_sharing" if s.state == "running" => {
+                let sid = s.id.clone();
+                return self.io(move |_| crate::builds::seed::sample(&sid)).await;
+            }
             "snapshot" => return self.capture(&mut s, args, rid).await,
             "renew" => {
                 if s.state != "running" {

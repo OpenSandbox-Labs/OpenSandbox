@@ -25,6 +25,15 @@ fn launch(config: &Value) -> io::Result<()> {
             env::set_var(key, value);
         }
     }
+    // 只追加独立的辅助模块目录。原镜像中的 Python、虚拟环境和用户 PYTHONPATH 仍优先。
+    if std::path::Path::new("/.opensandbox/helpers/opensandbox_memory.py").is_file() {
+        let mut path = env::var_os("PYTHONPATH").unwrap_or_default();
+        if !path.is_empty() {
+            path.push(":");
+        }
+        path.push("/.opensandbox/helpers");
+        env::set_var("PYTHONPATH", path);
+    }
     let mut argv = ["Entrypoint", "Cmd"]
         .into_iter()
         .filter_map(|key| config[key].as_array())

@@ -412,6 +412,11 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
         .bind(uid)
         .fetch_one(&mut *tx)
         .await?;
+        if let Some(expected) = b.get("_expectedImportBuild")
+            && &v["build"] != expected
+        {
+            return Err(Fault::conflict("模板版本已切换，请重新导入"));
+        }
         if v["status"] == "building" {
             return Err(Fault::conflict("模板正在构建"));
         }
@@ -499,7 +504,8 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
             let trusted: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON p.id=n.pool
                 WHERE (n.image=$1 OR (n.health->'placement'->'imports') ? $1) AND (p.accounts='[]'::jsonb OR p.accounts ? $2))
-                OR EXISTS(SELECT 1 FROM template_jobs WHERE team=$3 AND image=$1 AND status='ready')",
+                OR EXISTS(SELECT 1 FROM template_jobs WHERE team=$3 AND image=$1 AND status='ready')
+                OR EXISTS(SELECT 1 FROM image_imports WHERE team=$3 AND state->>'imageDigest'=$1 AND state->>'status' IN ('building','ready'))",
             )
             .bind(image)
             .bind(&c.user.account)

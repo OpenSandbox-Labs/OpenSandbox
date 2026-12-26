@@ -78,3 +78,26 @@ Run these examples with `PYTHONPATH=sdk/python` and the same two environment var
 - [Build a template](../examples/build_template.py) also needs `OPENSANDBOX_TEAM_ID`. It creates a reusable template, starts a sandbox from its ID and reads a marker. The template remains in the workspace until deleted.
 
 The template methods accept a workspace ID, a name and the runtime configuration from the [template API example](../tests/template-api.mjs). Use `build_template` in Python and Rust, `buildTemplate` in TypeScript or `BuildTemplate` in Go. A returned ID identifies the template. Check readiness before relying on it.
+
+## Docker images (v1.5)
+
+Use a workspace key with permission to import templates. The worker must allow the image registry. Submit once and keep the job ID to poll again after a local timeout.
+
+```python
+from opensandbox import Client
+
+client = Client()
+job = client.import_image("my-python", "python:3.12-slim", memoryMB=512)
+ready = client.wait_import(job["id"])
+with client.create(ready["templateID"]) as sandbox:
+    print(sandbox.id)
+```
+
+| Client | Submit | Wait | Docker save bytes |
+| --- | --- | --- | --- |
+| Python | `import_image` | `wait_import(id, timeout=900)` | `upload_image` |
+| TypeScript | `importImage` | `waitImport(id, 900000)` | `uploadImage` |
+| Go | `ImportImage` | `WaitImport(id, 15*time.Minute)` | `UploadImage` |
+| Rust | `import_image` | `wait_import(id, Duration::from_secs(900))` | `upload_image` |
+
+Use `opensandboxctl import-image my-python python:3.12-slim --wait` or replace the image reference with `--archive /tmp/image.tar`. The CLI reads the registry password from standard input for `registry-add NAME HOST USERNAME`. Pass only the saved credential ID via `--options '{"credentialID":"cred-example"}'`. Inspect progress with `opensandboxctl import-job ID`. The optional `--action` accepts `check`, `stop` (stop automatic updates), `retry` or `memory`.

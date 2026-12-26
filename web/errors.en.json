@@ -618,5 +618,20 @@
   "工作区连接与恢复并发配额不足，请等待其他请求结束后重试，或联系所有者调整工作区配额": "Workspace quota exceeded for concurrent connections and restores. Wait for other requests to finish and retry, or contact the owner to adjust the workspace quota.",
   "工作区命令与工具并发配额不足，请等待其他请求结束后重试，或联系所有者调整工作区配额": "Workspace quota exceeded for concurrent commands and tools. Wait for other requests to finish and retry, or contact the owner to adjust the workspace quota.",
   "工作区监听并发配额不足，请等待其他请求结束后重试，或联系所有者调整工作区配额": "Workspace quota exceeded for concurrent watches. Wait for other requests to finish and retry, or contact the owner to adjust the workspace quota.",
-  "工作区快照与分叉并发配额不足，请等待其他请求结束后重试，或联系所有者调整工作区配额": "Workspace quota exceeded for concurrent snapshots and forks. Wait for other requests to finish and retry, or contact the owner to adjust the workspace quota."
+  "工作区快照与分叉并发配额不足，请等待其他请求结束后重试，或联系所有者调整工作区配额": "Workspace quota exceeded for concurrent snapshots and forks. Wait for other requests to finish and retry, or contact the owner to adjust the workspace quota.",
+  "仓库不在节点允许列表中": "Registry is not on the worker allowlist",
+  "仓库用户名不能包含冒号": "Registry usernames cannot contain colons",
+  "请上传单镜像 Docker save 归档": "Upload a single-image Docker save archive",
+  "每个工作区最多同时导入 2 个镜像，每天 10 个": "Each workspace allows two concurrent imports and ten per day",
+  "不支持的镜像导入参数": "Unsupported image import parameters",
+  "命令必须是 4 KiB 以内的字符串": "Each command must be a string of at most 4 KiB",
+  "无效的 Registry 镜像引用": "Invalid registry image reference",
+  "仓库未获节点授权": "No worker allows this registry",
+  "固定摘要不能自动跟踪更新": "An image pinned by digest cannot track updates",
+  "当前导入状态不支持该操作": "This action is unavailable at the current import stage",
+  "请重新上传归档": "Upload the archive again",
+  "需要镜像参数": "Image settings are required",
+  "snapshot 和 autoUpdate 必须为布尔值": "snapshot and autoUpdate must be booleans",
+  "没有启用镜像导入的可用 Worker": "No available worker has image imports enabled",
+  "本地归档不能设置远端镜像、凭证或自动更新": "Local archives cannot use remote images, credentials or automatic updates"
 }

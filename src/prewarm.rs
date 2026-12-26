@@ -18,8 +18,14 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
     if !user.owner() {
         return Err(Fault::denied());
     }
-    let b = c.body()?;
-    if c.method == "POST" {
+    manage_body(c, uid, c.body()?, c.method == "POST").await
+}
+
+// 控制台写入仍要求所有者；导入任务只在重新核对发起者和固定构建版本后调用。
+pub(crate) async fn manage_body(c: &Call, uid: &str, b: V, enabled: bool) -> Result<V> {
+    let st = &c.st;
+    let user = &c.user;
+    if enabled {
         crate::placement::check(st, user, &b).await?;
     }
     let mut tx = st.db.begin().await?;
@@ -38,7 +44,6 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
     {
         return Err(Fault::conflict("模板已更新，请刷新后重试"));
     }
-    let enabled = c.method == "POST";
     let target = if enabled {
         if !row["artifact"].is_null() {
             return Err(Fault::bad("含应用层的模板只支持按需启动"));
@@ -67,7 +72,8 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
             row["prewarm"]["demandWindowSeconds"] = json!(window);
             if let Some(period) = b.get("predictionPeriodSeconds") {
                 // 历史预测窗口与最近一次创建窗口不能重叠。
-                row["prewarm"]["predictionPeriodSeconds"] = json!(int(period, -1, window * 2, 86400)?);
+                row["prewarm"]["predictionPeriodSeconds"] =
+                    json!(int(period, -1, window * 2, 86400)?);
             }
             row["prewarm"]["replicas"] = json!(min);
             min
@@ -160,7 +166,9 @@ pub async fn scale(c: &Call, uid: &str) -> Result<V> {
     if rule["replicas"] != target || rule.get("demandWindowSeconds").is_some() {
         // 人工指定目标后停止自动补池，避免下一轮覆盖值班人员的决定。
         rule.as_object_mut().unwrap().remove("demandWindowSeconds");
-        rule.as_object_mut().unwrap().remove("predictionPeriodSeconds");
+        rule.as_object_mut()
+            .unwrap()
+            .remove("predictionPeriodSeconds");
         rule["replicas"] = json!(target);
         rule["revision"] = json!(revision + 1);
         rule["lastError"] = V::Null;

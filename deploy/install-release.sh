@@ -57,7 +57,7 @@ case $action in
 esac
 
 dependencies() {
-  local packages=(openssh-client ca-certificates curl rsync tar gzip libssl3t64 libgcc-s1 util-linux mount iproute2 nftables dnsmasq-base umoci skopeo jq unzip busybox-static)
+  local packages=(openssh-client ca-certificates curl rsync tar gzip libssl3t64 libgcc-s1 util-linux mount iproute2 nftables dnsmasq-base umoci skopeo patchelf bubblewrap jq unzip busybox-static)
   if ! command -v docker >/dev/null; then packages+=(docker.io docker-compose-v2)
   elif ! docker compose version >/dev/null 2>&1; then
     if dpkg-query -W docker-ce-cli >/dev/null 2>&1; then packages+=(docker-compose-plugin); else packages+=(docker-compose-v2); fi

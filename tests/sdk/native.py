@@ -1,6 +1,11 @@
+import os
 from opensandbox import Client
 
 client = Client()
+if os.environ.get("OPENSANDBOX_IMPORT_CONTRACT") == "1":
+    job = client.import_image("py", "python:3.12-slim", prewarm=1)
+    assert client.wait_import(job["id"])["templateID"] == "tpl-one"
+    assert client.upload_image("local", bytes([0, 255]))["id"] == "imp-two"
 with client.create() as box:
     data = bytes([0, 255, 1, 128])
     box.write("sdk.bin", data)

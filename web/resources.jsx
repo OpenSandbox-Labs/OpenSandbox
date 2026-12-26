@@ -1,3 +1,4 @@
+import { Registry } from "./registry"
 import { useState } from "react"
 import { Plus, Cube, Terminal, Folder, Globe, FileDocument, Camera } from "@openai/apps-sdk-ui/components/Icon"
 import { ConnectionGuide, keyState } from "./connect"
@@ -448,6 +449,7 @@ export function Templates(){
   return <>
     <Header title="沙箱模板">
       <Refresh onClick={source.reload}/><Btn onClick={()=>go("market")}>模板市场</Btn>
+      {owner&&<Btn onClick={()=>open(close=><Registry close={close}/>)}>Docker 镜像</Btn>}
       {owner&&<Btn onClick={()=>open(close=><DockerJobs close={close}/>)}>Dockerfile 构建</Btn>}
       {writable&&<Btn primary onClick={()=>form()}><Plus/>创建模板</Btn>}
     </Header>

@@ -33,6 +33,40 @@ impl Client {
         }
     }
 
+    pub async fn imports(&self) -> Result<Reply> {
+        self.0.imports().await
+    }
+    pub async fn import_image(&self, name: &str, image: &str, options: Value) -> Result<Reply> {
+        self.0.import_image(name, image, options).await
+    }
+    pub async fn upload_image(
+        &self,
+        name: &str,
+        archive: Vec<u8>,
+        options: Value,
+    ) -> Result<Reply> {
+        self.0.upload_image(name, archive, options).await
+    }
+    pub async fn import_job(&self, id: &str, action: Option<&str>) -> Result<Reply> {
+        self.0.import_job(id, action).await
+    }
+    pub async fn wait_import(&self, id: &str, timeout: Duration) -> Result<Reply> {
+        self.0.wait_import(id, timeout).await
+    }
+    pub async fn add_registry(
+        &self,
+        name: &str,
+        registry: &str,
+        username: &str,
+        password: &str,
+    ) -> Result<Reply> {
+        self.0
+            .add_registry(name, registry, username, password)
+            .await
+    }
+    pub async fn remove_registry(&self, id: &str) -> Result<Reply> {
+        self.0.remove_registry(id).await
+    }
     pub async fn build_template(
         &self,
         team: &str,
