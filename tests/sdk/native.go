@@ -36,6 +36,14 @@ func main() {
 		if ready.TemplateID != "tpl-one" || local.ID != "imp-two" {
 			panic("template import mismatch")
 		}
+		parts, err := c.UploadImage("parts", []byte{0, 255, 128}, map[string]any{"prewarm": 1})
+		check(err)
+		if parts.ID != "imp-three" {
+			panic("multipart import mismatch")
+		}
+		if _, err := c.UploadImage("parts", []byte{0, 255, 128}, map[string]any{"prewarm": 1}); err == nil {
+			panic("redirect accepted")
+		}
 	}
 	s, e := c.Create("base", 300)
 	check(e)

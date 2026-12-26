@@ -22,7 +22,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 - **Parallel branches.** Use E2B `fork()` to branch from the same execution point, handle per-branch failures and trace ancestry. [Benchmark startup and cloning](docs/benchmarks.md).
 - **Shared template data.** Map read-only assets across local sandboxes and Fork branches. Use a private window for edits. [Python example and memory measurements](docs/benchmarks.md#sharing-template-memory-on-one-worker).
-- **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or [import Docker images](docs/docker-images.md). Once an operator enables imports, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
+- **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or [import Docker images](docs/docker-images.md). Imports are enabled by default. Subject to workspace policy, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
 - **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
 - **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.
 - **SDKs and operations.** Use supported [E2B operations](docs/guides/e2b.md) or [native SDKs](sdk/README.md) for Python, TypeScript, Go and Rust. Manage workspace quotas in the console and track capacity in Grafana.
@@ -45,7 +45,7 @@ The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.0/deploy/install-release.sh | sudo bash -s -- install v1.5.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.1/deploy/install-release.sh | sudo bash -s -- install v1.5.1
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.

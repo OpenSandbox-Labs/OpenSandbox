@@ -19,7 +19,11 @@ try {
     const page=await browser.newPage({viewport:{width:1440,height:900},locale})
     page.setDefaultTimeout(15000)
     page.on('pageerror',e=>errors.push(e.name))
-    await page.route('**/*',r=>new URL(r.request().url()).origin===root?r.continue():r.abort())
+    await page.route('**/*',r=>{
+      const req=r.request(),url=new URL(req.url())
+      const part=req.method()==='PUT'&&url.origin===process.env.OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT&&url.searchParams.has('uploadId')
+      return url.origin===root||part?r.continue():r.abort()
+    })
     const {ticket}=await request('/ops/tickets',{'x-api-key':owner.opts.apiKey},{})
     await page.goto(root+'/sandbox/templates#login='+ticket)
     const click=(ctx,name)=>ctx.getByRole('button',{name,exact:true}).click()

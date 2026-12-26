@@ -89,9 +89,7 @@ export class Client {
     return this.#imports("POST", "", { ...options, name, image });
   }
   async uploadImage(name: string, archive: Buffer, options: ArchiveOptions = {}): Promise<ImportJob> {
-    // 发送前校验网关上限，避免上传中途断开。
-    if (!archive.length || archive.length > 256 * 1024 * 1024)
-      throw Error("expected a nonempty Docker archive up to 256 MiB");
+    if (!archive.length) throw Error("expected a nonempty Docker archive");
     // 归档查询参数显式列举，拒绝意外带入凭证。
     const query = new URLSearchParams({ name });
     for (const [key, value] of Object.entries(options)) {
@@ -99,7 +97,32 @@ export class Client {
         throw Error("unsupported archive option");
       if (value !== undefined) query.set(key, String(value));
     }
-    return this.#imports("POST", "/upload?" + query, archive);
+    if ((await this.imports()).multipart !== true) {
+      if (archive.length > 256 * 1024 * 1024) throw Error("gateway archive limit is 256 MiB");
+      return this.#imports("POST", "/upload?" + query, archive);
+    }
+    const { id, urls, partSize } = await this.#imports("POST", "/uploads", { ...options, name, size: archive.length });
+    const path = "/uploads/" + importID(id);
+    try {
+      if (!Number.isSafeInteger(partSize) || partSize <= 0 || !Array.isArray(urls) ||
+          urls.length !== Math.ceil(archive.length / partSize)) throw Error("invalid upload plan");
+      const etags = [];
+      for (const [index, url] of urls.entries()) {
+        // 签名仅授权当前分片，禁止携带网关密钥或跟随重定向。
+        const res = await fetch(url, {
+          method: "PUT", redirect: "error", signal: AbortSignal.timeout(120000),
+          body: new Uint8Array(archive.subarray(index * partSize, (index + 1) * partSize)),
+        }).catch(() => { throw Error("part upload failed"); });
+        await res.body?.cancel();
+        const tag = res.headers.get("etag");
+        if (!res.ok || !tag) throw Error("part upload failed");
+        etags.push(tag);
+      }
+      return await this.#imports("POST", path + "/complete", { etags });
+    } catch (error) {
+      await this.#imports("DELETE", path).catch(() => {});
+      throw error;
+    }
   }
   async importJob(id: string, action?: "retry" | "check" | "stop"): Promise<ImportJob> {
     const path = "/" + importID(id);

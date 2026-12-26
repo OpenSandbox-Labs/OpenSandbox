@@ -20,3 +20,8 @@ CREATE TABLE IF NOT EXISTS image_imports(
 CREATE INDEX IF NOT EXISTS imports_by_team ON image_imports(team,created DESC);
 CREATE INDEX IF NOT EXISTS imports_queue ON image_imports(created) WHERE state->>'status'='queued';
 CREATE INDEX IF NOT EXISTS imports_watch ON image_imports(next_check) WHERE next_check IS NOT NULL;
+
+-- 旧任务可继续消费 bytea。新分片任务只记录会话和字节数，临时对象名从任务 ID 推导。
+ALTER TABLE image_imports ADD COLUMN IF NOT EXISTS upload_id text;
+ALTER TABLE image_imports ADD COLUMN IF NOT EXISTS upload_size bigint;
+CREATE INDEX IF NOT EXISTS import_uploads ON image_imports(created) WHERE upload_size IS NOT NULL;

@@ -299,19 +299,30 @@ func (c *Client) ImportImage(name, image string, options map[string]any) (Import
 }
 func (c *Client) UploadImage(name string, archive []byte, options map[string]any) (ImportJob, error) {
 	var job ImportJob
-	// 在发起网络请求前校验网关上限，避免上传中途断开。
-	if len(archive) == 0 || len(archive) > 256<<20 {
-		return job, errors.New("expected a nonempty Docker archive up to 256 MiB")
+	if len(archive) == 0 {
+		return job, errors.New("expected a nonempty Docker archive")
 	}
+	input := map[string]any{"name": name, "size": len(archive)}
 	q := url.Values{"name": {name}}
 	// 只把非敏感的规格参数加入 URL。
 	for key, value := range options {
 		switch key {
 		case "cpuCount", "memoryMB", "diskSizeMB", "prewarm", "snapshot", "description":
+			input[key] = value
 			q.Set(key, fmt.Sprint(value))
 		default:
 			return job, errors.New("unsupported archive option")
 		}
+	}
+	info, e := c.Imports()
+	if e != nil {
+		return job, e
+	}
+	if info["multipart"] == true {
+		return c.multipart(archive, input)
+	}
+	if len(archive) > 256<<20 {
+		return job, errors.New("gateway archive limit is 256 MiB")
 	}
 	b, e := c.request("POST", "/template-imports/upload?"+q.Encode(), archive, map[string]string{"x-api-key": c.key, "content-type": "application/octet-stream"})
 	if e == nil {
@@ -319,6 +330,50 @@ func (c *Client) UploadImage(name string, archive []byte, options map[string]any
 	}
 	return job, e
 }
+func (c *Client) multipart(archive []byte, input map[string]any) (job ImportJob, err error) {
+	var plan struct {
+		ID       string
+		PartSize int
+		URLs     []string
+	}
+	if err = c.post("/template-imports/uploads", input, &plan); err != nil {
+		return job, err
+	}
+	if !importID.MatchString(plan.ID) {
+		return job, errors.New("invalid upload ID")
+	}
+	path := "/template-imports/uploads/" + plan.ID
+	defer func() {
+		if err != nil {
+			_, _ = c.request("DELETE", path, nil, nil)
+		}
+	}()
+	if plan.PartSize <= 0 || len(plan.URLs) != 1+(len(archive)-1)/plan.PartSize {
+		return job, errors.New("invalid upload plan")
+	}
+	tags := make([]string, len(plan.URLs))
+	for i, target := range plan.URLs {
+		// 跳过网关认证，拒绝重定向，错误中不暴露签名 URL。
+		n := min(len(archive), plan.PartSize)
+		req, e := http.NewRequest("PUT", target, bytes.NewReader(archive[:n]))
+		if e != nil || req.URL.User != nil {
+			return job, errors.New("invalid upload URL")
+		}
+		res, e := c.http.Do(req)
+		if e != nil {
+			return job, errors.New("part upload failed")
+		}
+		res.Body.Close()
+		tags[i] = res.Header.Get("ETag")
+		if res.StatusCode/100 != 2 || tags[i] == "" {
+			return job, errors.New("part upload failed")
+		}
+		archive = archive[n:]
+	}
+	err = c.post(path+"/complete", map[string]any{"etags": tags}, &job)
+	return job, err
+}
+
 func (c *Client) ImportJob(id string) (ImportJob, error) {
 	var job ImportJob
 	if !importID.MatchString(id) {

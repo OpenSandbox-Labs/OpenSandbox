@@ -54,6 +54,9 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
             json!({"adminToken":token,"apiKey":key["secret"],"account":account,"team":team})
         }
         ("POST" | "DELETE", ["artifacts"]) => crate::oci::manage(c, &body).await?,
+        ("GET" | "PUT" | "DELETE", ["import-policy"]) => {
+            crate::builds::policy::manage(c, &body).await?
+        }
         ("GET", ["mailer"]) => crate::mailer::manage(st, u, "show", &body, &c.rid).await?,
         ("PUT", ["mailer"]) => crate::mailer::manage(st, u, "configure", &body, &c.rid).await?,
         ("POST", ["mailer", "test"]) => crate::mailer::manage(st, u, "test", &body, &c.rid).await?,

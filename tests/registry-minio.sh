@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# 只复用数据库和 Redis 的连接凭据，临时桶、运行目录和两轮验收空间均独立。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+export COMPOSE_PROJECT_NAME=osciregistry$(openssl rand -hex 6)
+OPENSANDBOX_STATE=$(mktemp -d "$PWD/.cache/registry.XXXXXXXX")
+export OPENSANDBOX_STATE OPENSANDBOX_ARTIFACT_PORT=45295 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
+export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45295
+export OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT="$OPENSANDBOX_ARTIFACT_ENDPOINT"
+unset OPENSANDBOX_IMAGE_IMPORT
+export OPENSANDBOX_REGISTRIES=docker.io,ghcr.io
+unset OPENSANDBOX_CONFIG_DIR OPENSANDBOX_DATABASE_URL
+cleanup() {
+  docker compose down -v --timeout 3
+  rm -rf -- "$OPENSANDBOX_STATE"
+}
+trap cleanup EXIT
+cp .state/{pg-user,redis-token,session.key,admin.key,demo.key,other.key,worker.key} "$OPENSANDBOX_STATE/"
+docker compose up -d minio --wait --wait-timeout 90
+docker compose run --rm -T --no-deps -e BUCKET="$OPENSANDBOX_ARTIFACT_BUCKET" init-artifacts
+for key in artifact-access artifact-secret; do
+  docker compose run --rm -T --no-deps --entrypoint cat init-artifacts "/keys/$key" > "$OPENSANDBOX_STATE/$key"
+done
+bash tests/accept.sh registry-policy
+bash tests/accept.sh registry-sdk

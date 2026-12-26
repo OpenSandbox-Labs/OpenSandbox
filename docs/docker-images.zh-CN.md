@@ -4,23 +4,31 @@
 
 已有 Linux 镜像时，可在 v1.5 及以上版本直接导入，生成工作区模板。如果手上只有源文件，请参阅[从 Dockerfile 构建](templates.zh-CN.md)。沙箱使用 gVisor，以 UID 1000 运行，根文件系统只读。镜像需要能在没有特权、Docker 套接字和宿主机设备的条件下启动。
 
-## 在 Worker 上启用导入
+## 配置导入策略
 
-在[用 Compose 部署](quickstart.zh-CN.md)的专用主机上确认已安装 `skopeo`、`umoci`、`patchelf`、`bubblewrap` 和 `curl`。运行 `sudo systemctl edit opensandbox-compose-worker.service`，添加以下配置。只允许租户访问可信的镜像仓库。
+从 v1.5.1 起，管理员可在管理控制台设置全局导入策略，或选择工作区覆盖部分字段。默认配置如下。
 
-```ini
-[Service]
-Environment=OPENSANDBOX_IMAGE_IMPORT=1
-Environment=OPENSANDBOX_REGISTRIES=docker.io,ghcr.io
+```json
+{
+  "enabled": true,
+  "registries": ["docker.io", "ghcr.io"],
+  "uploadGiB": 10,
+  "expandedGiB": 30,
+  "concurrency": 2,
+  "daily": 10,
+  "minFreeGiB": 5
+}
 ```
 
-在维护窗口重启 Worker。使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入列表，多项用英文逗号分隔。可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，并且能访问认证服务和镜像层下载地址。
+管理接口使用 `/admin/api/import-policy`。省略查询参数操作全局策略，添加 `?team=<工作区 ID>` 操作指定工作区。用 `GET` 查看生效值，用 `PUT` 替换该范围的全部配置。例如，工作区提交 `{"daily":20}` 后，其他字段都跟随全局设置。用 `DELETE` 清除该范围的配置，工作区恢复继承，全局恢复默认值。
 
-等下一次心跳上报后，用不限制范围的工作区密钥请求 `GET /template-imports`。检查 `enabled` 为 `true`，且 `registries` 包含目标仓库。若列表为空，说明当前工作区没有上报仓库的可用导入节点，请检查节点池授权、Worker 健康状况和环境变量。
+在[用 Compose 部署](quickstart.zh-CN.md)的主机上确认 Worker 已安装 `skopeo`、`umoci`、`patchelf`、`bubblewrap` 和 `curl`。设置 `OPENSANDBOX_IMAGE_IMPORT=0` 可强制该 Worker 退出导入，即使策略允许也不会执行。`OPENSANDBOX_REGISTRIES` 提供策略未指定仓库时的默认列表，多项用英文逗号分隔。修改环境变量后重启对应服务。
+
+使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入 `registries`，可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，能访问认证服务和镜像层下载地址。等下一次心跳后，用完整权限的工作区密钥请求 `GET /template-imports`，检查 `enabled`、`registries` 和 `policy`。若无法导入，请检查工作区的节点池权限、Worker 健康状态和可用磁盘。`minFreeGiB` 是 Worker 需预留的磁盘空间。
 
 导入默认执行镜像静态检查。若要求漏洞扫描及验签，按[构建与校验](template-builds.zh-CN.md)部署 Syft、Grype、cosign 和签名密钥，并在 Worker 上设置 `OPENSANDBOX_ATTEST=1`。不要导入含凭证的镜像，旧镜像层中也不能残留密钥。
 
-自签名仓库请把公开 CA 证书放在 Worker 的 `/etc/containers/certs.d/<主机名及端口>/ca.crt`。镜像支持未压缩或 gzip 压缩的 OCI 层，各层解压后的 tar 数据合计不能超过 4 GiB。手动重试和检查更新也会占用每天的导入次数。
+自签名仓库请把公开 CA 证书放在 Worker 的 `/etc/containers/certs.d/<主机名及端口>/ca.crt`。镜像支持未压缩或 gzip 压缩的 OCI 层，各层解压后的 tar 数据合计不能超过 `expandedGiB` 指定的上限（默认 30 GiB）。手动重试和检查更新也会占用每天的导入次数。
 
 ## 创建模板
 
@@ -46,14 +54,20 @@ with client.create(ready["templateID"]) as box:
 
 ## 上传本地镜像
 
-在导入对话框选择**本地归档**。用 `docker save` 导出单个与 Worker 架构相符的 Linux 镜像。上传上限为 256 MiB，超过时请使用镜像仓库。本地归档不能指定远端凭证或启用自动更新。
+在导入对话框选择**本地归档**。用 `docker save` 导出单个与 Worker 架构相符的 Linux 镜像。本地归档不能指定远端凭证或启用自动更新。
 
 ```bash
 docker save -o image.tar my-app:1.0
 opensandboxctl import-image my-app --archive image.tar --wait
 ```
 
-通过 HTTP 导入时，向 `POST /template-imports/upload?name=my-app` 发送原始 tar 数据，并设置 `Content-Type: application/octet-stream`。查询参数中不要包含敏感信息。导入成功后释放上传的归档，失败时最多保留 24 小时用于重试。
+控制台根据 `GET /template-imports` 返回的 `multipart` 判断是否支持分片直传。使用 S3 兼容存储时，归档大小受 `policy.uploadGiB` 限制，默认 10 GiB，可调范围为 1 到 150 GiB。请在一小时内完成上传。每片 16 MiB，最大归档共 9,600 片。预签名地址默认使用存储服务端点。如果浏览器无法访问该地址，请将 `OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT` 设为浏览器可访问的 HTTPS 地址。本机测试可用 localhost。MinIO 的 CORS 规则需允许控制台来源发起 `PUT` 并向浏览器暴露响应头 `ETag`。
+
+1. 向 `POST /template-imports/uploads` 提交 `{"name":"my-app","size":104857600}`，将 `size` 替换为文件实际字节数。其他模板参数与 `name` 同级。返回值包含 `id`、`partSize` 和有序的 `urls` 数组。
+2. 按 `partSize` 字节切片，最后一片可较短。将每片直接 `PUT` 到对应的预签名地址，不附带工作区密钥。按分片顺序保存响应头 `ETag`。
+3. 向 `POST /template-imports/uploads/{id}/complete` 提交 `{"etags":["…","…"]}`，返回导入任务。若中途取消，调用 `DELETE /template-imports/uploads/{id}`。
+
+未使用 S3 时，旧版上传接口上限为 256 MiB。向 `POST /template-imports/upload?name=my-app` 发送原始 tar 数据，并设置 `Content-Type: application/octet-stream`。查询参数中不要包含敏感信息。导入成功后释放上传的归档，失败时最多保留 24 小时用于重试。
 
 ## 通过 API 管理导入
 
@@ -81,7 +95,7 @@ opensandboxctl import-image my-app --archive image.tar --wait
 
 Worker 从 PostgreSQL 领取排队任务，解析并固定镜像摘要，转换为 OCI，检查后注入 Guest 并隔离试跑。因此 `imageDigest` 和 `sourceDigest` 可能不同。对标签设置 `autoUpdate: true` 后每小时检查更新。要精确复现版本，请在镜像仓库路径后加上 `@sha256:` 和摘要，并关闭自动更新。
 
-- **持续排队**。核对 Worker 和允许的仓库。每个工作区最多同时排队或执行两个任务，24 小时内可提交十次导入。
+- **持续排队**。核对 Worker 和允许的仓库。核对工作区排队和执行中的任务总数上限 `concurrency`，以及 24 小时内的提交上限 `daily`。
 - **拉取或扫描失败**。检查镜像路径、架构、仓库访问权限和扫描策略。不要将凭证写入镜像地址。
 - **试跑失败**。核对镜像入口命令、工作目录和就绪检查是否支持 UID 1000。临时数据写入 `/tmp`，工作文件写入 `/home/user`。
 - **初始化失败**。先核对配额、节点容量及当前模板版本，再重试。重新提交前先确认是否已经生成模板。

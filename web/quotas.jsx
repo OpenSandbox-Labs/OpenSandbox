@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Plus, Settings } from "@openai/apps-sdk-ui/components/Icon"
 import { api, useApp, useData, useListState, ops, date, fmt, contains, line, section, desc, Header, Btn, Data, Meter, Link, Menu, Table, Stats, Empty,
-  Search, Select, Text, Reason, Status, CopyText, Modal, Editor, Secret, Facts, Refresh, Tabs } from "./ui"
+  Search, Select, Text, Reason, Status, Toggle, CopyText, Modal, Editor, Secret, Facts, Refresh, Tabs } from "./ui"
 
 export const metrics = {
   sessions:"沙箱总数", active:"运行中沙箱", templates:"自定义模板", cpuCount:"运行 CPU（核）", memoryMB:"运行内存（MiB）",
@@ -157,7 +157,42 @@ function Defaults({ close }) {
       </div>}
     </Editor>
 }
+const limits={uploadGiB:"归档上限（GiB）",expandedGiB:"解压上限（GiB）",concurrency:"并发导入数",daily:"每日导入数",minFreeGiB:"磁盘预留（GiB）"}
+function ImportPolicy({close,team}){
+  const path="import-policy"+(team?"?team="+encodeURIComponent(team.id):"")
+  const source=useData(path)
+  const defaults=useData(team?"import-policy":null)
+  const title=team?"导入策略 · "+team.name:"全局导入策略"
+  if(!source.data)return <Modal title={title} close={close}><Data source={source}/></Modal>
+  if(team&&!defaults.data)return <Modal title={title} close={close}><Data source={defaults}/></Modal>
+  const initial={...source.data,registries:source.data.registries.join("\n")}
+  function save(v){
+    if(v.reset)return api(path,null,"DELETE")
+    const values={enabled:v.enabled,registries:v.registries.trim().split(/[\s,]+/).filter(Boolean)}
+    for(const key in limits)values[key]=Number(v[key])
+    // 工作区只提交差异，避免一次修改冻结其余字段的全局继承。
+    if(team)for(const key in values){
+      if(JSON.stringify(values[key])===JSON.stringify(defaults.data[key]))delete values[key]
+    }
+    return api(path,values,"PUT")
+  }
+  return <Editor {...{close,title,initial,save}} confirm="保存">
+    {(v,f)=><>
+      {team&&<>
+        <Toggle {...f("reset")}>恢复全局策略</Toggle>
+        {!v.reset&&<p className={desc}>保存后，与全局策略相同的设置将随全局策略更新。</p>}
+      </>}
+      {!v.reset&&<>
+        <Toggle {...f("enabled")}>允许导入镜像</Toggle>
+        <Text label="允许的镜像仓库" hint="每行一个仓库域名" multiline={3} {...f("registries")}/>
+        <div className={section}>{Object.entries(limits).map(([key,label])=>
+          <Text key={key} label={label} type="number" min={key==="minFreeGiB"?0:1} max={key==="uploadGiB"?150:2147483647} required {...f(key)}/>)}</div>
+      </>}
+    </>}
+  </Editor>
+}
 function Account({ row:r, close }) {
+  const {operate,open}=useApp()
   const data=useData("accounts/"+r.id+"/quota",10)
   const [tab,select]=useState("limits")
   return <Modal title={r.title} width="xl" close={close}>
@@ -166,7 +201,8 @@ function Account({ row:r, close }) {
       <Stats entries={{"24h 请求":d.day.requests,"请求 P95":d.day.p95==null?"—":fmt(d.day.p95)+" ms", "配额拒绝":d.day.rejections,服务异常:d.day.errors}}/>
       <Tabs value={tab} onChange={select} options={{limits:"当前用量",applications:"调额申请",teams:"工作区"}}/>
       {tab==="limits"?<QuotaTable data={d}/>:tab==="applications"?<Applications rows={d.applications}/>:
-        <Table rows={r.teams} columns={[["名称","name"],["标识",t=><CopyText text={t.id}/>],["创建时间",t=>date(t.created)]]}/>}
+        <Table rows={r.teams} columns={[["名称","name"],["标识",t=><CopyText text={t.id}/>],["创建时间",t=>date(t.created)],
+          operate&&["操作",t=><Link onClick={()=>open(close=><ImportPolicy close={close} team={t}/>)}>导入策略</Link>]]}/>}
     </>}</Data>
   </Modal>
 }
@@ -187,6 +223,7 @@ export function Accounts() {
   }
   return <>
     <Header title="租户与配额"><Refresh onClick={source.reload}/>
+      {operate&&<Btn onClick={()=>open(close=><ImportPolicy close={close}/>)}>全局导入策略</Btn>}
       {root && <><Btn onClick={()=>open(close=><Defaults close={close}/>)}><Settings/>默认配额</Btn><Btn primary onClick={create}><Plus/>新增租户</Btn></>}
     </Header>
     <Search value={q} onChange={setQ} placeholder="搜索租户、账号或 工作区"/>

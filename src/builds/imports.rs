@@ -1,5 +1,7 @@
 //! 工作区镜像导入。API 不持有宿主运行权限，Worker 经节点池授权后领取，试跑沿用模板构建事务。
-use super::{registry, seed};
+use super::{policy, registry, seed};
+use crate::artifact;
+mod uploads;
 use crate::{
     auth,
     gateway::Call,
@@ -12,7 +14,7 @@ use sqlx::Row;
 use std::{process::Command, time::Duration};
 
 pub fn enabled() -> bool {
-    std::env::var("OPENSANDBOX_IMAGE_IMPORT").as_deref() == Ok("1")
+    std::env::var("OPENSANDBOX_IMAGE_IMPORT").as_deref() != Ok("0")
 }
 pub fn authorize(u: &User) -> Result<()> {
     if u.owner() || (u.role == "api" && u.key_scope.is_none() && u.mcp_tools.is_none()) {
@@ -82,10 +84,18 @@ async fn credential(c: &Call, uid: Option<&str>) -> Result<V> {
 }
 
 async fn registries(c: &Call) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("SELECT DISTINCT r FROM nodes n JOIN pools p ON p.id=n.pool
-      CROSS JOIN LATERAL jsonb_array_elements_text(NULLIF(n.health#>'{placement,registries}','null')) r
-      WHERE n.mode='ready' AND p.mode='ready' AND n.heartbeat>$1 AND (p.accounts='[]'::jsonb OR p.accounts ? $2) ORDER BY r")
-      .bind(now()-15.).bind(&c.user.account).fetch_all(&c.st.db).await?)
+    let rules = policy::effective(&c.st, &c.user.team).await?;
+    if rules["enabled"] != true {
+        return Ok(vec![]);
+    }
+    let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON p.id=n.pool
+      WHERE n.mode='ready' AND p.mode='ready' AND n.heartbeat>$1 AND (p.accounts='[]'::jsonb OR p.accounts ? $2)
+      AND jsonb_typeof(n.health#>'{placement,registries}')='array')")
+      .bind(now()-15.).bind(&c.user.account).fetch_one(&c.st.db).await?;
+    if !ready {
+        return Ok(vec![]);
+    }
+    Ok(serde_json::from_value(rules["registries"].clone())?)
 }
 
 pub async fn api(c: &Call, sub: &[&str]) -> Result<V> {
@@ -96,6 +106,7 @@ pub async fn api(c: &Call, sub: &[&str]) -> Result<V> {
         ("DELETE", ["credentials", uid]) => credential(c, Some(uid)).await,
         ("GET", []) => {
             let hosts = registries(c).await?;
+            let rules = policy::effective(&c.st, team).await?;
             let jobs: Vec<V> = sqlx::query_scalar(
                 "SELECT state FROM image_imports WHERE team=$1 ORDER BY created DESC LIMIT 50",
             )
@@ -109,7 +120,7 @@ pub async fn api(c: &Call, sub: &[&str]) -> Result<V> {
                 vec![]
             };
             Ok(
-                json!({"enabled":!hosts.is_empty(),"registries":hosts,"jobs":jobs,"credentials":creds}),
+                json!({"policy":rules,"multipart":artifact::enabled(),"enabled":!hosts.is_empty(),"registries":hosts,"jobs":jobs,"credentials":creds}),
             )
         }
         ("GET", [uid]) => Ok(sqlx::query_scalar(
@@ -123,7 +134,22 @@ pub async fn api(c: &Call, sub: &[&str]) -> Result<V> {
             let tpl:String=sqlx::query_scalar("SELECT state->>'templateID' FROM image_imports WHERE team=$1 AND id=$2 AND state ? 'templateID'").bind(team).bind(uid).fetch_one(&c.st.db).await?;
             seed::memory(c, &tpl).await
         }
-        ("POST", []) => submit(c, c.body()?, false).await,
+        ("POST", []) => submit(c, c.body()?, false, None).await,
+        ("POST", ["uploads"]) if artifact::enabled() => {
+            let mut b = c.body()?;
+            let size = b
+                .as_object_mut()
+                .unwrap()
+                .remove("size")
+                .and_then(|n| n.as_u64())
+                .filter(|v| *v > 0)
+                .ok_or_else(|| Fault::bad("归档大小无效"))?;
+            submit(c, b, true, Some(size)).await
+        }
+        ("POST", ["uploads", uid, "complete"]) if artifact::enabled() => {
+            uploads::finish(c, uid, false).await
+        }
+        ("DELETE", ["uploads", uid]) if artifact::enabled() => uploads::finish(c, uid, true).await,
         ("POST", ["upload"]) => {
             if c.raw.is_empty() {
                 return Err(Fault::bad("请上传单镜像 Docker save 归档"));
@@ -139,29 +165,27 @@ pub async fn api(c: &Call, sub: &[&str]) -> Result<V> {
                     json!(v)
                 };
             }
-            submit(c, b, true).await
+            submit(c, b, true, None).await
         }
         ("POST", [uid, op @ ("retry" | "check" | "stop")]) => requeue(c, uid, op).await,
         _ => Err(Fault::absent()),
     }
 }
 
-async fn budget(tx: &mut crate::store::Tx<'_>, team: &str) -> Result<()> {
+async fn budget(tx: &mut crate::store::Tx<'_>, team: &str, rules: &V) -> Result<()> {
     sqlx::query("SELECT id FROM teams WHERE id=$1 FOR UPDATE")
         .bind(team)
         .execute(&mut **tx)
         .await?;
-    let busy:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM audit WHERE team=$1 AND ts>$2 AND (action='template.import' OR (action='template.import.action' AND detail IN ('retry','check')))) >= 10 OR (SELECT count(*) FROM image_imports WHERE team=$1 AND state->>'status' IN ('queued','building'))>=2")
-        .bind(team).bind(now()-86400.).fetch_one(&mut **tx).await?;
+    let busy:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM audit WHERE team=$1 AND ts>$2 AND (action='template.import' OR (action='template.import.action' AND detail IN ('retry','check')))) >= $3 OR (SELECT count(*) FROM image_imports WHERE team=$1 AND state->>'status' IN ('queued','building','uploading'))>=$4")
+        .bind(team).bind(now()-86400.).bind(rules["daily"].as_i64()).bind(rules["concurrency"].as_i64()).fetch_one(&mut **tx).await?;
     if busy {
-        return Err(Fault::conflict(
-            "每个工作区最多同时导入 2 个镜像，每天 10 个",
-        ));
+        return Err(Fault::conflict("已达到工作区镜像导入并发或每日配额"));
     }
     Ok(())
 }
 
-async fn submit(c: &Call, mut b: V, upload: bool) -> Result<V> {
+async fn submit(c: &Call, mut b: V, upload: bool, size: Option<u64>) -> Result<V> {
     if b.as_object()
         .ok_or_else(|| Fault::bad("需要镜像参数"))?
         .keys()
@@ -235,22 +259,35 @@ async fn submit(c: &Call, mut b: V, upload: bool) -> Result<V> {
         b["registry"] = json!(host);
         b["image"] = json!(image);
     }
+    let rules = policy::effective(&c.st, &c.user.team).await?;
+    if let Some(n) = size {
+        uploads::check_size(&rules, n)?;
+    }
     let uid = id("imp");
     let ts = now();
-    let state = json!({"id":uid,"name":title,"image":b["image"],"createdAt":ts,"status":"queued","stage":"queued","logs":["queued"],"autoUpdate":b["autoUpdate"]==true});
+    let mut state = json!({"id":uid,"name":title,"image":b["image"],"createdAt":ts,"status":"queued","stage":"queued","logs":["queued"],"autoUpdate":b["autoUpdate"]==true});
+    if size.is_some() {
+        state["status"] = json!("uploading");
+        state["stage"] = json!("uploading");
+        state["logs"] = json!(["uploading"]);
+    }
     let mut tx = c.st.db.begin().await?;
-    budget(&mut tx, &c.user.team).await?;
-    sqlx::query("INSERT INTO image_imports(id,team,actor,issuer,ip,epoch,created,spec,state,archive) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+    budget(&mut tx, &c.user.team, &rules).await?;
+    sqlx::query("INSERT INTO image_imports(id,team,actor,issuer,ip,epoch,created,spec,state,archive,upload_size) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
         .bind(&uid).bind(&c.user.team).bind(if c.user.owner(){&c.user.account}else{&c.user.actor}).bind((c.user.role=="api").then_some(&c.user.actor))
-        .bind(c.ip.to_string()).bind(c.user.epoch).bind(ts).bind(b).bind(&state).bind(upload.then_some(c.raw.as_ref())).execute(&mut *tx).await?;
+        .bind(c.ip.to_string()).bind(c.user.epoch).bind(ts).bind(b).bind(&state).bind((upload && size.is_none()).then_some(c.raw.as_ref())).bind(size.map(|n|n as i64)).execute(&mut *tx).await?;
     audit_tx(&mut tx, &c.user, "template.import", &uid, &title, &c.rid).await?;
     tx.commit().await?;
+    if let Some(n) = size {
+        return uploads::start(c, uid, n).await;
+    }
     Ok(state)
 }
 
 async fn requeue(c: &Call, uid: &str, op: &str) -> Result<V> {
+    let rules = policy::effective(&c.st, &c.user.team).await?;
     let mut tx = c.st.db.begin().await?;
-    let row=sqlx::query("SELECT spec,state,archive IS NOT NULL AS available,issuer FROM image_imports WHERE team=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT spec,state,(archive IS NOT NULL OR (upload_size IS NOT NULL AND upload_id IS NULL)) AS available,issuer FROM image_imports WHERE team=$1 AND id=$2 FOR UPDATE")
         .bind(&c.user.team).bind(uid).fetch_one(&mut *tx).await?;
     let mut state: V = row.get("state");
     let spec: V = row.get("spec");
@@ -262,6 +299,7 @@ async fn requeue(c: &Call, uid: &str, op: &str) -> Result<V> {
     if op == "stop" {
         state["autoUpdate"] = json!(false);
     } else {
+        permitted(&rules, &spec)?;
         if spec["credentialID"].is_string() && !c.user.secret_access() {
             return Err(Fault::denied());
         }
@@ -273,7 +311,7 @@ async fn requeue(c: &Call, uid: &str, op: &str) -> Result<V> {
         if !spec["registry"].is_string() && !row.get::<bool, _>("available") {
             return Err(Fault::conflict("请重新上传归档"));
         }
-        budget(&mut tx, &c.user.team).await?;
+        budget(&mut tx, &c.user.team, &rules).await?;
         state["status"] = json!("queued");
         state["stage"] = json!("queued");
         state["logs"] = json!(["queued"]);
@@ -368,12 +406,34 @@ fn install(path: &std::path::Path, uid: &str) -> anyhow::Result<String> {
         .into())
 }
 
+fn permitted(rules: &V, spec: &V) -> Result<()> {
+    if rules["enabled"] != true
+        || (spec["registry"].is_string()
+            && !rules["registries"]
+                .as_array()
+                .is_some_and(|v| v.contains(&spec["registry"])))
+    {
+        return Err(Fault::denied());
+    }
+    Ok(())
+}
+
 async fn execute(st: &Store, row: &sqlx::postgres::PgRow) -> anyhow::Result<()> {
     let uid: &str = row.get("id");
     let spec: V = row.get("spec");
     let state: V = row.get("state");
     let c = context(st, row).await?;
+    let rules = policy::effective(st, &c.user.team).await?;
+    permitted(&rules, &spec)?;
+    let size = row.get::<Option<i64>, _>("upload_size").map(|v| v as u64);
+    if let Some(n) = size {
+        uploads::check_size(&rules, n)?;
+    }
+    let reserve = rules["minFreeGiB"].as_u64().unwrap() << 30;
+    let limit = rules["expandedGiB"].as_u64().unwrap() << 30;
     let tmp = tempfile::tempdir_in(home().join(".cache"))?;
+    // 归档和转换后的 OCI 文件同时存在，解包前按实测展开量再检查水位。
+    anyhow::ensure!(crate::disk::space(tmp.path())?.1 >= reserve + size.unwrap_or(0) * 2);
     let dest = tmp.path().join("layout");
     let raw = spec["image"].as_str().unwrap().to_string();
     let pin = if spec["registry"].is_string() {
@@ -406,21 +466,30 @@ async fn execute(st: &Store, row: &sqlx::postgres::PgRow) -> anyhow::Result<()> 
                 &digest,
                 auth.as_ref().map(|(u, p)| (u.as_str(), p.as_str())),
                 &path,
+                reserve,
             )
         })
         .await??;
         pin
     } else {
         progress(st, uid, "archive", json!({})).await?;
-        let bytes: Vec<u8> = sqlx::query_scalar("SELECT archive FROM image_imports WHERE id=$1")
-            .bind(uid)
-            .fetch_one(&st.db)
-            .await?;
         let src = tmp.path().join("image.tar");
+        let pin = if let Some(n) = size {
+            format!(
+                "sha256:{}",
+                artifact::get_upload(&uploads::key(uid), &src, n).await?
+            )
+        } else {
+            let bytes: Vec<u8> =
+                sqlx::query_scalar("SELECT archive FROM image_imports WHERE id=$1")
+                    .bind(uid)
+                    .fetch_one(&st.db)
+                    .await?;
+            tokio::fs::write(&src, &bytes).await?;
+            format!("sha256:{}", digest(&bytes))
+        };
         let path = dest.clone();
         tokio::task::spawn_blocking(move || {
-            let pin = format!("sha256:{}", digest(&bytes));
-            std::fs::write(&src, bytes)?;
             registry::archive(&src, &path)?;
             Ok::<_, anyhow::Error>(pin)
         })
@@ -428,7 +497,15 @@ async fn execute(st: &Store, row: &sqlx::postgres::PgRow) -> anyhow::Result<()> 
     };
     progress(st, uid, "scan", json!({"sourceDigest":pin})).await?;
     let path = dest.clone();
-    tokio::task::spawn_blocking(move || crate::oci::scan_import(&path)).await??;
+    let expanded =
+        tokio::task::spawn_blocking(move || crate::oci::scan_import(&path, limit)).await??;
+    let latest = policy::effective(st, &c.user.team).await?;
+    permitted(&latest, &spec)?;
+    anyhow::ensure!(expanded <= latest["expandedGiB"].as_u64().unwrap() << 30);
+    anyhow::ensure!(
+        crate::disk::space(tmp.path())?.1
+            >= (latest["minFreeGiB"].as_u64().unwrap() << 30) + expanded * 2
+    );
     progress(st, uid, "inject", json!({})).await?;
     let name = uid.to_string();
     let image = tokio::task::spawn_blocking(move || install(&dest, &name)).await??;
@@ -494,16 +571,32 @@ async fn next(st: &Store) -> anyhow::Result<bool> {
     sqlx::query("UPDATE image_imports SET state=state||'{\"status\":\"failed\",\"error\":\"timeout\"}'::jsonb WHERE (state->>'status'='building' AND started<$1) OR (state->>'status'='queued' AND COALESCE(started,created)<$2)")
         .bind(ts-1900.).bind(ts-86400.).execute(&st.db).await?;
     sqlx::query("UPDATE image_imports SET archive=NULL WHERE archive IS NOT NULL AND created<$1 AND state->>'status'='failed'").bind(ts-86400.).execute(&st.db).await?;
+    // 到期跟踪只排入既有队列，避免自动更新在租户满额时额外占用构建槽位。
+    if let Some((uid,team))=sqlx::query_as::<_,(String,String)>("SELECT id,team FROM image_imports WHERE next_check<$1 AND state->>'status'='ready' ORDER BY next_check LIMIT 1").bind(ts).fetch_optional(&st.db).await?{
+        let rules=policy::effective(st,&team).await?;
+        let mut tx=st.db.begin().await?;
+        let row=sqlx::query("SELECT spec FROM image_imports WHERE id=$1 AND next_check<$2 FOR UPDATE SKIP LOCKED").bind(&uid).bind(ts).fetch_optional(&mut *tx).await?;
+        if let Some(row)=row{
+            sqlx::query("SELECT id FROM teams WHERE id=$1 FOR UPDATE").bind(&team).execute(&mut *tx).await?;
+            let count:i64=sqlx::query_scalar("SELECT count(*) FROM image_imports WHERE team=$1 AND state->>'status' IN ('queued','building','uploading')").bind(&team).fetch_one(&mut *tx).await?;
+            if permitted(&rules,&row.get("spec")).is_ok() && count<rules["concurrency"].as_i64().unwrap(){
+                sqlx::query(r#"UPDATE image_imports SET next_check=NULL,started=$2,state=state||'{"status":"queued","stage":"queued"}'::jsonb WHERE id=$1"#).bind(&uid).bind(ts).execute(&mut *tx).await?;
+            }else{
+                sqlx::query("UPDATE image_imports SET next_check=$2 WHERE id=$1").bind(&uid).bind(ts+60.).execute(&mut *tx).await?;
+            }
+        }
+        tx.commit().await?;
+    }
     let Some(row)=sqlx::query(r#"WITH pending AS (
       SELECT j.id FROM image_imports j JOIN teams t ON t.id=j.team JOIN accounts a ON a.id=t.account
       JOIN nodes n ON n.id=$1 JOIN pools p ON p.id=n.pool
-      WHERE (j.state->>'status'='queued' OR (j.next_check<$2 AND j.state->>'status'='ready'))
-      AND (j.spec->>'registry' IS NULL OR (n.health#>'{placement,registries}') ? (j.spec->>'registry'))
+      WHERE j.state->>'status'='queued'
+      AND (j.upload_size IS NULL OR $4)
       AND n.instance=$3 AND n.mode='ready' AND p.mode='ready' AND (p.accounts='[]'::jsonb OR p.accounts ? t.account)
-      AND a.enabled AND NOT a.blocked AND t.enabled ORDER BY j.next_check NULLS FIRST,j.created LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
+      AND a.enabled AND NOT a.blocked AND t.enabled ORDER BY j.created LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
       UPDATE image_imports j SET state=(state-'error')||'{"stage":"resolve","status":"building","logs":["queued","resolve"]}'::jsonb,
-      started=$2,next_check=NULL FROM pending WHERE j.id=pending.id RETURNING j.id,j.team,j.actor,j.issuer,j.ip,j.epoch,j.state,j.spec"#)
-      .bind(&st.node).bind(ts).bind(&st.instance).fetch_optional(&st.db).await? else{return Ok(false)};
+      started=$2,next_check=NULL FROM pending WHERE j.id=pending.id RETURNING j.id,j.team,j.actor,j.issuer,j.ip,j.epoch,j.state,j.spec,j.upload_size"#)
+      .bind(&st.node).bind(ts).bind(&st.instance).bind(artifact::enabled()).fetch_optional(&st.db).await? else{return Ok(false)};
     let uid: &str = row.get("id");
     let ok = matches!(
         tokio::time::timeout(Duration::from_secs(1800), execute(st, &row)).await,
@@ -516,7 +609,14 @@ async fn next(st: &Store) -> anyhow::Result<bool> {
     Ok(true)
 }
 pub async fn consume(st: Store) {
+    let mut cleanup = 0.;
     loop {
+        if artifact::enabled() && now() > cleanup {
+            cleanup = now() + 60.;
+            if uploads::cleanup(&st).await.is_err() {
+                eprintln!("导入暂存清理将在下轮重试");
+            }
+        }
         match next(&st).await {
             Ok(true) => continue,
             Ok(false) => {}

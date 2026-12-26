@@ -271,12 +271,12 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
 }
 
 // 先检查用户镜像的全部层，再交给 umoci 解包。限制累计解压大小，避免小归档耗尽节点空间。
-pub(crate) fn scan_import(root: &Path) -> Result<()> {
+pub(crate) fn scan_import(root: &Path, limit: u64) -> Result<u64> {
     use io::Read;
     let digest = validate(root, layout::architecture())?;
     let manifest: Value =
         serde_json::from_slice(&fs::read(root.join("blobs/sha256").join(digest))?)?;
-    let mut remaining = 4_u64 << 30;
+    let mut remaining = limit;
     let safe = |path: &Path| {
         path.components().all(|p| {
             matches!(
@@ -318,7 +318,7 @@ pub(crate) fn scan_import(root: &Path) -> Result<()> {
         remaining = stream
             .limit()
             .checked_sub(1)
-            .context("镜像解压超过 4 GiB")?;
+            .context("镜像超过工作区解压上限")?;
     }
-    Ok(())
+    Ok(limit - remaining)
 }

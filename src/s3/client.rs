@@ -144,25 +144,12 @@ pub(crate) struct Signer<'a> {
     pub secret: &'a str,
 }
 impl Signer<'_> {
-    pub fn authorization(
-        &self,
-        method: &Method,
-        path: &str,
-        query: &str,
-        headers: &std::collections::BTreeMap<&str, &str>,
-    ) -> String {
-        let Self {
-            region,
-            access,
-            secret,
-        } = *self;
-        let timestamp = headers["x-amz-date"];
-        let payload = headers["x-amz-content-sha256"];
+    // 普通请求和预签名分片共用 SigV4 密钥派生，仅规范请求不同。
+    pub(crate) fn signature(&self, timestamp: &str, request: &str) -> String {
         let day = &timestamp[..8];
+        let region = self.region;
+        let secret = self.secret;
         let scope = format!("{day}/{region}/s3/aws4_request");
-        let names = headers.keys().copied().collect::<Vec<_>>().join(";");
-        let canonical: String = headers.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-        let request = format!("{method}\n{path}\n{query}\n{canonical}\n{names}\n{payload}");
         let message = format!(
             "AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{}",
             digest(request)
@@ -170,7 +157,25 @@ impl Signer<'_> {
         let date_key = mac(format!("AWS4{}", secret).as_bytes(), day);
         let region_key = mac(&date_key, region);
         let signing_key = mac(&mac(&region_key, "s3"), "aws4_request");
-        let signature = hex::encode(mac(&signing_key, &message));
+        hex::encode(mac(&signing_key, &message))
+    }
+
+    pub fn authorization(
+        &self,
+        method: &Method,
+        path: &str,
+        query: &str,
+        headers: &std::collections::BTreeMap<&str, &str>,
+    ) -> String {
+        let Self { region, access, .. } = *self;
+        let timestamp = headers["x-amz-date"];
+        let payload = headers["x-amz-content-sha256"];
+        let day = &timestamp[..8];
+        let scope = format!("{day}/{region}/s3/aws4_request");
+        let names = headers.keys().copied().collect::<Vec<_>>().join(";");
+        let canonical: String = headers.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
+        let request = format!("{method}\n{path}\n{query}\n{canonical}\n{names}\n{payload}");
+        let signature = self.signature(timestamp, &request);
         format!(
             "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={names}, Signature={signature}",
             access

@@ -5,6 +5,9 @@ if (process.env.OPENSANDBOX_IMPORT_CONTRACT === "1") {
   const job = await client.importImage("py", "python:3.12-slim", { prewarm: 1 });
   assert.equal((await client.waitImport(job.id)).templateID, "tpl-one");
   assert.equal((await client.uploadImage("local", Buffer.from([0,255]))).id, "imp-two");
+  const upload = () => client.uploadImage("parts", Buffer.from([0,255,128]), {prewarm: 1});
+  assert.equal((await upload()).id, "imp-three");
+  await assert.rejects(upload());
 }
 if (process.env.OPENSANDBOX_TEST_ARCHIVE) {
   const { readFileSync } = await import("node:fs");

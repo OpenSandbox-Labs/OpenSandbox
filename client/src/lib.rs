@@ -252,9 +252,19 @@ impl Client {
         archive: Vec<u8>,
         options: Value,
     ) -> Result<Reply> {
-        // 发送前校验网关上限，避免上传中途断开。
-        if archive.is_empty() || archive.len() > 256 << 20 {
-            return Err(Error::local("input", "请提供不超过 256 MiB 的非空归档"));
+        self.upload_reader(name, archive.len() as u64, archive.as_slice(), options)
+            .await
+    }
+
+    pub async fn upload_reader(
+        &self,
+        name: &str,
+        size: u64,
+        mut archive: impl std::io::Read,
+        mut options: Value,
+    ) -> Result<Reply> {
+        if size == 0 {
+            return Err(input("请提供非空归档"));
         }
         // 查询参数不传密码、镜像凭证和初始化脚本。
         let mut req = self
@@ -272,11 +282,82 @@ impl Client {
             }
             req = req.query(&[(k, v)]);
         }
-        json_request(
-            req.header("content-type", "application/octet-stream")
-                .body(archive),
+        let read_error = |_| Error::local("io", "无法读取归档");
+        if self.imports().await?.data["multipart"] != true {
+            if size > 256 << 20 {
+                return Err(input("网关归档不能超过 256 MiB"));
+            }
+            let mut bytes = vec![0; size as usize];
+            archive.read_exact(&mut bytes).map_err(read_error)?;
+            return json_request(
+                req.header("content-type", "application/octet-stream")
+                    .body(bytes),
+            )
+            .await;
+        }
+        options["name"] = json!(name);
+        options["size"] = json!(size);
+        let plan = json_request(
+            self.control(Method::POST, "template-imports/uploads")
+                .json(&options),
         )
-        .await
+        .await?
+        .data;
+        let id = plan["id"]
+            .as_str()
+            .filter(|s| safe_id(s))
+            .ok_or_else(protocol)?;
+        let path = format!("template-imports/uploads/{id}");
+        let result = async {
+            let part = plan["partSize"]
+                .as_u64()
+                .filter(|v| (1..=256 << 20).contains(v))
+                .ok_or_else(protocol)?;
+            let urls = plan["urls"]
+                .as_array()
+                .filter(|urls| urls.len() as u64 == size.div_ceil(part))
+                .ok_or_else(protocol)?;
+            let mut etags = Vec::new();
+            let mut remaining = size;
+            for url in urls {
+                // CLI 每次只读一个分片，直接 PUT 不携带网关认证头，也不跟随重定向。
+                let mut bytes = vec![0; remaining.min(part) as usize];
+                archive.read_exact(&mut bytes).map_err(read_error)?;
+                remaining -= bytes.len() as u64;
+                let target =
+                    Url::parse(url.as_str().ok_or_else(protocol)?).map_err(|_| protocol())?;
+                if !target.username().is_empty() || target.password().is_some() {
+                    return Err(protocol());
+                }
+                let res = self
+                    .http
+                    .put(target)
+                    .body(bytes)
+                    .send()
+                    .await
+                    .map_err(Error::transport)?;
+                if !res.status().is_success() {
+                    return Err(Error::local("storage", "归档分片上传失败"));
+                }
+                let tag = res
+                    .headers()
+                    .get("etag")
+                    .and_then(|v| v.to_str().ok())
+                    .filter(|v| !v.is_empty())
+                    .ok_or_else(protocol)?;
+                etags.push(tag.to_owned());
+            }
+            json_request(
+                self.control(Method::POST, &format!("{path}/complete"))
+                    .json(&json!({"etags":etags})),
+            )
+            .await
+        }
+        .await;
+        if result.is_err() {
+            let _ = json_request(self.control(Method::DELETE, &path)).await;
+        }
+        result
     }
     pub async fn import_job(&self, id: &str, action: Option<&str>) -> Result<Reply> {
         if !safe_id(id) {

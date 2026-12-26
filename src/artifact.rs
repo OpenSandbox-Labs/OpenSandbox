@@ -1,11 +1,13 @@
 //! 系统制品只使用部署方指定的桶，禁止沿用租户上传授权。
 mod gc;
+mod multipart;
 use crate::{
     model::digest,
     s3::client::{Signer, encode, valid_key},
     store,
 };
 use anyhow::{Result, ensure};
+pub use multipart::*;
 use reqwest::{Method, RequestBuilder, Url};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env, future::Future, path::Path, time::Duration};
@@ -93,12 +95,18 @@ pub async fn put_async(key: &str, path: &Path) -> Result<String> {
 pub async fn get_async(key: &str, path: &Path, sha: &str) -> Result<()> {
     get_limited_async(key, path, sha, u64::MAX).await
 }
-pub async fn get_limited_async(
+pub async fn get_limited_async(key: &str, path: &Path, sha: &str, remaining: u64) -> Result<()> {
+    download(key, path, Some(sha), remaining).await.map(|_| ())
+}
+pub async fn get_upload(key: &str, path: &Path, size: u64) -> Result<String> {
+    download(key, path, None, size).await
+}
+async fn download(
     key: &str,
     path: &Path,
-    sha: &str,
+    expected: Option<&str>,
     mut remaining: u64,
-) -> Result<()> {
+) -> Result<String> {
     let mut res = request(Method::GET, key, &digest([]))?.send().await?;
     ensure!(res.status() == 200, "下载制品失败 {}", res.status());
     // 下载中断或错版时不能替换上一次已验证的缓存。
@@ -113,11 +121,16 @@ pub async fn get_limited_async(
         hash.update(&chunk);
         file.write_all(&chunk).await?;
     }
-    ensure!(hex::encode(hash.finalize()) == sha, "制品 SHA-256 校验失败");
+    let sha = hex::encode(hash.finalize());
+    if let Some(expected) = expected {
+        ensure!(sha == expected, "制品 SHA-256 校验失败");
+    } else {
+        ensure!(remaining == 0, "上传归档长度不符");
+    }
     file.flush().await?;
     file.sync_all().await?;
     tmp.persist(path)?;
-    Ok(())
+    Ok(sha)
 }
 pub async fn exists_async(key: &str) -> Result<bool> {
     let status = request(Method::HEAD, key, &digest([]))?
