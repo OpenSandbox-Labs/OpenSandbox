@@ -17,19 +17,19 @@
 </nav></header>
 <main>
 <section class="hero">
-<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.5.1"><i></i> v1.5.1 <span>↗</span></a>
+<div><a class="version" href="https://github.com/OpenSandbox-Labs/OpenSandbox/releases/tag/v1.6.0"><i></i> v1.6.0 <span>↗</span></a>
 <h1>OpenSandbox — <span>A self-hosted, <em>serverless</em> sandbox runtime for AI agents.</span></h1>
 <p>Run code on your Linux hosts. Scale each session with demand and resume work from an encrypted checkpoint.</p>
 <div class="actions"><a class="primary" href="#start">Get started <span>→</span></a><a href="./docs/quickstart.html">Read the docs ↗</a></div></div>
 <figure><a href="./docs/architecture/"><img src="./docs/overview.svg" alt="OpenSandbox control plane, shared state, Linux workers and observability"></a></figure>
 </section>
 <section id="features"><h2 id="runtime">Core features</h2>
-<div class="measure"><strong>42.9 ms</strong><div><b>Median warm start</b><p>In 12 serial rounds on one gVisor host, warm creation took 74.7 ms at P95. Median time from SDK create to first output was 100 ms. Timings exclude pool preparation. <a href="./docs/benchmarks.html">Reproduce the test ↗</a> · <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json">Raw samples ↗</a></p></div></div>
+<div class="measure"><strong>42.9 ms</strong><div><b>Median warm creation · v1.4</b><p>In 12 serial rounds on one gVisor host, warm creation took 74.7 ms at P95. Median time from SDK create to first output was 100 ms. Timings exclude pool preparation. <a href="./docs/benchmarks.html">Reproduce the test ↗</a> · <a href="https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/local.json">Raw samples ↗</a></p></div></div>
 <div class="features">
 <article><svg viewBox="0 0 32 32"><path d="M4 9h24v18H4zM8 5h16M10 15l4 4-4 4m8 0h5"/></svg><h3><a href="./docs/implementation/#topic-request">E2B-compatible APIs <span aria-hidden="true">↗</span></a></h3><p>Run commands, stream output and move files with the E2B SDK. Keep interpreter variables across turns.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M5 26V15m7 11V6m7 20V12m7 14V3"/></svg><h3><a href="./docs/implementation/runtime.html#topic-scaling">Serverless scaling <span aria-hidden="true">↗</span></a></h3><p>Set CPU and memory bounds. Workers adjust resources locally as load changes and reclaim idle memory.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M4 12a13 13 0 1 1 1 11M4 4v8h8m2 0v9m5-9v9"/></svg><h3><a href="./docs/implementation/runtime.html#topic-checkpoint">Pause and resume <span aria-hidden="true">↗</span></a></h3><p>Freeze a session during short waits. For longer breaks, checkpoint memory and files, release compute and reconnect by ID.</p></article>
-<article><svg viewBox="0 0 32 32"><path d="m4 10 12-6 12 6-12 6zM4 16l12 6 12-6M4 22l12 6 12-6"/></svg><h3><a href="./docs/lazy.html#topic-layers">OCI templates <span aria-hidden="true">↗</span></a></h3><p>Enable <a href="./docs/docker-images.html">Docker image imports</a> for workspace owners and unrestricted workspace keys. Pin tags to digests, run setup commands and check readiness.</p></article>
+<article><svg viewBox="0 0 32 32"><path d="m4 10 12-6 12 6-12 6zM4 16l12 6 12-6M4 22l12 6 12-6"/></svg><h3><a href="./docs/lazy.html#topic-layers">OCI templates <span aria-hidden="true">↗</span></a></h3><p>Import <a href="./docs/docker-images.html">Docker images</a>, share verified layers across workers and read EROFS blocks on demand. Refill warm pools from recent traffic.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="m4 8 12-6 12 6v14l-12 7-12-7zM4 8l12 7 12-7M16 15v14"/></svg><h3><a href="./docs/architecture/#topic-isolation">gVisor isolation <span aria-hidden="true">↗</span></a></h3><p>Run agent code behind a userspace kernel on Linux. Each sandbox gets a private workspace without requiring KVM.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M16 3 5 7v8q0 9 11 14 11-5 11-14V7zM11 15l4 4 7-8"/></svg><h3><a href="./docs/architecture/#topic-credentials">Credential injection <span aria-hidden="true">↗</span></a></h3><p>Scope outbound access by destination. The proxy adds credentials to matching requests so keys stay outside agent code.</p></article>
 <article><svg viewBox="0 0 32 32"><path d="M4 8a12 5 0 1 0 24 0a12 5 0 1 0-24 0v16a12 5 0 0 0 24 0V8M4 16a12 5 0 0 0 24 0"/></svg><h3><a href="./docs/architecture/#topic-recovery">Cross-host recovery <span aria-hidden="true">↗</span></a></h3><p>Store encrypted checkpoints in S3-compatible storage. A compatible worker can restore a session after host failure.</p></article>
@@ -55,11 +55,11 @@ console.log('Total:', total)</textarea>
 <script type="module" src="playground.js"></script>
 <section id="start"><div><h2>Quickstart</h2><p>Install Docker Compose services and a prebuilt gVisor worker on Ubuntu 24.04 x86-64. Choose Python, Node.js, Java, Go or Chromium.</p><a class="more" href="./docs/quickstart.html">Deployment guide ↗</a> · <a class="more" href="./docs/quickstart.html#run-the-sdk-example">Create an API key ↗</a></div>
 <div class="terminal"><div class="tabs"><button aria-pressed="true">Install</button><button aria-pressed="false">First login</button><button aria-pressed="false">E2B SDK</button><button class="copy" aria-live="polite">Copy</button></div>
-<pre><code>curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.5.1/deploy/install-release.sh | sudo bash -s -- install v1.5.1</code></pre>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.6.0/deploy/install-release.sh | sudo bash -s -- install v1.6.0</code></pre>
 <pre hidden><code>sudo opensandbox-release admin
 # Open the private link and save your workspace API key.</code></pre>
 <pre hidden><code># On the client with Node.js 22+ and port 18789 forwarded
-git clone --branch v1.5.1 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
+git clone --branch v1.6.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
 cd OpenSandbox
 read -rsp "Workspace API key: " E2B_API_KEY &amp;&amp; echo
 export E2B_API_KEY

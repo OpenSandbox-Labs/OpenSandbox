@@ -73,6 +73,7 @@ pub fn node_limits() -> V {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Change {
     Create,
+    Claim,
     Wake,
     Live,
     Paused,
@@ -116,7 +117,8 @@ async fn select(
     // 创建、恢复按整机计入滚动窗口，运行中扩容只记新增核数，暂停时改规格推迟到恢复。
     let (growth, memory_growth, disk_growth) = match change {
         Change::Create | Change::Wake => (target.cpu, target.memory, target.disk),
-        Change::Paused => (0., 0, 0),
+        // 领取只接受已锁定且预留量完全相同的槽位，仍按目标规格复核账号和节点额度。
+        Change::Claim | Change::Paused => (0., 0, 0),
         Change::Live => {
             let (cpu, memory, disk): (f64, i64, i64) = sqlx::query_as(
                 "SELECT cpu,memory_mb,disk_mb FROM sessions WHERE id=$1 AND team=$2",
@@ -187,7 +189,11 @@ async fn select(
     let mut rejection = Fault::capacity();
     let mut missing_runtime = false;
     loop {
-        let nodes: Vec<String> = sqlx::query_scalar(&format!(
+        // 预热领取、恢复和变配已有唯一目标，直接进入带锁准入。指定镜像时仍需筛选缓存。
+        let nodes: Vec<String> = if let Some(node) = pin.filter(|_| image_filter.is_none()) {
+            vec![node.to_owned()]
+        } else {
+            sqlx::query_scalar(&format!(
         "SELECT n.id {eligible}
         AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6)
         AND ($11::text[] IS NULL OR n.id=ANY($11))
@@ -205,7 +211,8 @@ async fn select(
     .bind(image_filter)
     .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref())
     .fetch_all(&mut **tx)
-    .await?;
+    .await?
+        };
         // 首轮不等待其他副本正在预留的节点。只对跳过的节点再阻塞重验，避免把瞬时锁竞争误报为售罄。
         let mut pending: std::collections::VecDeque<_> = nodes
             .into_iter()
@@ -236,11 +243,17 @@ async fn select(
                 rejection.metric = Some("memoryMB".into());
                 continue;
             }
-            let (running,c,m,d):(i64,f64,i64,i64)=sqlx::query_as(
+            // 获得节点锁之后再取新快照，同时读取节点占用和池内压力，避免等待锁期间漏算已提交的预留。
+            let (running,c,m,d,pressure):(i64,f64,i64,i64,f64)=sqlx::query_as(
             "SELECT count(*) FILTER (WHERE active),coalesce(sum(cpu),0),coalesce(sum(memory_mb),0)::bigint,
-            coalesce(sum(disk_mb) FILTER (WHERE active),0)::bigint
+            coalesce(sum(disk_mb) FILTER (WHERE active),0)::bigint,
+            (SELECT coalesce(max(greatest(
+                (health#>>'{placement,pressurePercent10s,cpu}')::float8,
+                (health#>>'{placement,pressurePercent10s,memory}')::float8,
+                (health#>>'{placement,pressurePercent10s,io}')::float8)),0)
+                FROM nodes WHERE pool=$3 AND heartbeat>$4)
             FROM sessions WHERE node=$1 AND id<>$2 AND state<>'deleted' AND (active OR doc->'cfg' ? 'autoscaling')")
-            .bind(&node).bind(sid).fetch_one(&mut **tx).await?;
+            .bind(&node).bind(sid).bind(&pool_id).bind(now()-15.).fetch_one(&mut **tx).await?;
             let free = health["storageFree"].as_u64().unwrap_or_default();
             if live_request && running as f64 >= allowed(&cap, "active") {
                 rejection.metric = Some("active".into());
@@ -254,17 +267,6 @@ async fn select(
                 continue;
             }
             // 预留比例应用于超卖后的额度，真实资源下界和租户配额始终独立执行。
-            let pressure: f64 = sqlx::query_scalar(
-                "SELECT coalesce(max(greatest(
-                (health#>>'{placement,pressurePercent10s,cpu}')::float8,
-                (health#>>'{placement,pressurePercent10s,memory}')::float8,
-                (health#>>'{placement,pressurePercent10s,io}')::float8)),0)
-                FROM nodes WHERE pool=$1 AND heartbeat>$2",
-            )
-            .bind(&pool_id)
-            .bind(now() - 15.)
-            .fetch_one(&mut **tx)
-            .await?;
             let cap = crate::pools::effective_limits(&cap, &adaptive(&ratios, pressure));
             let factor = if change == Change::Create {
                 (100. - allowed(&cap, "reservePercent")) / 100.
@@ -501,7 +503,7 @@ pub async fn change(
             s.finish_resize("deferred", None);
             ("paused", "resize_paused")
         }
-        Change::Create => unreachable!(),
+        Change::Create | Change::Claim => unreachable!(),
     };
     Store::transition(&mut tx, s, state, event, rid, 0).await?;
     tx.commit().await?;

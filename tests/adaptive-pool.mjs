@@ -32,17 +32,29 @@ try {
   history.push(ids.pop())
   await owner.remove(history[2])
   for(const id of history)assert.match(id,/^rl-[a-f0-9]{20}$/)
-  execFileSync('psql',['-XqAt','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p',port,'-U','opensandbox','opensandbox'],{
+  const replay=ages=>execFileSync('psql',['-XqAt','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p',port,'-U','opensandbox','opensandbox'],{
     input:'SET search_path TO '+ns+'; '+history.map((id,i)=>
-      `UPDATE sessions SET created=extract(epoch FROM now())-${(i===2?5:i+1)*300}+55 WHERE id='${id}' AND state='deleted';`).join(' '),
+      `UPDATE sessions SET created=extract(epoch FROM now())-${ages[i]} WHERE id='${id}' AND state='deleted';`).join(' '),
     env:{PATH:process.env.PATH,PGPASSWORD:readFileSync(state+'/pg-user','utf8').trim()}
   })
+  replay([245,545,1445])
   await owner.ui(warm,{minIdle:0,maxIdle:2,demandWindowSeconds:60,predictionPeriodSeconds:300,ttlSeconds:180})
   const predicted=await wait(1)
   const stopped=await owner.ui(warm+'/scale',{expectedRule:predicted.rule.id,expectedRevision:predicted.rule.revision,replicas:0})
   assert.equal(stopped.rule.predictionPeriodSeconds,undefined)
   await wait(0)
-  console.log('PASS 创建量触发 0→2→0、在用实例保留、手动覆盖、周期预测')
+  const adaptive={minIdle:0,maxIdle:2,demandWindowSeconds:60,historyWindows:3,ttlSeconds:180}
+  for(const invalid of [{historyWindows:3},{...adaptive,historyWindows:2},{...adaptive,historyWindows:13}])
+    await assert.rejects(owner.ui(warm,invalid),{status:400})
+  // 近期没有创建，但历史窗口为 [2,1,0]，应保留一个空位。低谷 [0,0,2] 不因孤立突发继续占用配额。
+  replay([70,70,130])
+  await owner.ui(warm,adaptive)
+  await wait(1)
+  replay([190,190,250])
+  const low=await wait(0)
+  const fixed=await owner.ui(warm+'/scale',{expectedRule:low.rule.id,expectedRevision:low.rule.revision,replicas:0})
+  assert.equal(fixed.rule.historyWindows,undefined)
+  console.log('PASS 创建量触发 0→2→0、在用实例保留、手动覆盖、周期预测、历史频率补池和低谷回收')
 } finally {
   await Promise.all(ids.map(id=>owner.remove(id)))
   await owner.ui(path,undefined,'DELETE')

@@ -22,5 +22,11 @@ docker compose run --rm -T --no-deps -e BUCKET="$OPENSANDBOX_ARTIFACT_BUCKET" in
 for key in artifact-access artifact-secret; do
   docker compose run --rm -T --no-deps --entrypoint cat init-artifacts "/keys/$key" > "$OPENSANDBOX_STATE/$key"
 done
+if [[ ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then
+  export OPENSANDBOX_LAZY_DIR="$OPENSANDBOX_STATE/share"
+  bash tests/accept.sh lazy-sdk
+  unset OPENSANDBOX_LAZY_DIR
+fi
+bash tests/accept.sh image-cache
 bash tests/accept.sh registry-policy
 bash tests/accept.sh registry-sdk

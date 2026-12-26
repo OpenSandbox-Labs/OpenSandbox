@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {execFile,execFileSync} from 'node:child_process'
 import {randomBytes,createHash} from 'node:crypto'
-import {mkdtempSync,readFileSync,writeFileSync,statSync,rmSync,mkdirSync} from 'node:fs'
+import {mkdtempSync,readFileSync,writeFileSync,statSync,rmSync,mkdirSync,renameSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -75,6 +75,25 @@ try{
   assert.equal(statSync(join(tmp,'worker/images',third.id,'large')).ino,third.root)
   rmSync(join(tmp,'worker/images',third.id),{recursive:true})
   await version('v2','fourth')
+  // 新 Worker 只有只读缓存入口。故意破坏对端基础层后，必须单独回源该层。
+  const source=join(tmp,'peer'),worker=join(tmp,'worker')
+  renameSync(worker,source)
+  const peerEnv={...process.env,IMAGE_TRANSFER_ROOT:tmp,IMAGE_TRANSFER_ID:third.id,OPENSANDBOX_STATE:tmp,
+    OPENSANDBOX_BLOB_PEERS:join(source,'oci-blobs'),OPENSANDBOX_ARTIFACT_ENDPOINT:'http://127.0.0.1:'+server.address().port}
+  delete peerEnv.OPENSANDBOX_CONFIG_DIR
+  const base=json(join(layout,'blobs/sha256',third.id)).layers[0].digest.slice(7)
+  for(const broken of [false,true]){
+    rmSync(worker,{recursive:true,force:true})
+    if(broken) {
+      const path=join(source,'oci-blobs/sha256',base)
+      writeFileSync(path,Buffer.alloc(statSync(path).size))
+    }
+    events.length=0
+    await promisify(execFile)('cargo',['test','--locked','--bin','opensandbox','incremental::tests::transfer_fixture','--','--ignored'],{env:peerEnv})
+    assert.deepEqual(events.filter(([op])=>op==='GET').map(e=>e[1]).sort(),(broken?[third.id,base]:[third.id]).sort())
+    assert.deepEqual(readFileSync(join(worker,'images',third.id,'large')),readFileSync(join(data,'large')))
+  }
+  console.log('PASS 跨 Worker 复用已验证层，损坏层独立回源')
   console.log('PASS 独立 Worker 相同层链复用 inode、不同层链隔离、删除和陈旧索引回退')
 }finally{
   server.close()

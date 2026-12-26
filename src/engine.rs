@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wait_timeout::ChildExt;
+mod prefetch;
 mod seed;
 mod transparent;
 
@@ -460,6 +461,7 @@ impl Engine {
         self.cold_start(s)
     }
     fn cold_start(&self, s: &Session) -> Result<()> {
+        let sampling = prefetch::start(&self.cache, &s.cfg.image);
         let _spec = self.configure(s)?;
         disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
         let bundle = format!("--bundle={}", self.bundle(&s.id).display());
@@ -483,7 +485,11 @@ impl Engine {
         {
             return Err(Fault::worker("隔离浏览器未就绪"));
         }
-        self.initialize(s)
+        self.initialize(s)?;
+        if let Some(done) = sampling {
+            let _ = done.send(());
+        }
+        Ok(())
     }
     pub fn initialize(&self, s: &Session) -> Result<()> {
         let command = |op: &str, cmd: &str| {

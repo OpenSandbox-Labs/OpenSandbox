@@ -67,9 +67,15 @@ pub(crate) async fn manage_body(c: &Call, uid: &str, b: V, enabled: bool) -> Res
         if b.get("predictionPeriodSeconds").is_some() && !b["demandWindowSeconds"].is_number() {
             return Err(Fault::bad("周期预测需要指定需求窗口"));
         }
+        if b.get("historyWindows").is_some() && !b["demandWindowSeconds"].is_number() {
+            return Err(Fault::bad("历史需求预测需要指定需求窗口"));
+        }
         if let Some(window) = b.get("demandWindowSeconds") {
             let window = int(window, 60, 10, 600)?;
             row["prewarm"]["demandWindowSeconds"] = json!(window);
+            if let Some(history) = b.get("historyWindows") {
+                row["prewarm"]["historyWindows"] = json!(int(history, -1, 3, 12)?);
+            }
             if let Some(period) = b.get("predictionPeriodSeconds") {
                 // 历史预测窗口与最近一次创建窗口不能重叠。
                 row["prewarm"]["predictionPeriodSeconds"] =
@@ -166,6 +172,7 @@ pub async fn scale(c: &Call, uid: &str) -> Result<V> {
     if rule["replicas"] != target || rule.get("demandWindowSeconds").is_some() {
         // 人工指定目标后停止自动补池，避免下一轮覆盖值班人员的决定。
         rule.as_object_mut().unwrap().remove("demandWindowSeconds");
+        rule.as_object_mut().unwrap().remove("historyWindows");
         rule.as_object_mut()
             .unwrap()
             .remove("predictionPeriodSeconds");
@@ -310,6 +317,8 @@ pub async fn take(
     {
         return Ok(None);
     }
+    // 在锁定空位时核对实际预留列，弹性实例按上限匹配，领取无需另查资源差额。
+    let held = cfg.reserved_shape();
     let doc:Option<V>=sqlx::query_scalar("SELECT s.doc FROM sessions s JOIN objects o ON o.id=s.template AND o.team=s.team
         WHERE s.team=$1 AND s.account=$2 AND s.template=$3 AND s.state='warm' AND s.doc->'cfg'->>'build'=$4
         AND s.doc->'cfg'->>'warm'=o.data->'prewarm'->>'id' AND o.data->>'build'=$4
@@ -317,18 +326,20 @@ pub async fn take(
         AND s.doc->'cfg'->'shape'=$6 AND s.doc->'cfg'->'network'=$7
         AND s.doc->'cfg'->>'image'=$8 AND ($9::text IS NULL OR s.doc->'cfg'->>'pool'=$9)
         AND s.doc->'cfg'->>'edition'=$10 AND s.doc->'cfg'->'autoscaling' IS NOT DISTINCT FROM $11::jsonb
+        AND s.active AND s.cpu=$12 AND s.memory_mb=$13 AND s.disk_mb=$14
         ORDER BY s.changed LIMIT 1 FOR SHARE OF o SKIP LOCKED FOR UPDATE OF s SKIP LOCKED")
         .bind(&u.team).bind(&u.account).bind(&cfg.template).bind(&cfg.build).bind(now()).bind(cfg.shape.value())
         .bind(&cfg.network).bind(&cfg.image).bind(&cfg.pool).bind(&cfg.edition)
-        .bind(cfg.autoscaling.map(|policy| json!(policy))).fetch_optional(&mut **tx).await?;
+        .bind(cfg.autoscaling.map(|policy| json!(policy)))
+        .bind(held.cpu).bind(held.memory).bind(held.disk).fetch_optional(&mut **tx).await?;
     let Some(doc) = doc else { return Ok(None) };
     let mut s: Session = serde_json::from_value(doc)?;
     // 按原节点和资源池复核准入。槽位已扣过资源和创建速率，不重复扣额。
     let alloc = match scheduler::reserve(
         tx,
         (&u.account, &u.team),
-        cfg.reserved_shape(),
-        Change::Live,
+        held,
+        Change::Claim,
         &s.id,
         Some(&s.node),
         s.cfg.pool.as_deref(),
@@ -376,18 +387,21 @@ pub async fn reclaim(st: &Store, template: Option<&str>, node: Option<&str>) -> 
 
 pub async fn maintain(st: &Store) -> Result<()> {
     // 按本版本窗口内真实创建数估计空闲需求。排除构建与补池自身，避免正反馈。
-    // 第 0 窗口统计近期需求，前三周期取未来同一时段的中位数，单次突发不触发周期补池。
+    // k=0 响应近期峰值，k<0 以此前连续窗口的下中位数跨过短暂空档，低谷占多数后自然缩池。
+    // k>0 仍独立预测前三周期同一时段的需求，空窗口也计入中位数。
     // 仅锁需要变化的规则，多个 Worker 共享同一目标和修订号。
     sqlx::query("WITH changes AS (
         SELECT o.team,o.id,goal.n FROM objects o
         CROSS JOIN LATERAL (SELECT o.data->'prewarm' AS r) p
         CROSS JOIN LATERAL (SELECT (r->>'demandWindowSeconds')::int AS span,
+            coalesce((r->>'historyWindows')::int,0) AS history,
             (r->>'predictionPeriodSeconds')::int AS period) settings
         CROSS JOIN LATERAL (
             SELECT greatest((r->>'minIdle')::int, max(n) FILTER (WHERE k=0),
+                percentile_disc(0.5) WITHIN GROUP (ORDER BY n) FILTER (WHERE k<0),
                 percentile_disc(0.5) WITHIN GROUP (ORDER BY n) FILTER (WHERE k>0)) AS n
-            FROM generate_series(0,CASE WHEN period IS NULL THEN 0 ELSE 3 END) AS cycles(k)
-            CROSS JOIN LATERAL (SELECT $1::float8 - CASE WHEN k=0 THEN span ELSE k*period END AS lo) bounds
+            FROM generate_series(-history,CASE WHEN period IS NULL THEN 0 ELSE 3 END) AS cycles(k)
+            CROSS JOIN LATERAL (SELECT $1::float8 - CASE WHEN k<=0 THEN (1-k)*span ELSE k*period END AS lo) bounds
             CROSS JOIN LATERAL (
                 SELECT count(*) AS n FROM (
                     SELECT 1 FROM sessions s WHERE s.team=o.team AND s.template=o.id

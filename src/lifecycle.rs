@@ -192,7 +192,7 @@ impl Worker {
             crate::filetools::check_link(&self.st, &s, link).await?;
         }
         match j.op.as_str() {
-            "start" => self.start(&mut s, rid).await?,
+            "start" => self.start(&mut s, rid, queue_ms).await?,
             "pause" if args["mode"] == "light" => {
                 if args.get("memory").is_some() || args.get("keepMemory").is_some() {
                     return Err(Fault::bad("浅休眠不接受快照内存选项"));
@@ -345,7 +345,7 @@ impl Worker {
         Ok(result)
     }
 
-    async fn start(&self, s: &mut Session, rid: &str) -> Result<()> {
+    async fn start(&self, s: &mut Session, rid: &str, queue_ms: i32) -> Result<()> {
         if s.state != "starting" {
             return Err(Fault::conflict("启动操作已处理"));
         }
@@ -358,7 +358,7 @@ impl Worker {
             return Err(Fault::isolation());
         }
         let start = Instant::now();
-        let attempt = async {
+        let attempt: Result<()> = async {
             let cfg = s.cfg.clone();
             s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg)).await?;
             if s.cfg.trial && !crate::builds::image::remote() {
@@ -372,9 +372,13 @@ impl Worker {
                 let hit = crate::oci::ensure_local(&self.st, &s.team, a.digest()).await?;
                 s.startup["imageCache"] = json!(if hit { "hit" } else { "pull" });
             }
+            // 同一单调时钟按边界取差，毫秒取整后各阶段之和仍等于执行端总耗时。
+            let image = elapsed(start);
             self.mount_volumes(s).await?;
+            let mounts = elapsed(start);
             let mut copy = s.clone();
             copy.cfg.env = crate::catalog::open_env(&self.st, &s.cfg)?;
+            let environment = elapsed(start);
             if s.startup["layer"] == "warm" {
                 self.io(move |e| {
                     e.ready(&copy.id)?;
@@ -399,7 +403,16 @@ impl Worker {
                 .await
             } else {
                 self.io(move |e| e.start(&copy)).await
-            }
+            }?;
+            let total = elapsed(start);
+            // 只保存固定阶段的数字。取锁先于启动，预热准备也独立计时。
+            s.startup["queueMs"] = json!(queue_ms);
+            s.startup["workerMs"] = json!(total);
+            s.startup["stagesMs"] = json!({
+                "image": image, "mounts": mounts - image,
+                "environment": environment - mounts, "runtime": total - environment,
+            });
+            Ok(())
         }
         .await;
         if let Err(err) = attempt {
@@ -421,7 +434,6 @@ impl Worker {
             }
             return Err(err);
         }
-        s.startup["workerMs"] = json!(elapsed(start));
         if s.cfg.warm.is_some() {
             s.startup["seed"] = self.e.seed_status(&s.id);
             s.last = now();

@@ -7,6 +7,15 @@ pub(super) fn ready(root: &Path) -> bool {
     fs::read_dir(root).is_ok_and(|mut entries| matches!(entries.next(), Some(Ok(_))))
 }
 
+// 文件系统类型只能来自可信 pin。旧版裸摘要仍固定为 SquashFS，不探测共享盘内容。
+fn parse_pin(raw: &str) -> Result<(&str, &str, &str)> {
+    let pin = raw.trim();
+    match pin.strip_prefix("erofs:") {
+        Some(hash) => Ok(("erofs", "root.erofs", sha(hash)?)),
+        None => Ok(("squashfs", "root.sqfs", sha(pin)?)),
+    }
+}
+
 pub(super) fn mount(cache: &Path, id: &str) -> Result<bool> {
     let Some(shared) = env::var_os("OPENSANDBOX_LAZY_DIR") else {
         return Ok(false);
@@ -16,7 +25,7 @@ pub(super) fn mount(cache: &Path, id: &str) -> Result<bool> {
         return Ok(false);
     }
     let raw = fs::read_to_string(pin)?;
-    let hash = sha(raw.trim())?;
+    let (filesystem, filename, hash) = parse_pin(&raw)?;
     let dir = Path::new(&shared).join(hash);
     ensure!(dir.is_absolute(), "共享镜像目录必须是绝对路径");
     let root = cache.join("images").join(id);
@@ -26,7 +35,7 @@ pub(super) fn mount(cache: &Path, id: &str) -> Result<bool> {
     ensure!(
         Command::new("veritysetup")
             .args(["open", "--no-superblock", "--salt=-"])
-            .arg(dir.join("root.sqfs"))
+            .arg(dir.join(filename))
             .arg(&name)
             .arg(dir.join("root.verity"))
             .arg(hash)
@@ -35,7 +44,7 @@ pub(super) fn mount(cache: &Path, id: &str) -> Result<bool> {
         "无法打开校验设备"
     );
     let mounted = Command::new("mount")
-        .args(["-t", "squashfs", "-o", "ro,nodev,nosuid"])
+        .args(["-t", filesystem, "-o", "ro,nodev,nosuid"])
         .arg(format!("/dev/mapper/{name}"))
         .arg(&root)
         .status();
@@ -48,13 +57,28 @@ pub(super) fn mount(cache: &Path, id: &str) -> Result<bool> {
         tracing::warn!(device = name, "需手动回收校验设备");
     }
     ensure!(mounted?.success(), "挂载只读镜像失败");
-    tracing::info!(image = id, "已挂载按需读取的 SquashFS 镜像");
+    tracing::info!(image = id, filesystem, "已挂载按需读取的只读镜像");
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_selects_only_trusted_formats() -> Result<()> {
+        let hash = "a".repeat(64);
+        assert_eq!(parse_pin(&hash)?, ("squashfs", "root.sqfs", hash.as_str()));
+        assert_eq!(
+            parse_pin(&format!("erofs:{hash}\n"))?,
+            ("erofs", "root.erofs", hash.as_str())
+        );
+        for invalid in ["ext4:", "erofs:../", "erofs:erofs:"] {
+            assert!(parse_pin(&format!("{invalid}{hash}")).is_err());
+        }
+        assert!(parse_pin("erofs:").is_err());
+        Ok(())
+    }
 
     #[test]
     #[ignore = "通过 tests/lazy-image.sh 准备校验设备"]

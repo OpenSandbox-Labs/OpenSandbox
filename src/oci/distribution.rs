@@ -1,4 +1,5 @@
 //! 导入源层 仍使用原目录。只对 Worker 分发副本做回收。
+mod peer;
 use super::{Artifact, layout, sha};
 use crate::{
     model::*,
@@ -37,6 +38,25 @@ impl Artifact {
         self.receive_layers(&mut input, stage.path())?;
         anyhow::ensure!(input.is_empty(), "制品归档存在尾随内容");
         let next = stage.path().join("oci");
+        // 归档和层同批发布、同批回收。可选缓存写入失败不影响本节点使用已验证的层。
+        if std::env::var("OPENSANDBOX_OCI_PEER_EXPORT").as_deref() == Ok("1")
+            && crate::artifact::enabled()
+            && crate::disk::space(&next)
+                .is_ok_and(|(_, free)| free >= MIN_FREE + archive.len() as u64)
+        {
+            use std::{io::Write, os::unix::fs::OpenOptionsExt};
+            let path = next.join("archive");
+            if fs::File::options()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)
+                .and_then(|mut file| file.write_all(archive))
+                .is_err()
+            {
+                let _ = fs::remove_file(path);
+            }
+        }
         if !repair {
             fs::rename(next, dst)?;
         } else {
@@ -108,16 +128,21 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
         .ok_or_else(|| Fault::worker("缺少共享制品，请在导入节点重新导入"))?;
         // 旧记录仍从数据库读取。已有对象指针时必须验证该版本，不能退回空归档。
         if let Some(hash) = hash {
-            let tmp = tempfile::NamedTempFile::new_in(run_root())?;
-            crate::artifact::get_limited_async(
-                &super::archive_key(team, &hash),
-                tmp.path(),
-                &hash,
-                2 * layout::LIMIT + 8,
-            )
-            .await
-            .map_err(|_| Fault::worker("应用层归档下载或摘要校验失败"))?;
-            archive = fs::read(tmp.path())?;
+            // 只有当前工作区授权且归档摘要已绑定的版本可以读取 peer。
+            archive = if let Some(bytes) = peer::load(digest, &hash).await {
+                bytes
+            } else {
+                let tmp = tempfile::NamedTempFile::new_in(run_root())?;
+                crate::artifact::get_limited_async(
+                    &super::archive_key(team, &hash),
+                    tmp.path(),
+                    &hash,
+                    peer::LIMIT,
+                )
+                .await
+                .map_err(|_| Fault::worker("应用层归档下载或摘要校验失败"))?;
+                fs::read(tmp.path())?
+            };
         }
         artifact
             .publish(&archive, &dst)

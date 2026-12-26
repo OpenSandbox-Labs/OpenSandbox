@@ -51,6 +51,19 @@ try {
   report.idle = actual(sid)
   assert.deepEqual(report.idle,min)
   const key = randomUUID()
+  // 调度暂停必须在领取时重新判定。失败不能消费空位、写入幂等结果或重复计费。
+  const admin = await client('admin')
+  const mode = mode=>admin.ui('pools/pool-local',{mode,reason:'预热领取准入验收'},'PATCH')
+  const beforeClaim = await user.quota()
+  try {
+    await mode('paused')
+    await assert.rejects(create(autoscaling,key),e=>e.status===503)
+    assert.equal((await user.ui(warm)).idle,1)
+    await reserved(1)
+  } finally {
+    await mode('ready')
+    await admin.logout()
+  }
   const claims = await Promise.all([create(autoscaling,key),create(autoscaling,key)])
   for (const claim of claims) {
     assert.equal(claim.sandboxID,sid)
@@ -62,6 +75,9 @@ try {
   assert.equal(status.hits,1)
   report.hits = status.hits
   report.claimed = await reserved(1)
+  // 滚动窗口允许旧记录过期，领取本身不能增加本分钟新建核数。
+  assert.ok((await user.quota()).coresPerMinute <= beforeClaim.coresPerMinute)
+  report.pausedPoolRejected = true
   await user.ui('sandboxes/'+sid+'/tool',{type:'background',code:'while :; do :; done'})
   report.loaded = await until(async()=>{
     const shape = actual(sid)
