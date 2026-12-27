@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { env } from "node:process";
 
+export type FirstCommand =
+  | { error: { code: number; reason: string } }
+  | { pid: number; exitCode: number; exitCause: string; truncated: boolean; stdout: Buffer; stderr: Buffer };
 type Session = { sandboxID: string; envdAccessToken: string };
 type Request = (
   method: string,
@@ -177,6 +180,18 @@ export class Client {
         ).toString(),
       ),
     );
+  }
+  async createAndRun(argv: string[], templateID = "base", timeout = 300, timeoutMs = 30000) {
+    if (!argv.length) throw Error("missing command");
+    const info = JSON.parse((await this.#request("POST", "/sandboxes", {
+      templateID, timeout, firstCommand: { cmd: argv[0], args: argv.slice(1), timeoutMs },
+    })).toString());
+    // 旧网关可能忽略首命令。由调用者决定是否重试，始终返回已创建的实例。
+    const first = info.firstCommand ?? { error: { code: 501, reason: "unsupported" } };
+    const result: FirstCommand = first.error ? first : {
+      ...first, stdout: Buffer.from(first.stdout, "base64"), stderr: Buffer.from(first.stderr, "base64"),
+    };
+    return { sandbox: new Sandbox(this.#request, info), result };
   }
   async resume(id: string) {
     return new Sandbox(

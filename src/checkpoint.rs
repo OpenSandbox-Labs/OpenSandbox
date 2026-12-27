@@ -156,6 +156,19 @@ fn pack(
     Ok(())
 }
 
+// 始终等另一份归档完成后再交还目录，避免失败清理和后台写入并发。
+fn parallel_parts(
+    work: impl FnOnce() -> Result<()> + Send,
+    memory: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    std::thread::scope(|scope| {
+        let disk = std::thread::Builder::new().spawn_scoped(scope, work)?;
+        let result = memory();
+        disk.join().map_err(|_| invalid())??;
+        result
+    })
+}
+
 fn unpack(file: &Path, target: Option<&Path>, identity: &str, key: &Key) -> Result<()> {
     let stream = regular(file)?;
     let Some(dir) = target else {
@@ -244,24 +257,31 @@ impl<'a> Checkpoint<'a> {
     ) -> Result<u64> {
         let key = keys::active()?;
         fs::create_dir(dest)?;
-        pack(
-            work,
-            &dest.join("work.enc"),
-            &self.identity("work"),
-            false,
-            &key,
-            wire_gzip,
-        )?;
         let memory = state.is_some();
-        if let Some(state) = state {
+        // 两份独立归档使用不同认证上下文，全部写入并落盘后才能发布清单。
+        let save_work = || {
             pack(
-                state,
-                &dest.join("memory.enc"),
-                &self.identity("memory"),
-                true,
+                work,
+                &dest.join("work.enc"),
+                &self.identity("work"),
+                false,
                 &key,
                 wire_gzip,
-            )?;
+            )
+        };
+        if let Some(state) = state {
+            parallel_parts(save_work, || {
+                pack(
+                    state,
+                    &dest.join("memory.enc"),
+                    &self.identity("memory"),
+                    true,
+                    &key,
+                    wire_gzip,
+                )
+            })?;
+        } else {
+            save_work()?;
         }
         self.finish(dest, memory, &key)
     }
@@ -318,14 +338,18 @@ impl<'a> Checkpoint<'a> {
             return m["bytes"].as_u64().ok_or_else(invalid);
         }
         let key = keys::resolve(&m)?;
-        unpack(&source.join("work.enc"), work, &self.identity("work"), &key)?;
+        let load_work = || unpack(&source.join("work.enc"), work, &self.identity("work"), &key);
         if memory {
-            unpack(
-                &source.join("memory.enc"),
-                state,
-                &self.identity("memory"),
-                &key,
-            )?;
+            parallel_parts(load_work, || {
+                unpack(
+                    &source.join("memory.enc"),
+                    state,
+                    &self.identity("memory"),
+                    &key,
+                )
+            })?;
+        } else {
+            load_work()?;
         }
         Self::bytes(source, memory)
     }

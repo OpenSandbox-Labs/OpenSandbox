@@ -86,9 +86,16 @@ const server = createServer(async (req, res) => {
     }
     if (req.url.endsWith("/pause")) return res.end("{}");
     token = req.url.endsWith("/connect") ? "second" : "first";
-    return res.end(
-      JSON.stringify({ sandboxID: "rl-contract", envdAccessToken: token }),
-    );
+    const session = { sandboxID: "rl-contract", envdAccessToken: token };
+    if (req.url === "/sandboxes" && req.method === "POST") {
+      const cmd = JSON.parse(body).firstCommand;
+      if (cmd) {
+        assert.deepEqual(cmd, { cmd: "/bin/sh", args: ["-c", "printf ready; exit 3"], timeoutMs: 30000 });
+        session.firstCommand = { pid: 42, exitCode: 3, exitCause: "exit", truncated: false,
+          stdout: Buffer.from("ready").toString("base64"), stderr: "" };
+      }
+    }
+    return res.end(JSON.stringify(session));
   }
   assert.equal(h["x-api-key"], undefined);
   assert.equal(h["x-access-token"], token);

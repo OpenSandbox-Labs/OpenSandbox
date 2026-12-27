@@ -39,6 +39,18 @@ jobs:
           source "$RUNNER_TEMP/build/bin/activate"
           python3 -m pip install build
           RUSTUP_TOOLCHAIN=1.99.1 bash tests/sdk/packages.sh
+      - name: Wait for the tested release before publishing SDKs
+        if: steps.version.outputs.publish == 'true'
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # 仅接受同标签、同一提交的已发布基准，避免主干或其他版本的通过结果放行 SDK。
+          while ! gh release download "$TAG" -p startup.json -D "$RUNNER_TEMP" --clobber; do
+            sleep 30
+          done
+          jq -e '.sha == env.GITHUB_SHA and .tag == env.TAG and .completed == .profile.count and .completed >= 12' "$RUNNER_TEMP/startup.json"
   publish:
     needs: verify
     if: needs.verify.outputs.publish == 'true'

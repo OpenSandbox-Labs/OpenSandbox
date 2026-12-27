@@ -126,23 +126,24 @@ jobs:
           docker load -i dist/image.tar.gz
           sudo mkdir -p /etc/opensandbox
           echo COMPOSE_PROJECT_NAME=osci | sudo tee /etc/opensandbox/opensandbox.env
-          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.6.0}"
+          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.7.0}"
           COMPOSE_PROJECT_NAME=osci bash tests/compose.sh
-      - name: Fetch previous stable startup report if available
-        if: github.event_name == 'release'
+      - name: Fetch previous stable startup report
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName | jq -r 'map(select(.tagName != env.TAG))[0].tagName // empty') || exit 0
+          # 主干和发版任务可能重叠，跳过尚未上传测量结果的版本。
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r 'map(select(.draft == false and .prerelease == false and .tag_name != env.TAG and any(.assets[]; .name == "startup.json")))[0].tag_name // empty')
           if [[ -n "$previous" ]]; then
-            gh release download "$previous" -p startup.json -D "$RUNNER_TEMP/previous" || echo "No previous report"
+            gh release download "$previous" -p startup.json -D "$RUNNER_TEMP/previous"
           fi
       - name: Measure installed sandbox startup, resume and fork
         shell: bash
         env:
           TAG: ${{ github.event.release.tag_name }}
-          SAMPLES: ${{ github.event_name == 'release' && 12 || 2 }}
+          SAMPLES: 12
         run: |
           npm ci --prefix tests --ignore-scripts
           sudo env PATH="$PATH" bash tests/release/startup.sh "$SAMPLES" | node tests/release/startup.mjs

@@ -101,3 +101,12 @@ with client.create(ready["templateID"]) as sandbox:
 | Rust | `import_image` | `wait_import(id, Duration::from_secs(900))` | `upload_image` |
 
 运行 `opensandboxctl import-image my-python python:3.12-slim --wait`。也可以把镜像地址替换为 `--archive /tmp/image.tar`。私有仓库使用 `registry-add NAME HOST USERNAME` 从标准输入读取密码，导入时仅传入已保存的凭证 ID，如 `--options '{"credentialID":"cred-example"}'`。用 `opensandboxctl import-job ID` 查询进度，可加 `--action` 执行 `check`（检查更新）、`stop`（停止自动更新）、`retry`（重试）或 `memory`（内存统计）。
+
+## 创建时执行首条命令
+
+v1.7 起，使用同时具备生命周期和执行权限的密钥，在一次同步请求中创建沙箱并执行命令。传入参数列表，超时为 1 至 30000 毫秒。创建成功后，即使命令启动失败也保留沙箱句柄。请检查命令错误与退出码，并在用完后销毁沙箱。旧网关忽略首命令时客户端会报告 unsupported，不自动重放。
+
+- python `box, result = client.create_and_run(["/bin/echo", "ready"])`
+- typescript `const { sandbox, result } = await client.createAndRun(["/bin/echo", "ready"])`
+- go `box, result, err := client.CreateAndRun("base", 300, 30000, "/bin/echo", "ready")`
+- rust `let (sandbox, result) = client.create_and_run("base", Duration::from_secs(300), &["/bin/echo", "ready"], Duration::from_secs(30)).await?.data;`

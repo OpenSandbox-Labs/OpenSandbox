@@ -455,6 +455,21 @@ impl Client {
         }
         self.open(req).await
     }
+    // 命令只随创建提交一次，不能重放可能有副作用的请求。
+    pub async fn create_and_run(
+        &self,
+        template: &str,
+        lease_secs: u64,
+        argv: &[&str],
+        timeout_ms: u64,
+    ) -> Result<Reply<Sandbox>> {
+        let (cmd, args) = argv.split_first().ok_or_else(|| input("缺少首命令"))?;
+        let body = json!({"templateID":template,"timeout":lease_secs,
+            "firstCommand":{"cmd":cmd,"args":args,"timeoutMs":timeout_ms}});
+        self.open(self.control(Method::POST, "sandboxes").json(&body))
+            .await
+    }
+
     pub async fn list(&self, limit: u16, next_token: Option<&str>) -> Result<Reply> {
         let mut req = self
             .control(Method::GET, "sandboxes")

@@ -176,6 +176,12 @@ async function run(workload,count) {
     for (const s of slots) if (s.browser) assert.equal((await s.browser()).running,true)
     const last = level.samples.at(-1)
     assert.ok(last.instances.every(v=>v.ticks>=holdSeconds))
+    // 同机后台进程会扰动 MemAvailable，保留负值。cgroup 账单只用于交叉核对。
+    level.hostDeltaBytes = stats(level.samples.map(s=>Math.round((level.before.availableMB-s.host.availableMB)*MiB)))
+    level.meanPhysicalBytesPerInstance = Math.round(level.hostDeltaBytes.p50/count)
+    const previous = report.levels.findLast(l=>l.workload===workload && l.passed)
+    level.marginalPhysicalBytes = Math.round((level.hostDeltaBytes.p50-(previous?.hostDeltaBytes.p50 ?? 0)) /
+      (count-(previous?.count ?? 0)))
     level.ticksPerSecond = last.instances.reduce((sum,v)=>sum+v.ticks,0)*1000/last.atMs
     for (const key of ['memoryBytes','workUsedBytes','workDeltaBytes'])
       level[key]=stats(level.samples.flatMap(sample=>sample.instances.map(v=>v[key])))

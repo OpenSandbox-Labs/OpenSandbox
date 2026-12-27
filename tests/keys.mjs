@@ -87,6 +87,7 @@ try{
   const legacy=await issue()
   const lifecycle=await issue({actions:['read','lifecycle'],templateID:'base'})
   await denied(call(lifecycle,'/sandboxes',{templateID:'web'}))
+  await denied(call(lifecycle,'/sandboxes',{templateID:'base',firstCommand:{cmd:'true'}}))
   const base=await create(lifecycle,{templateID:'base:latest'})
   noTokens(base)
   const a=base.sandboxID

@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wait_timeout::ChildExt;
+mod first;
 mod prefetch;
 mod seed;
 mod transparent;
@@ -66,6 +67,7 @@ fn memfd(data: &[u8]) -> Result<File> {
 }
 #[derive(Clone)]
 pub struct Engine {
+    channels: first::Channels,
     pub root: PathBuf,
     pub(crate) volumes: PathBuf,
     cache: PathBuf,
@@ -140,6 +142,7 @@ impl Engine {
             cache,
             image,
             image_bytes,
+            channels: Default::default(),
         })
     }
     pub fn bundle(&self, sid: &str) -> PathBuf {
@@ -211,12 +214,15 @@ impl Engine {
             cmd.stdout(Stdio::piped());
         }
         // 运行时可能在心跳后消失。只能启动指定的 runsc，绝不把客体命令交给宿主执行。
-        let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        let child = cmd.spawn().map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
                 Fault::isolation()
             }
             _ => e.into(),
         })?;
+        Self::finish(child, args[0], timeout)
+    }
+    fn finish(mut child: std::process::Child, op: &str, timeout: u64) -> Result<Vec<u8>> {
         // 输出流在宿主侧再做硬限制，不能把客体内的限流当作可信边界。
         let reader = child.stdout.take().map(|out| {
             thread::spawn(move || {
@@ -237,8 +243,8 @@ impl Engine {
             vec![]
         };
         if !status.success() {
-            tracing::warn!(op=args[0],exit=?status.code(),"runsc rejected operation");
-            return Err(Fault::worker(format!("gVisor {} 执行失败", args[0])));
+            tracing::warn!(op,exit=?status.code(),"runsc rejected operation");
+            return Err(Fault::worker(format!("gVisor {op} 执行失败")));
         }
         if output.len() as u64 > MAX_REPLY {
             return Err(Fault::worker("客体回包超过上限"));
@@ -282,7 +288,14 @@ impl Engine {
                 "/bin/opensandbox-guest",
             ]
         };
-        let reply = self.invoke(&args, &serde_json::to_vec(body)?, timeout, false)?;
+        let data = serde_json::to_vec(body)?;
+        let prepared =
+            if matches!(body["op"].as_str(), Some("spawn" | "command")) && args.len() == 5 {
+                self.first_command(sid, &data, timeout)
+            } else {
+                None
+            };
+        let reply = prepared.unwrap_or_else(|| self.invoke(&args, &data, timeout, false))?;
         let v: V = serde_json::from_slice(&reply).map_err(|_| Fault::worker("无法解码客体回包"))?;
         if !v.is_object() {
             return Err(Fault::worker("无效的客体回包"));
@@ -526,6 +539,7 @@ impl Engine {
         }
     }
     pub fn resize(&self, sid: &str, target: Shape) -> Result<Stats> {
+        self.drain_command(sid);
         // 只挂起客体任务。冻结整个 cgroup 会同时挂起 systrap 工作线程，
         // 后续快照可能无法完成。重启时复用已挂起的安全点，避免二次暂停。
         if !self.is_paused(sid)? {
@@ -540,6 +554,7 @@ impl Engine {
         self.detach(sid)
     }
     pub fn stop(&self, sid: &str) -> Result<()> {
+        self.drain_command(sid);
         self.invoke(&["delete", "--force", sid], &[], 25, false)?;
         // 查询失败不能被当作空组写进删除回执。只有组已移除或明确上报空组，才继续卸载。
         let group = disk::group(sid);
@@ -580,6 +595,7 @@ impl Engine {
         self.publish(s)
     }
     pub(crate) fn capture_state(&self, sid: &str) -> Result<()> {
+        self.drain_command(sid);
         if self.bundle(sid).join("resolv.conf").try_exists()? {
             return Err(Fault::conflict("透明网络不支持内存检查点"));
         }
@@ -613,8 +629,20 @@ impl Engine {
         self.delete(&s.id)?;
         Ok(bytes)
     }
+    // 实例锁内已知需要切换时省去一次 runsc state，保留切换后的确认。
+    // 纠偏与幂等重试仍使用 freeze/unfreeze，避免对未知状态重复暂停。
+    pub fn transition_light(&self, sid: &str, sleep: bool) -> Result<()> {
+        self.drain_command(sid);
+        let action = if sleep { "pause" } else { "resume" };
+        self.invoke(&[action, sid], &[], 8, false)?;
+        if self.is_paused(sid)? != sleep {
+            return Err(Fault::worker("运行时尚未确认休眠状态，请重试"));
+        }
+        Ok(())
+    }
     // 浅休眠只冻结客体进程，保留挂载、内存与运行时。重试不对同一个客体重复发 pause。
     pub fn freeze(&self, sid: &str) -> Result<()> {
+        self.drain_command(sid);
         if !self.is_paused(sid)? {
             self.invoke(&["pause", sid], &[], 8, false)?;
         }

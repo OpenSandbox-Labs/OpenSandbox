@@ -2,6 +2,26 @@
 
 [English](benchmarks.md)
 
+## v1.7 性能回归
+
+在已准备好依赖的独立 Linux 验收环境，从仓库根目录执行下列专项。报告默认写入 `.cache/`。
+
+```bash
+SAMPLES=100 bash tests/accept.sh startup-v16
+bash tests/accept.sh startup-burst
+BURST_PROVISION=1 bash tests/accept.sh startup-burst
+DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
+LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
+```
+
+- `startup-v16.json` 沿用上版的测试入口，分别记录 API 返回及结果校验的 P50、P95、P99。v1.7 中位目标为预热创建 20 ms、预热至首条命令 80 ms、本地镜像 250 ms、Fork 300 ms、暂停 80 ms、恢复 250 ms、浅休眠 15 ms、浅唤醒 80 ms。失败与跳过均不算达标。
+- `startup-burst.json` 使用两个工作区、四个常驻沙箱，分别同时发出 10、50、100 个命令请求。成功延迟、429 和其他错误分开计数。每轮结束后逐个校验实例。
+- 设置 `BURST_PROVISION=1` 后在隔离空间申请配额，用 26 个 0.25 核、192 MiB 实例分担请求，要求所有请求成功。单实例最多同时受理四个请求。
+- `density.json` 逐级增加运行中的实例。以保持期宿主 MemAvailable 降幅中位数估算总增量，再将相邻档增量之差除以新增实例数，得到 `marginalPhysicalBytes`。其他进程及页缓存会引入噪声，负值保留。最高通过档仅代表该硬件、负载和保持期的实测下界，触及宿主或节点限制时停测。
+- `lazy-sdk.json` 在同机 MinIO 上逐轮重新挂载，`network` 记录首条命令完成前镜像正文的实际传输字节。需要 rclone 和 mkfs.erofs。
+
+PR 和发布流水线用安装包执行 12 轮串行生命周期测试，保留 `startup.json`。与最近其他稳定版本的 CPU、架构、核数、运行时、模板及采样条件匹配时，任一阶段 P50 同时增加超过 35% 和 50 ms 将阻断镜像、Worker 和 SDK 发布。环境不匹配时只报告结果。托管机器的 P95 和 P99 仅展示，以上专项在独立主机运行。
+
 ## v1.6 单机对照
 
 在同一台共享 Linux 主机上，用相同镜像依次运行 v1.5.1 和 v1.6.0 的优化构建。每项串行 12 轮，P99 为样本最大值。计时从 E2B SDK 请求发出到首条命令返回并校验内容，暂停计至状态查询确认。恢复校验文件连续性。同期有其他测试负载，结果仅供复现。

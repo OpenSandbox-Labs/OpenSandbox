@@ -31,8 +31,25 @@ pub async fn dispatch(c: &Call, p: &[&str]) -> Result<Response> {
                 let item = crate::storage::snapshot_item(st, &u.team, &name).await?;
                 body["templateID"] = item["id"].clone();
             }
+            // 首命令仅属于本次同步请求。不能落入模板、调度载荷或幂等重放。
+            let first = body
+                .as_object_mut()
+                .unwrap()
+                .remove("firstCommand")
+                .map(|proc| first_command(c, &proc))
+                .transpose()?;
             let result = catalog::create(st, u, &body, c.idempotency(), &c.rid).await?;
-            Ok(created(with_tokens(st, u, result).await?))
+            let mut reply = with_tokens(st, u, result).await?;
+            if let Some(task) = first {
+                let sid = reply["sandboxID"].as_str().ok_or_else(Fault::absent)?;
+                let started = std::time::Instant::now();
+                // 创建已成功，命令失败也必须返回实例句柄，避免调用方重建或泄漏配额。
+                let result = c.job(sid, "call", task).route(st).await;
+                crate::trace::stage("firstCommand", started.elapsed().as_millis() as i32);
+                reply["firstCommand"] =
+                    result.unwrap_or_else(|e| json!({"error":{"code":e.code,"reason":e.reason}}));
+            }
+            Ok(created(reply))
         }
         ("GET", ["sandboxes"]) => crate::launch::list(c).await,
         ("GET", ["sandboxes", sid, "lineage"]) => lineage(c, sid).await,
@@ -449,6 +466,7 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
             return fork_response(c, results).await;
         }
     }
+    let started = std::time::Instant::now();
     let snap = match c
         .job(
             sid,
@@ -471,6 +489,7 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
             return Err(e);
         }
     };
+    let captured = started.elapsed().as_millis();
     // 所有分支共享同一份快照，分别过创建配额。等待全部结束后才能回收快照。
     let args = json!({"templateID":snap["id"],"timeout":timeout});
     let mut results = futures_util::future::join_all((0..count).map(|_| async {
@@ -480,6 +499,7 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
         }
     }))
     .await;
+    let restored = started.elapsed().as_millis();
     // 并发争抢最后的名额时，仍按成功在前、错误在后的顺序持久化，重试保留原顺序。
     results.sort_by_key(|item| item.get("error").is_some());
     let outcomes = V::Array(results);
@@ -499,10 +519,22 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
             "fork snapshot cleanup deferred"
         );
     }
-    fork_response(c, outcomes).await
+    let mut response = fork_response(c, outcomes).await?;
+    // 仅计真实执行的分叉，幂等回放不伪造计时。restore 是整批分支的墙钟耗时。
+    let timing = format!(
+        "capture;dur={captured}, restore;dur={}, finalize;dur={}",
+        restored - captured,
+        started.elapsed().as_millis() - restored
+    );
+    if let Ok(value) = HeaderValue::from_str(&timing) {
+        response.headers_mut().insert("server-timing", value);
+    }
+    Ok(response)
 }
 async fn fork_response(c: &Call, mut outcomes: V) -> Result<Response> {
-    for row in outcomes.as_array_mut().ok_or_else(Fault::busy)? {
+    // 同时刷新各分支的状态和访问令牌，保留原有结果次序和逐项权限检查。
+    let rows = outcomes.as_array_mut().ok_or_else(Fault::busy)?;
+    futures_util::future::try_join_all(rows.iter_mut().map(|row| async move {
         if let Some(id) = row["id"].as_str() {
             *row = match c.st.get(&c.user.team, id).await {
                 Ok(s) => {
@@ -513,7 +545,9 @@ async fn fork_response(c: &Call, mut outcomes: V) -> Result<Response> {
                 Err(e) => return Err(e),
             }
         }
-    }
+        Ok(())
+    }))
+    .await?;
     Ok(created(outcomes))
 }
 pub fn cell(b: &V) -> Result<V> {
@@ -638,6 +672,25 @@ pub(crate) fn unframe(data: &Bytes) -> Result<V> {
     }
     Ok(serde_json::from_slice(&data[5..])?)
 }
+fn first_command(c: &Call, proc: &V) -> Result<V> {
+    if !c.user.allows(crate::key_scope::Action::Execute) {
+        return Err(Fault::denied());
+    }
+    if c.headers.contains_key("idempotency-key") {
+        return Err(Fault::bad("首命令不支持幂等重放"));
+    }
+    let ms = match proc.get("timeoutMs") {
+        None => 30000,
+        Some(v) => v
+            .as_u64()
+            .filter(|n| (1..=30000).contains(n))
+            .ok_or_else(|| Fault::bad("首命令超时需在 1 到 30000 毫秒之间"))?,
+    };
+    let mut task = command(proc, false, ms as f64 / 1000.)?;
+    task["op"] = json!("command");
+    Ok(task)
+}
+
 pub fn command(proc: &V, stdin: bool, seconds: f64) -> Result<V> {
     let cmd = proc["cmd"]
         .as_str()
@@ -779,6 +832,12 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
         None
     };
     // Start 必须先发 PID，等待命令退出期间其他请求仍能输入和终止进程。
+    // 短命令的输出和退出状态常分两次抵达；仅首个读取者快速追踪，长任务仍按原频率轮询。
+    let mut poll_ms = if op == "Start" && !pty && b["stdin"] != true {
+        5
+    } else {
+        120
+    };
     let (completed, terminal) = tokio::sync::watch::channel(None);
     tokio::spawn(crate::trace::scope(crate::trace::current(), async move {
         if tx
@@ -812,7 +871,8 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
             if reply["truncated"] == true {
                 // SDK 没有日志游标字段，普通命令的 stdout 保持二进制原样，缺口写入诊断通道。
                 let name = if pty { "pty" } else { "stderr" };
-                let note = B64.encode("\r\n[OpenSandbox] 早期输出超出保留窗口，以下为可用内容。\r\n");
+                let note =
+                    B64.encode("\r\n[OpenSandbox] 早期输出超出保留窗口，以下为可用内容。\r\n");
                 if tx
                     .send(Ok(frame(json!({"event":{"data":{(name):note}}}), 0)))
                     .await
@@ -843,7 +903,8 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
                 break code;
             }
             if !initial {
-                tokio::time::sleep(Duration::from_millis(120)).await;
+                tokio::time::sleep(Duration::from_millis(poll_ms)).await;
+                poll_ms = (poll_ms * 4).min(120);
             }
         };
         let _ = tx

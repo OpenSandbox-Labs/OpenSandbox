@@ -50,8 +50,12 @@ pub fn fetch(prefix: &str, dir: &Path, hashes: &V) -> Result<()> {
     // 会话回迁时目录可能仍保留上一代快照，必须以数据库提交的摘要判断缓存命中。
     if PARTS.iter().all(|part| {
         use sha2::Digest;
-        let Some(expected) = hashes[*part].as_str() else { return true };
-        let Ok(mut file) = regular(&dir.join(part)) else { return false };
+        let Some(expected) = hashes[*part].as_str() else {
+            return true;
+        };
+        let Ok(mut file) = regular(&dir.join(part)) else {
+            return false;
+        };
         let mut sha = Sha256::new();
         io::copy(&mut file, &mut sha).is_ok() && hex::encode(sha.finalize()) == expected
     }) {
@@ -85,4 +89,59 @@ pub fn remove(prefix: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// 固定密封文件的 inode，避免回收快照或替换远端缓存时打断并发恢复。
+// 仅共享不可变密文，不链接工作盘。旧格式和不支持硬链接的挂载保留原恢复路径。
+pub fn pin(dir: &Path, parent: &Path, memory: bool) -> Option<tempfile::TempDir> {
+    let header = keys::header(dir).ok()?;
+    if !matches!(header["format"].as_u64(), Some(3 | 4)) || header["memory"] != memory {
+        return None;
+    }
+    fs::create_dir_all(parent).ok()?;
+    let stage = tempfile::Builder::new()
+        .prefix("sealed-")
+        .tempdir_in(parent)
+        .ok()?;
+    for part in PARTS {
+        if part == "memory.enc" && !memory {
+            continue;
+        }
+        let source = dir.join(part);
+        if !source.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
+        fs::hard_link(source, stage.path().join(part)).ok()?;
+    }
+    Some(stage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, symlink};
+
+    #[test]
+    fn pinned_files_survive_eviction_and_reject_links() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("snapshot");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("manifest"), r#"{"format":4,"memory":true}"#).unwrap();
+        fs::write(source.join("work.enc"), b"work").unwrap();
+        let pages = source.join("memory.enc");
+        symlink("work.enc", &pages).unwrap();
+        assert!(pin(&source, tmp.path(), true).is_none());
+        fs::remove_file(&pages).unwrap();
+        fs::write(&pages, b"pages").unwrap();
+        let copy = pin(&source, tmp.path(), true).unwrap();
+        let linked = copy.path().join("memory.enc");
+        assert_eq!(
+            pages.metadata().unwrap().ino(),
+            linked.metadata().unwrap().ino()
+        );
+        fs::remove_dir_all(&source).unwrap();
+        assert_eq!(fs::read(linked).unwrap(), b"pages");
+        drop(copy);
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
 }

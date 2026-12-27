@@ -1,4 +1,7 @@
 {
+  "首命令不支持幂等重放": "First commands cannot be replayed with an idempotency key.",
+  "异步创建不支持首命令": "First commands require synchronous creation.",
+  "首命令超时需在 1 到 30000 毫秒之间": "Set the first command timeout between 1 and 30000 ms.",
   "周期预测需要指定需求窗口": "Periodic prediction requires a sampling window.",
   "历史需求预测需要指定需求窗口": "Historical demand forecasting requires a sampling window.",
   "初始化已完成": "Setup has already been completed",

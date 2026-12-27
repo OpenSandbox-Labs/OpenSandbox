@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::pty;
-use crate::util::{b64, f64_field, i64_field, str_field, u64_field, unb64, OUTPUT};
+use crate::util::{OUTPUT, b64, f64_field, i64_field, str_field, u64_field, unb64};
 
 const HOME: &str = "/home/user";
 const MAX_PROCESSES: usize = 64;
@@ -318,6 +318,8 @@ fn watch(
         let code = if let Some(seconds) = limit {
             let deadline = Instant::now() + Duration::from_secs_f64(seconds);
             let mut status = None;
+            // 短命令尽量在首帧携带退出码。长任务回到原轮询间隔，避免持续空转。
+            let mut delay = Duration::from_millis(1);
             loop {
                 if status.is_none() {
                     match child.try_wait() {
@@ -335,7 +337,8 @@ fn watch(
                     let _ = child.wait();
                     break 124;
                 }
-                thread::sleep(Duration::from_millis(25));
+                thread::sleep(delay.min(deadline.saturating_duration_since(Instant::now())));
+                delay = (delay * 2).min(Duration::from_millis(25));
             }
         } else {
             child.wait().map(status_code).unwrap_or(125)
@@ -562,21 +565,19 @@ impl Registry {
                 let mut started = self.spawn_pipe(req);
                 // 仅对非交互流短暂等待首块。读取使用独立游标，不消费重连读者的日志。
                 if req["firstChunk"] == true && started["pid"].is_number() {
-                    let until = Instant::now() + Duration::from_millis(4);
-                    loop {
-                        let chunk = self.logs(&started);
-                        if chunk["nextStdout"].as_u64().unwrap_or(0) > 0
-                            || chunk["nextStderr"].as_u64().unwrap_or(0) > 0
-                            || chunk["exitCode"].is_number()
+                    let until = Instant::now() + Duration::from_millis(10);
+                    // 只等退出与两条输出流收尾，不在每次轮询时反复复制、编码日志。
+                    if let Ok(proc) = self.find(&started) {
+                        while Instant::now() < until
+                            && (proc.exit.load(Ordering::Acquire) == RUNNING
+                                || !is_done(&proc.out)
+                                || !is_done(&proc.err))
                         {
-                            started["firstChunk"] = chunk;
-                            break;
+                            thread::sleep(Duration::from_millis(1));
                         }
-                        if Instant::now() >= until {
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(1));
                     }
+                    let chunk = self.logs(&started);
+                    started["firstChunk"] = chunk;
                 }
                 started
             }
@@ -1018,9 +1019,11 @@ mod tests {
             at = v["nextStdout"].as_u64().unwrap();
             if i == 3 {
                 assert_eq!(at, src.len() as u64);
-                assert!(unb64(v["stdout"].as_str().unwrap())
-                    .unwrap()
-                    .ends_with(b"end"));
+                assert!(
+                    unb64(v["stdout"].as_str().unwrap())
+                        .unwrap()
+                        .ends_with(b"end")
+                );
                 assert_eq!(v["exitCode"], 0);
             }
         }

@@ -128,7 +128,9 @@ impl Worker {
         {
             let sid = s.id.clone();
             self.io(move |e| {
-                if let Err(err) = disk::reclaim::cold_pages(&disk::group(&sid), &e.bundle(&sid)) {
+                if let Err(err) =
+                    disk::reclaim::cold_pages(&disk::group(&sid), &e.bundle(&sid), urgent)
+                {
                     tracing::debug!(%err, %sid, "跳过主动回收");
                 }
                 Ok(())

@@ -173,9 +173,8 @@ async fn select(
         AND (p.accounts='[]'::jsonb OR p.accounts ? $3) AND ($4::text IS NULL OR p.id=$4)
         AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE";
     // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
-    let image_filter = request
-        .map(|c| c.image.as_str())
-        .filter(|s| !s.is_empty() && !crate::builds::image::remote());
+    let digest = request.map(|c| c.image.as_str()).filter(|s| !s.is_empty());
+    let image_filter = digest.filter(|_| !crate::builds::image::remote());
     let mut hints = if pin.is_none() {
         INDEX.read().unwrap().candidates(
             &crate::placement::region(),
@@ -201,6 +200,10 @@ async fn select(
             EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
             WHERE e.node=n.id AND e.instance=n.instance AND e.team=$7 AND e.template=$8 AND e.build=$9
             AND e.revision=r.revision AND e.status='ready' AND e.touched>$10) DESC,
+            -- 同工作区同版本运行实例通常已触碰解释器和依赖的只读页。亲和只排序，不替代带锁准入。
+            EXISTS(SELECT 1 FROM sessions s WHERE s.node=n.id AND s.active AND s.team=$7
+                AND s.template=$8 AND s.doc->'cfg'->>'build'=$9 AND s.doc->'cfg'->>'image'=coalesce($12,n.image)) DESC,
+            coalesce(n.image=$12 OR (n.health->'placement'->'images') ? $12,false) DESC,
             (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active) DESC,n.id"
     ))
     .bind(now() - 15.)
@@ -209,7 +212,7 @@ async fn select(
     .bind(pool)
     .bind(now() - 120.)
     .bind(image_filter)
-    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref())
+    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest)
     .fetch_all(&mut **tx)
     .await?
         };

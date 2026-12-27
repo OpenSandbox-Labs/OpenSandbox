@@ -101,3 +101,12 @@ with client.create(ready["templateID"]) as sandbox:
 | Rust | `import_image` | `wait_import(id, Duration::from_secs(900))` | `upload_image` |
 
 Use `opensandboxctl import-image my-python python:3.12-slim --wait` or replace the image reference with `--archive /tmp/image.tar`. The CLI reads the registry password from standard input for `registry-add NAME HOST USERNAME`. Pass only the saved credential ID via `--options '{"credentialID":"cred-example"}'`. Inspect progress with `opensandboxctl import-job ID`. The optional `--action` accepts `check`, `stop` (stop automatic updates), `retry` or `memory`.
+
+## Run the first command during creation
+
+Starting in v1.7, use a key with lifecycle and execution permissions to create a sandbox and run an argument vector in one synchronous request. Command timeout ranges from 1 to 30000 ms. A failed command still leaves a live sandbox. Check the command error and exit code, then destroy the sandbox when done. If an older gateway ignores the command, the client reports unsupported and never replays it.
+
+- python `box, result = client.create_and_run(["/bin/echo", "ready"])`
+- typescript `const { sandbox, result } = await client.createAndRun(["/bin/echo", "ready"])`
+- go `box, result, err := client.CreateAndRun("base", 300, 30000, "/bin/echo", "ready")`
+- rust `let (sandbox, result) = client.create_and_run("base", Duration::from_secs(300), &["/bin/echo", "ready"], Duration::from_secs(30)).await?.data;`

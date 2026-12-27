@@ -76,12 +76,20 @@ async fn lifecycle() -> TestResult {
             .await?;
         assert!(ready.data["templateID"].is_string());
     }
-    let mut sandbox = client
-        .create("base", Duration::from_secs(300), None)
+    let (mut sandbox, first) = client
+        .create_and_run(
+            "base",
+            Duration::from_secs(300),
+            &["/bin/sh", "-c", "printf ready; exit 3"],
+            Duration::from_secs(30),
+        )
         .await?
         .data;
     // 中途断言失败也先清理本次创建的实例。
-    let result = exercise(&mut sandbox).await;
+    let result = match first {
+        Ok(out) if out.exit_code == 3 && out.stdout == b"ready" => exercise(&mut sandbox).await,
+        _ => Err("first command mismatch".into()),
+    };
     sandbox.destroy().await?;
     result
 }

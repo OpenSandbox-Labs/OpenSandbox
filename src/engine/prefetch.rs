@@ -11,11 +11,7 @@ use std::{
         unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     },
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
+    sync::{Mutex, mpsc},
     time::Duration,
 };
 
@@ -23,7 +19,14 @@ const FILES: usize = 64;
 const BUDGET: u64 = 8 << 20;
 type Profile = Vec<PathBuf>;
 static PROFILES: Mutex<VecDeque<(String, Profile)>> = Mutex::new(VecDeque::new());
-static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Slot(String);
+impl Drop for Slot {
+    fn drop(&mut self) {
+        ACTIVE.lock().unwrap().retain(|d| d != &self.0);
+    }
+}
 
 pub(super) fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
     if digest.len() != 64
@@ -32,16 +35,18 @@ pub(super) fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
     {
         return None;
     }
-    // 即使远程块设备挂起也只占用固定数量的后台线程，不占用请求线程池。
-    ACTIVE
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-            (n < 4).then_some(n + 1)
-        })
-        .ok()?;
+    // 同摘要实例共享内核页缓存。并发启动时只由首个实例收集或预读，其他实例不等待。
+    let slot = {
+        let mut active = ACTIVE.lock().unwrap();
+        if active.len() >= 4 || active.iter().any(|d| d == digest) {
+            return None;
+        }
+        active.push(digest.to_owned());
+        Slot(digest.to_owned())
+    };
     let root = cache.join("images").join(digest);
-    let digest = digest.to_owned();
     let (tx, rx) = mpsc::channel();
-    if std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("image-prefetch".into())
         .spawn(move || {
             if let Ok(root) = File::options()
@@ -49,15 +54,10 @@ pub(super) fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
                 .custom_flags(libc::O_DIRECTORY | libc::O_PATH | libc::O_NOFOLLOW)
                 .open(root)
             {
-                run(root, digest, rx);
+                run(root, slot.0.clone(), rx);
             }
-            ACTIVE.fetch_sub(1, Ordering::Relaxed);
         })
-        .is_err()
-    {
-        ACTIVE.fetch_sub(1, Ordering::Relaxed);
-        return None;
-    }
+        .ok()?;
     Some(tx)
 }
 
@@ -165,6 +165,11 @@ impl Watch {
             "usr/lib/python3.12/encodings",
             "usr/lib/python3.12/lib-dynload",
             "opt",
+            "opt/browser",
+            "opt/browser/playwright-core",
+            ".opensandbox/bin",
+            ".opensandbox/lib",
+            ".opensandbox/lib/python3.12",
             "app",
         ] {
             let Some(file) = pin(root, Path::new(dir)) else {
@@ -258,6 +263,7 @@ mod tests {
         let root = File::open(&dir).unwrap();
         // 用实际进程打开热点文件，未读取的冷文件不应进入画像。
         let done = start(&cache, &digest).unwrap();
+        assert!(start(&cache, &digest).is_none());
         for _ in 0..20 {
             std::thread::sleep(Duration::from_millis(10));
             let out = std::process::Command::new("cat")
@@ -269,7 +275,7 @@ mod tests {
         done.send(()).unwrap();
         let wait = || {
             for _ in 0..200 {
-                if ACTIVE.load(Ordering::Relaxed) == 0 {
+                if ACTIVE.lock().unwrap().is_empty() {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(10));

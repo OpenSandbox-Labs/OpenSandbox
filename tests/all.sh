@@ -66,6 +66,7 @@ fi
 for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web startup-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
 stage local-elastic bash tests/accept.sh local-elastic
 stage local-elastic-web bash tests/accept.sh local-elastic-web
+stage first-command bash tests/accept.sh first-command
 stage local-startup bash tests/accept.sh local-startup
 stage checkpoint-keys bash tests/checkpoint-keys.sh
 suites=$(bash tests/accept.sh list)

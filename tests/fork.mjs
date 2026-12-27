@@ -34,7 +34,9 @@ try {
   }
 
   // 源实例已占一个名额，最后至少有一个分支应被拒绝，成功项仍能通过 SDK 操作。
+  const started = performance.now()
   const results = await Sandbox.fork(id, { ...opts, count, timeoutMs: 180_000 })
+  console.log('batch fork wall ms', Math.round(performance.now() - started))
   const children = results.filter(result => !(result instanceof Error))
   assert.ok(results.slice(0, children.length).every(child => !(child instanceof Error)))
   for (const child of children) ids.add(child.sandboxId)
@@ -48,6 +50,13 @@ try {
   assert.equal((await owner.quota()).active, usage.active + ids.size)
   console.log('PASS 官方 Sandbox.fork 批量返回、越权隐藏、数量边界、源租约与配额', children.length, '/', count)
 
+  // 一次批量操作只有一个恢复点。回收临时检查点不能影响已恢复实例。
+  const tree = await owner.api('/sandboxes/' + id + '/lineage')
+  const parents = new Set(children.map(child => tree.nodes.find(n => n.id === child.sandboxId).parentID))
+  assert.equal(parents.size, 1)
+  const point = tree.nodes.find(n => parents.has(n.id))
+  assert.equal(point.parentID, id)
+  assert.equal(point.state, 'deleted')
   const [left, right] = children
   for (const box of [left, right, source]) {
     assert.equal(await box.files.read(path), 'seed')

@@ -14,8 +14,11 @@ if (process.env.OPENSANDBOX_TEST_ARCHIVE) {
   const job = await client.uploadImage("ts-import", readFileSync(process.env.OPENSANDBOX_TEST_ARCHIVE));
   assert.ok((await client.waitImport(job.id)).templateID);
 }
-const box = await client.create();
+const { sandbox: box, result } = await client.createAndRun(["/bin/sh", "-c", "printf ready; exit 3"]);
 try {
+  assert.ok(!("error" in result));
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.stdout.toString(), "ready");
   const data = Buffer.from([0, 255, 1, 128]);
   await box.write("sdk.bin", data);
   const out = await box.run([
