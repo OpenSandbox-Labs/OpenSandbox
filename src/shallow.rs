@@ -37,7 +37,8 @@ impl Worker {
             return self.apply_light(&s.id, sleep).await;
         }
         let result = async {
-            self.apply_light(&s.id, sleep).await?;
+            let id = s.id.clone();
+            self.io(move |e| e.transition_light(&id, sleep)).await?;
             s.light_sleep = sleep;
             s.changed = now();
             if !sleep {

@@ -17,7 +17,9 @@ if archive := os.getenv("OPENSANDBOX_TEST_ARCHIVE"):
     with open(archive, "rb") as source:
         job = client.upload_image("python-import", source.read())
     assert client.wait_import(job["id"])["templateID"]
-with client.create() as box:
+session, first = client.create_and_run(["/bin/sh", "-c", "printf ready; exit 3"])
+with session as box:
+    assert first["exitCode"] == 3 and first["stdout"] == b"ready"
     data = bytes([0, 255, 1, 128])
     box.write("sdk.bin", data)
     out = box.run(["/bin/sh", "-c", "cat sdk.bin; printf diagnostic >&2; exit 7"])

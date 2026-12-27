@@ -2,6 +2,26 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
+## v1.7 performance regression
+
+On an isolated Linux test installation with dependencies prepared, run these suites from the repository root. Reports default to `.cache/`.
+
+```bash
+SAMPLES=100 bash tests/accept.sh startup-v16
+bash tests/accept.sh startup-burst
+BURST_PROVISION=1 bash tests/accept.sh startup-burst
+DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
+LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
+```
+
+- `startup-v16.json` retains the previous suite name. It reports P50, P95 and P99 separately for API return and verified result. Median goals in ms are warm creation 20, warm first command 80, local image 250, fork 300, pause 80, resume 250, freeze 15 and thaw 80. Failures and skips prevent a pass.
+- `startup-burst.json` sends 10, 50 and 100 simultaneous commands across two workspaces and four live sandboxes. It separates successful latency, 429 responses and other errors, then verifies each instance.
+- With `BURST_PROVISION=1` the disposable workspaces request quota for 26 sandboxes (0.25 CPU, 192 MiB each). Each instance admits up to four requests at once. This profile requires every request to succeed.
+- `density.json` increases live instances in steps. The median drop in host MemAvailable during each hold estimates total physical memory growth. Divide the difference between adjacent levels by added instances to obtain `marginalPhysicalBytes`. Background work and caching introduce noise. Negative values are retained. The highest passing level is a lower bound for that hardware, workload and hold time. The run stops at host or node limits.
+- `lazy-sdk.json` uses a fresh mount for each local MinIO round. The `network` field counts image payload bytes through first command completion. Install rclone and mkfs.erofs.
+
+PR and release jobs run 12 serial lifecycle cycles on installed artifacts and retain `startup.json`. When the latest other stable release matches CPU, architecture, cores, runtime, template and sampling conditions, a stage P50 increase exceeding both 35% and 50 ms blocks image, Worker and SDK publication. Mismatched profiles report timings only. Hosted P95 and P99 are informational. The dedicated suites above run separately.
+
 ## v1.6 single-host comparison
 
 We ran optimized v1.5.1 and v1.6.0 builds in order on one shared Linux host using the same image. Each path ran 12 serial rounds, so P99 is the sample maximum. Timing starts with the E2B SDK request and ends at verified command output, or at confirmation of paused state. Restore checks file continuity. Other suites ran concurrently, so treat these as observations.

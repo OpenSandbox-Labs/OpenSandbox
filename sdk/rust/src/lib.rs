@@ -112,6 +112,42 @@ impl Client {
             .map(|session| Ok(self.bind(session)))
     }
 
+    // 创建和执行分开返回结果。即使旧网关忽略了首命令，调用者仍能销毁实例。
+    pub async fn create_and_run(
+        &self,
+        template: &str,
+        lease: Duration,
+        argv: &[&str],
+        timeout: Duration,
+    ) -> Result<Reply<(Sandbox, Result<Output>)>> {
+        if lease.is_zero()
+            || lease.subsec_nanos() != 0
+            || !(1..=30000).contains(&timeout.as_millis())
+        {
+            return Err(Error::local("input", "租期或命令超时无效"));
+        }
+        self.0
+            .create_and_run(template, lease.as_secs(), argv, timeout.as_millis() as u64)
+            .await?
+            .map(|session| {
+                let value = &session.info()["firstCommand"];
+                let result = if value.is_null() {
+                    Err(Error::local("unsupported", "网关未返回首命令"))
+                } else if let Some(error) = value.get("error") {
+                    let mut e =
+                        Error::local(error["reason"].as_str().unwrap_or("command"), "首命令失败");
+                    e.status = error["code"].as_u64().and_then(|n| n.try_into().ok());
+                    Err(e)
+                } else {
+                    decode(serde_json::json!({
+                        "pid":value["pid"], "exitCode":value["exitCode"],
+                        "stdoutBase64":value["stdout"], "stderrBase64":value["stderr"]
+                    }))
+                };
+                Ok((self.bind(session), result))
+            })
+    }
+
     pub async fn resume(&self, id: &str) -> Result<Reply<Sandbox>> {
         self.0
             .connect(id)

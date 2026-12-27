@@ -23,3 +23,9 @@ await box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git");
 await box.git.branch("agent-review");
 console.log(await box.git.log("repo", 3));
 ```
+
+## Run the first command during creation
+
+Starting in v1.7, use a key with lifecycle and execution permissions to create a sandbox and run an argument vector in one synchronous request. Command timeout ranges from 1 to 30000 ms. A failed command still leaves a live sandbox. Check the command error and exit code, then destroy the sandbox when done. If an older gateway ignores the command, the client reports unsupported and never replays it.
+
+`const { sandbox, result } = await client.createAndRun(["/bin/echo", "ready"])`

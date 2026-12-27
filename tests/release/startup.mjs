@@ -14,11 +14,13 @@ const report = { schema: 1, tag: TAG || null, sha: GITHUB_SHA, profile, startedU
 fs.writeFileSync(`${RUNNER_TEMP}/startup.json`, JSON.stringify(report, null, 2) + '\n')
 
 let previous
-try {
+if (fs.existsSync(`${RUNNER_TEMP}/previous/startup.json`)) {
   const prior = JSON.parse(fs.readFileSync(`${RUNNER_TEMP}/previous/startup.json`, 'utf8'))
   if (prior.schema === 1 && prior.completed === count && JSON.stringify(prior.profile) === JSON.stringify(profile))
     previous = prior
-} catch { /* 首次发布或旧版本没有可用报告 */ }
+}
+// 托管机器抖动大，限制中位数同向越过相对和绝对阈值的退化。短跑 P99 只展示。
+const regressions = []
 const summary = [
   '## Startup benchmark',
   `${completed}/${count} complete · base · serial · after Compose smoke · first cycle included`,
@@ -29,8 +31,15 @@ const summary = [
 ]
 for (const [stage, { n, p50, p95, p99 }] of Object.entries(latencyMs)) {
   const ref = previous?.latencyMs?.[stage]?.p50
+  if (ref>0 && p50 > ref*1.35 && p50-ref > 50)
+    regressions.push(stage)
   const delta = ref > 0 ? ((p50 / ref - 1) * 100).toFixed(1) + '%' : '—'
   summary.push(`| ${stage} | ${n} | ${p50.toFixed(2)} | ${p95.toFixed(2)} | ${p99.toFixed(2)} | ${delta} |`)
+}
+if (regressions.length) {
+  summary.push('', 'Blocked: median latency grew by more than 35% and 50 ms for '+regressions.join(', ')+'.')
+  console.error(summary.at(-1))
+  process.exitCode = 1
 }
 fs.appendFileSync(GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')
 if (completed !== count) process.exitCode = 1

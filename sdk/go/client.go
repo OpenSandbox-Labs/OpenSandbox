@@ -93,6 +93,41 @@ func (c *Client) open(path string, input any) (*Sandbox, error) {
 	}
 	return &Sandbox{out.SandboxID, out.EnvdAccessToken, c}, nil
 }
+
+type FirstCommand struct {
+	Output
+	ExitCause string
+	Truncated bool
+	Error     *struct {
+		Code   int
+		Reason string
+	}
+}
+
+// CreateAndRun 创建成功后即使首命令失败也返回句柄，旧版本忽略该字段时不重试。
+func (c *Client) CreateAndRun(template string, seconds, timeoutMs int, argv ...string) (*Sandbox, *FirstCommand, error) {
+	if len(argv) == 0 {
+		return nil, nil, errors.New("missing command")
+	}
+	var out struct {
+		SandboxID, EnvdAccessToken string
+		FirstCommand               *FirstCommand
+	}
+	body := map[string]any{"templateID": template, "timeout": seconds,
+		"firstCommand": map[string]any{"cmd": argv[0], "args": argv[1:], "timeoutMs": timeoutMs}}
+	if err := c.post("/sandboxes", body, &out); err != nil {
+		return nil, nil, err
+	}
+	if !sid.MatchString(out.SandboxID) || out.EnvdAccessToken == "" {
+		return nil, nil, errors.New("invalid session")
+	}
+	box := &Sandbox{out.SandboxID, out.EnvdAccessToken, c}
+	if out.FirstCommand == nil {
+		return box, nil, errors.New("firstCommand unsupported")
+	}
+	return box, out.FirstCommand, nil
+}
+
 func (c *Client) Create(template string, seconds int) (*Sandbox, error) {
 	return c.CreateWithNetwork(template, seconds, nil)
 }

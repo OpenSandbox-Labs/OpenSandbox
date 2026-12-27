@@ -135,6 +135,7 @@ try {
   assert.equal(failed.request.outcome,'failed')
   assert.equal(failed.request.status,200)
   assert.ok(failed.request.trace.stages.execute>=0 && failed.request.trace.stages.commit>=0)
+  assert.ok(failed.request.trace.stages.prepare>=0 && failed.request.trace.stages.guestRpc>=0)
   assert.ok(failed.request.trace.inputBytes>0 && failed.request.trace.outputBytes>0)
   await reject(viewer.ui('requests/'+malformed.rid+'/export',{reason:'无权限导出'}),403)
   await reject(request('/admin/api/requests/'+malformed.rid,tenant.login),403)

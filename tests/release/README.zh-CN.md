@@ -48,4 +48,4 @@ node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 
 ## 启动性能回归
 
-Compose 冒烟通过后，CI 在已安装的服务上运行 [SDK 压测](../../docs/benchmarks.zh-CN.md)。保留首轮，不清缓存，PR 串行跑 2 轮，发布串行跑 12 轮。可从 startup-report 制品或发布附件下载 `startup.json`。摘要会检查最近的其他稳定版，配置匹配时对比各阶段中位数。此样本量下 p99 等于最大值。托管机耗时波动仅作参考，任一轮执行或清理失败会阻断发布流程。
+Compose 冒烟通过后，CI 在已安装的服务上运行 [SDK 压测](../../docs/benchmarks.zh-CN.md)。保留首轮，不清缓存，PR 和发布均串行跑 12 轮。可从 startup-report 制品或发布附件下载 `startup.json`。摘要会检查最近的其他稳定版，配置匹配时对比各阶段中位数。此样本量下 p99 等于最大值。任一阶段中位数同时上升超过 35% 和 50 ms 会阻止镜像和 Worker 发布，任一轮执行或清理失败会阻断发布流程。

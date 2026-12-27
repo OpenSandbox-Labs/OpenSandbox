@@ -20,3 +20,9 @@ box.git.clone("https://github.com/OpenSandbox-Labs/OpenSandbox.git")
 box.git.branch("agent-review")
 print(box.git.log(limit=3))
 ```
+
+## Run the first command during creation
+
+Starting in v1.7, use a key with lifecycle and execution permissions to create a sandbox and run an argument vector in one synchronous request. Command timeout ranges from 1 to 30000 ms. A failed command still leaves a live sandbox. Check the command error and exit code, then destroy the sandbox when done. If an older gateway ignores the command, the client reports unsupported and never replays it.
+
+`box, result = client.create_and_run(["/bin/echo", "ready"])`

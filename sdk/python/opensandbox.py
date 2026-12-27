@@ -130,6 +130,20 @@ class Client:
             "templateID": template, "timeout": timeout, **options
         }))
 
+    def create_and_run(self, argv, template="base", timeout=300, timeout_ms=30000):
+        if not argv or isinstance(argv, str):
+            raise ValueError("expected a nonempty argv list")
+        info = self._request("POST", "/sandboxes", {
+            "templateID": template, "timeout": timeout,
+            "firstCommand": {"cmd": argv[0], "args": argv[1:], "timeoutMs": timeout_ms}
+        })
+        # 旧服务可能忽略扩展字段。保留实例句柄，不重放有副作用的命令。
+        result = info.get("firstCommand", {"error": {"code": 501, "reason": "unsupported"}})
+        if "error" not in result:
+            for key in ("stdout", "stderr"):
+                result[key] = base64.b64decode(result[key])
+        return Sandbox(self, info), result
+
     def resume(self, sandbox_id):
         return Sandbox(self, self._request("POST", _path(sandbox_id) + "/connect"))
 

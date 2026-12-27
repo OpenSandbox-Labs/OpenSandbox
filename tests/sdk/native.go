@@ -45,9 +45,14 @@ func main() {
 			panic("redirect accepted")
 		}
 	}
-	s, e := c.Create("base", 300)
+	s, first, e := c.CreateAndRun("base", 300, 30000, "/bin/sh", "-c", "printf ready; exit 3")
+	if s != nil {
+		defer func() { check(s.Destroy()) }()
+	}
 	check(e)
-	defer func() { check(s.Destroy()) }()
+	if first.Error != nil || first.ExitCode != 3 || string(first.Stdout) != "ready" {
+		panic("first command mismatch")
+	}
 	data := []byte{0, 255, 1, 128}
 	check(s.Write("sdk.bin", data))
 	out, e := s.Run("/bin/sh", "-c", "cat sdk.bin; printf diagnostic >&2; exit 7")

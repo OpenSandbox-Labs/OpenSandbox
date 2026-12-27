@@ -19,7 +19,7 @@ pub async fn capabilities(c: &Call) -> Result<Response> {
     let placement = crate::placement::describe(&c.st, &c.user).await?;
     Ok(ok(
         json!({"apiVersion":"v2","placement":placement,"sandbox":{
-        "create":{"idempotencyKey":"Idempotency-Key","async":"Prefer: respond-async","operation":"/operations/{operationID}","cancel":"pending"},
+        "create":{"firstCommand":{"maxTimeoutMs":30000,"syncOnly":true},"idempotencyKey":"Idempotency-Key","async":"Prefer: respond-async","operation":"/operations/{operationID}","cancel":"pending"},
         "visibility":["workspace","private"],
         "page":{"next":"x-next-token","order":["created:desc","sandboxID:asc"],"max":1000},
         "metadata":{"replace":"PATCH","precondition":"expectedRevision","maxPairs":16},
@@ -68,6 +68,9 @@ pub async fn submit(c: &Call, lease: Option<crate::quota::Permit>) -> Result<Res
         .filter(|v| !v.is_empty() && v.len() <= 128)
         .ok_or_else(|| Fault::bad("异步创建需要 1 到 128 字节的 Idempotency-Key"))?;
     let b = c.body()?;
+    if b.get("firstCommand").is_some() {
+        return Err(Fault::bad("异步创建不支持首命令"));
+    }
     let cfg = catalog::resolve(&c.st, &c.user, &b).await?;
     let started = scheduler::allocate(&c.st, &c.user, cfg, Some(key), &b, &c.rid).await?;
     let s = match &started {

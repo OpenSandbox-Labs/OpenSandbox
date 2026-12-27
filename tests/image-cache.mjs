@@ -22,8 +22,8 @@ const dirs=[workerDir(state,source),workerDir(tmp,target)]
 const command=(...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:30000}).trim()
 const nodes=async()=> (await admin.ui('pools')).flatMap(p=>p.nodes)
 const original=(await nodes()).find(n=>n.id===source)
-const setMode=async mode=>admin.ui('nodes/'+source,{mode,reason:'镜像缓存跨节点验收',
-  revision:(await nodes()).find(n=>n.id===source).revision},'PATCH')
+const setMode=async (mode,id=source)=>admin.ui('nodes/'+id,{mode,reason:'镜像缓存跨节点验收',
+  revision:(await nodes()).find(n=>n.id===id).revision},'PATCH')
 async function idle(roots){
   assert.deepEqual(await tenant.api('/sandboxes'),[])
   for(const root of roots){
@@ -183,6 +183,24 @@ try{
   sid=null
   await until(async()=> (await tenant.ui(path)).mode==='off'&&caches.every(p=>!existsSync(p)),'关闭规则后回收两端镜像副本',60)
   assert.equal(readFileSync(join(state,'runs',ns,'oci',artifact.layers[0].diffId.slice(7),'proof'),'utf8'),name)
+  // 两台节点各一个实例，无显式缓存规则。按同模板活跃实例亲和排序，应胜过节点名。
+  const active=[]
+  try{
+    const place=async(templateID,node,owner=tenant)=>{
+      const {sandboxID}=await owner.api('/sandboxes',{templateID,timeout:180})
+      active.push([owner,sandboxID])
+      assert.equal((await admin.ui('sandboxes/'+sandboxID)).node,node)
+    }
+    await place('base',target,other)
+    await setMode(original.mode)
+    paused=false
+    await setMode('paused',target)
+    try{await place(r.id,source)}finally{await setMode('ready',target)}
+    await place(r.id,source)
+    console.log('PASS 同分片同负载时复用同工作区同模板版本的活动节点')
+  }finally{
+    for(const [owner,id] of active)await owner.remove(id)
+  }
   save('image-cache',{peerFallbackReads:archiveSha?originReads:null,digest,all:all.nodes,smart:smart.desired,startup:box.startup.imageCache,usage:before})
   console.log('PASS 源节点停调后新节点命中并读取应用文件、损坏后修复、智能模式保留一份、在用保护、关闭后物理回收')
 }finally{

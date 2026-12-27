@@ -248,6 +248,12 @@ impl Worker {
                     let copy = s.clone();
                     self.io(move |e| {
                         remote::fetch(&remote::prefix(&copy), &e.snapshot(&copy.id), &copy.checkpoint_hashes)?;
+                        // 活跃实例刚刚密封的完整快照由源恢复再次认证。只读复用同一代密文，
+                        // 源恢复后仅移除原目录项，分支的可写盘和内存仍分别恢复。
+                        if live && memory && let Some(pin) = remote::pin(&e.snapshot(&copy.id), dir.parent().ok_or_else(Fault::busy)?, true) {
+                            fs::rename(pin.path(), &dir)?;
+                            return Ok(copy.size);
+                        }
                         Checkpoint::of(&copy).duplicate(
                             &e.snapshot(&copy.id),
                             &dir,

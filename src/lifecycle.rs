@@ -386,15 +386,24 @@ impl Worker {
                 })
                 .await
             } else if let Some(ref uid) = s.cfg.source {
-                let _hold = self.storage.lock().await;
+                let hold = self.storage.lock().await;
                 let obj = self.st.item(&s.team, "snapshot", uid).await?;
                 let source = self.e.named(uid);
                 let prefix = format!("snapshots/{uid}");
-                self.io(move |e| {
+                let bundle = self.e.bundle(&copy.id);
+                let (source, obj, pin) = self.io(move |_| {
                     remote::fetch(&prefix, &source, &obj["_hashes"])?;
+                    let pin = remote::pin(&source, &bundle, obj["memory"] != false);
+                    Ok((source, obj, pin))
+                }).await?;
+                // 只在已固定密文时提前释放存储锁，让各分支并行解密、挂盘、启动。
+                if pin.is_some() {
+                    drop(hold);
+                }
+                self.io(move |e| {
                     e.restore_named(
                         &copy,
-                        &source,
+                        pin.as_ref().map_or(source.as_path(), |p| p.path()),
                         obj["source"].as_str().unwrap_or(""),
                         obj["generation"].as_u64().unwrap_or(0),
                         obj["memory"] != false,
@@ -494,6 +503,9 @@ impl Worker {
         s.size = 0;
         crate::store::Store::transition(&mut tx, s, "running", action, rid, elapsed(start)).await?;
         tx.commit().await?;
+        if action == "create" && !s.cfg.trial && !s.cfg.browser {
+            self.e.prepare_command(&s.id);
+        }
         self.bridges.ensure(&self.e, &self.st, s);
         // 先提交新一代 running 再清理旧快照，避免重启重放已经过期的数据。
         let snap = self.e.snapshot(&s.id);
@@ -705,7 +717,11 @@ impl Worker {
         s.inflight = true;
         s.invocation = Some(rid.to_owned());
         self.st.save(s, "running", "", rid, 0).await?;
+        // 单独记录 Guest 往返时间，避免把持久化写意图和代理准备算作命令执行。
+        let sent = Instant::now();
+        crate::trace::stage("prepare", elapsed(start));
         let result = self.io(move |e| e.rpc(&id, &request)).await;
+        crate::trace::stage("guestRpc", elapsed(sent));
         let commit = Instant::now();
         let reply = match result {
             Ok(value) => value,

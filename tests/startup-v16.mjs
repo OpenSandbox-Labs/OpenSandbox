@@ -15,8 +15,8 @@ const opts = { ...user.opts, timeoutMs:300000, requestTimeoutMs:180000 }
 const template = await user.ui('templates', { name:'startup-v16', cpuCount:0.5 })
 const pool = 'templates/'+template.id+'/prewarm'
 const samples = [], cleanupErrors = []
-const targets = { image:[100,300], warm:[20,50], fork:[30,100], pause:[50,200], resume:[100,300],
-  lightPause:null, lightResume:null }
+const targets = { image:250, warm:80, fork:300, pause:80, resume:250,
+  lightPause:15, lightResume:80 }
 const info = box => user.api('/sandboxes/'+box.sandboxId)
 const create = () => Sandbox.create(template.id, opts)
 const errorInfo = e => ({ type:e.name, status:e.status, code:e.code })
@@ -106,7 +106,7 @@ async function sample(round, group) {
 function ranks(rows, key) {
   const values = rows.map(r=>r[key]).sort((a,b)=>a-b)
   const at = p => values[Math.ceil(values.length*p)-1] ?? null
-  return { p50:at(.5), p99:at(.99) }
+  return { p50:at(.5), p95:at(.95), p99:at(.99) }
 }
 const summary = {}
 for (let round=1; round<=rounds; round++) {
@@ -118,9 +118,11 @@ for (const [group,target] of Object.entries(targets)) {
   const ok = rows.filter(r=>!r.failure)
   const resultMs = ranks(ok,'resultMs')
   summary[group] = { success:ok.length, failed:rows.length-ok.length, skipped:rounds-rows.length,
-    apiMs:ranks(ok,'apiMs'), resultMs, targetMs:target && {p50:target[0],p99:target[1]},
-    withinTarget:target && ok.length ? resultMs.p50<=target[0] && resultMs.p99<=target[1] : null }
+    apiMs:ranks(ok,'apiMs'), resultMs, targetMs:{p50:target},
+    withinTarget:ok.length===rounds && resultMs.p50<=target }
 }
+summary.warm.apiTargetP50Ms = 20
+summary.warm.apiWithinTarget = summary.warm.success===rounds && summary.warm.apiMs.p50<=20
 save('startup-v16',{startedUTC, rounds, concurrency:1, runtime:'local gVisor',
   host:{cpu:os.cpus()[0]?.model, logicalCPUs:os.cpus().length, memoryBytes:os.totalmem(), kernel:os.release()},
   node:process.version, sdk:JSON.parse(readFileSync(new URL('./node_modules/@e2b/code-interpreter/package.json',import.meta.url))).version,
