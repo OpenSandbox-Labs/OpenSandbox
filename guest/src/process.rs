@@ -307,6 +307,27 @@ fn watch(
     } else {
         None
     };
+    let deadline = limit.map(|seconds| Instant::now() + Duration::from_secs_f64(seconds));
+    // 非交互命令已有最多 10ms 的首帧等待预算。当前线程先收尾，短命令无需再
+    // 新建观察线程或等待两轮退避，长任务沿用原起点的执行期限。
+    if req["firstChunk"] == true && req["pty"].is_null() && req["stdin"] != true {
+        let end = Instant::now() + Duration::from_millis(10);
+        let until = deadline.map_or(end, |d| d.min(end));
+        while Instant::now() < until {
+            if is_done(&out) && is_done(&err) {
+                if let Ok(Some(status)) = child.try_wait() {
+                    *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(Finished {
+                        at: Instant::now(),
+                        signal: status.signal(),
+                        timed_out: false,
+                    });
+                    exit.store(exit_value(status), Ordering::Release);
+                    return;
+                }
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
     thread::spawn(move || {
         let mut signal = None;
         let mut timed_out = false;
@@ -315,8 +336,7 @@ fn watch(
             exit_value(status)
         };
         // 执行期限属于创建命令的请求，由 guest 负责。重连、浏览器断线或 API 重启不会改变它。
-        let code = if let Some(seconds) = limit {
-            let deadline = Instant::now() + Duration::from_secs_f64(seconds);
+        let code = if let Some(deadline) = deadline {
             let mut status = None;
             // 短命令尽量在首帧携带退出码。长任务回到原轮询间隔，避免持续空转。
             let mut delay = Duration::from_millis(1);
@@ -563,19 +583,8 @@ impl Registry {
             Some((rows, cols)) => self.spawn_pty(req, rows, cols),
             None => {
                 let mut started = self.spawn_pipe(req);
-                // 仅对非交互流短暂等待首块。读取使用独立游标，不消费重连读者的日志。
+                // 读取使用独立游标，不消费重连读者的日志。
                 if req["firstChunk"] == true && started["pid"].is_number() {
-                    let until = Instant::now() + Duration::from_millis(10);
-                    // 只等退出与两条输出流收尾，不在每次轮询时反复复制、编码日志。
-                    if let Ok(proc) = self.find(&started) {
-                        while Instant::now() < until
-                            && (proc.exit.load(Ordering::Acquire) == RUNNING
-                                || !is_done(&proc.out)
-                                || !is_done(&proc.err))
-                        {
-                            thread::sleep(Duration::from_millis(1));
-                        }
-                    }
                     let chunk = self.logs(&started);
                     started["firstChunk"] = chunk;
                 }

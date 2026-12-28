@@ -223,14 +223,21 @@ impl Worker {
         let started = Instant::now();
         let result = async {
             let dir = self.e.named(&uid);
-            let size = if live && !memory {
+            // 在线快照只冻结源实例，保留原进程与代次。带专用桥接进程的实例仍走完整暂停和恢复。
+            let in_place = !s.light_sleep && !s.cfg.browser && !s.cfg.desktop
+                && s.cfg.network["_proxy"] != true && s.cfg.network.get("transparent").is_none();
+            let size = if live && (!memory || in_place) {
                 let used = self.usage(&s.id).await?;
-                let _space = self.reserve_space(used.disk_bytes + 32 * MIB)?;
+                let extra = if memory { used.memory_bytes * 2 + 96 * MIB } else { 32 * MIB };
+                let _space = self.reserve_space(used.disk_bytes + extra)?;
+                if memory {
+                    self.streams.close(&s.id, None).await;
+                }
                 self.st
                     .save(s, "copying", "snapshot_freeze", rid, 0)
                     .await?;
                 let copy = s.clone();
-                let result = self.io(move |e| e.capture_disk(&copy, &dir)).await;
+                let result = self.io(move |e| e.capture_copy(&copy, &dir, memory)).await;
                 if result.is_err() {
                     let id = s.id.clone();
                     self.io(move |e| e.unfreeze(&id)).await?;

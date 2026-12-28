@@ -1,6 +1,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
+use serde_json::{json, Value};
+
+pub fn error(name: &str, message: &str) -> Value {
+    json!({"type":"error","name":name,"value":message,"traceback":format!("{name}: {message}")})
+}
 
 pub const OUTPUT: usize = 64 * 1024;
 pub const FILE: usize = 1024 * 1024;

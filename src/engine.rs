@@ -40,7 +40,7 @@ pub(crate) const PROXY_ENV: [&str; 13] = [
 const HOME: &str = "/home/user";
 const MAX_REPLY: u64 = 2 * 1024 * 1024;
 
-// runsc 可能对 stdio 执行 fchown。只传本次分配的密封内存文件，不能传宿主设备和服务日志。
+// runsc 可能对 stdio 执行 fchown。只传本次分配的匿名管道或密封内存文件，不能传宿主设备和服务日志。
 fn memfd(data: &[u8]) -> Result<File> {
     let fd = unsafe {
         libc::memfd_create(
@@ -182,8 +182,6 @@ impl Engine {
                 },
                 "--gofer-network-namespace=new",
                 "--directfs=false",
-                // 关闭 gofer 目录项缓存。业务释放最后一个句柄后，卸载才能区分真实占用和缓存引用。
-                "--dcache=0",
                 "--overlay2=none",
             ]);
         #[cfg(test)]
@@ -204,23 +202,39 @@ impl Engine {
         detach: bool,
         transparent: bool,
     ) -> Result<Vec<u8>> {
-        let src = memfd(data)?;
-        let input = File::open(format!("/proc/self/fd/{}", src.as_raw_fd()))?;
         let mut cmd = self.cmd(transparent);
-        cmd.args(args).stdin(input).stderr(memfd(&[])?);
-        if detach {
-            cmd.stdout(memfd(&[])?);
+        let sid = *args.last().unwrap();
+        let channel = detach && self.bundle(sid).join("channel-v1").is_file();
+        // 旧镜像的检查点必须原样恢复挂载选项，继续使用整实例禁用缓存的配置。
+        if detach && !channel {
+            cmd.arg("--dcache=0");
+        }
+        cmd.args(args).stderr(memfd(&[])?);
+        let attach = channel && data.is_empty() && self.can_attach();
+        if attach {
+            cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
         } else {
-            cmd.stdout(Stdio::piped());
+            let src = memfd(data)?;
+            cmd.stdin(File::open(format!("/proc/self/fd/{}", src.as_raw_fd()))?);
+            if detach {
+                cmd.stdout(memfd(&[])?);
+            } else {
+                cmd.stdout(Stdio::piped());
+            }
         }
         // 运行时可能在心跳后消失。只能启动指定的 runsc，绝不把客体命令交给宿主执行。
-        let child = cmd.spawn().map_err(|e| match e.kind() {
+        let mut child = cmd.spawn().map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
                 Fault::isolation()
             }
             _ => e.into(),
         })?;
-        Self::finish(child, args[0], timeout)
+        let pipes = attach.then(|| first::Channel::take(&mut child)).flatten();
+        let result = Self::finish(child, args[0], timeout)?;
+        if let Some(channel) = pipes {
+            self.attach(sid, channel);
+        }
+        Ok(result)
     }
     fn finish(mut child: std::process::Child, op: &str, timeout: u64) -> Result<Vec<u8>> {
         // 输出流在宿主侧再做硬限制，不能把客体内的限流当作可信边界。
@@ -289,12 +303,26 @@ impl Engine {
             ]
         };
         let data = serde_json::to_vec(body)?;
-        let prepared =
-            if matches!(body["op"].as_str(), Some("spawn" | "command")) && args.len() == 5 {
-                self.first_command(sid, &data, timeout)
-            } else {
-                None
-            };
+        let prepared = if args.len() == 5
+            && matches!(
+                body["op"].as_str(),
+                Some(
+                    "ping"
+                        | "spawn"
+                        | "command"
+                        | "logs"
+                        | "busy"
+                        | "processes"
+                        | "code"
+                        | "code_poll"
+                        | "read"
+                        | "write"
+                )
+            ) {
+            self.channel_rpc(sid, &data, timeout)
+        } else {
+            None
+        };
         let reply = prepared.unwrap_or_else(|| self.invoke(&args, &data, timeout, false))?;
         let v: V = serde_json::from_slice(&reply).map_err(|_| Fault::worker("无法解码客体回包"))?;
         if !v.is_object() {
@@ -377,6 +405,17 @@ impl Engine {
         }
         let bundle = self.bundle(&s.id);
         fs::create_dir_all(&bundle)?;
+        // 仅为声明了协议的只读镜像启用。专用进程描述、浏览器和构建试跑都不复用客户端。
+        let channel = !c.browser
+            && !c.trial
+            && c.network.get("transparent").is_none()
+            && image
+                .join(".opensandbox-channel-v1")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file());
+        if channel {
+            File::create(bundle.join("channel-v1"))?;
+        }
         let mut env = vec![
             "PATH=/usr/bin:/bin".to_owned(),
             "HOME=/home/user".into(),
@@ -459,6 +498,22 @@ impl Engine {
             process["capabilities"] = json!({"bounding":["CAP_SETUID"],"permitted":["CAP_SETUID"],"effective":["CAP_SETUID"],"inheritable":["CAP_SETUID"],"ambient":["CAP_SETUID"]});
         }
         transparent::attach(&bundle, &c.network, &mut spec)?;
+        // runsc 默认按挂载维护缓存。只读镜像可以缓存解释器和库的目录项；
+        // 工作盘和所有绑定挂载仍须在关掉最后一个业务句柄后立即释放引用。
+        if channel {
+            spec["process"]["args"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("channel-v1"));
+            for mount in spec["mounts"].as_array_mut().unwrap() {
+                if mount["type"] == "bind" {
+                    mount["options"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!("dcache=0"));
+                }
+            }
+        }
         let path = bundle.join("config.json");
         disk::atomic(&path, &spec)?;
         // OCI 初始化时需要明文，完成后立即清除。进程被强制终止的残留由节点接管时清除。
@@ -539,7 +594,6 @@ impl Engine {
         }
     }
     pub fn resize(&self, sid: &str, target: Shape) -> Result<Stats> {
-        self.drain_command(sid);
         // 只挂起客体任务。冻结整个 cgroup 会同时挂起 systrap 工作线程，
         // 后续快照可能无法完成。重启时复用已挂起的安全点，避免二次暂停。
         if !self.is_paused(sid)? {
@@ -586,7 +640,7 @@ impl Engine {
         disk::remove(&temp)?;
         disk::remove(&self.snapshot(&s.id))?;
         if s.disk_paused {
-            let bytes = self.capture_disk(s, &temp)?;
+            let bytes = self.capture_copy(s, &temp, false)?;
             fs::rename(temp, self.snapshot(&s.id))?;
             self.delete(&s.id)?;
             return Ok(bytes);
@@ -595,7 +649,6 @@ impl Engine {
         self.publish(s)
     }
     pub(crate) fn capture_state(&self, sid: &str) -> Result<()> {
-        self.drain_command(sid);
         if self.bundle(sid).join("resolv.conf").try_exists()? {
             return Err(Fault::conflict("透明网络不支持内存检查点"));
         }
@@ -623,26 +676,29 @@ impl Engine {
         }
         let temp = self.bundle(&s.id).join("pending");
         disk::remove(&temp)?;
-        let bytes = Checkpoint::of(s).save(&temp, &disk, Some(&stage))?;
+        // checkpoint 成功后客体已停写。释放 runsc 与密封可以并行，工作盘必须等两者
+        // 成功才卸载；任一步失败仍保留 captured 和挂载，供对账重新发布。
+        let (bytes, ()) = crate::checkpoint::parallel_parts(
+            || Checkpoint::of(s).save(&temp, &disk, Some(&stage)),
+            || self.stop(&s.id),
+        )?;
         fs::rename(temp, self.snapshot(&s.id))?;
         disk::remove(&stage)?;
-        self.delete(&s.id)?;
+        self.detach(&s.id)?;
         Ok(bytes)
     }
-    // 实例锁内已知需要切换时省去一次 runsc state，保留切换后的确认。
-    // 纠偏与幂等重试仍使用 freeze/unfreeze，避免对未知状态重复暂停。
+    // 实例锁内，runsc 在内核切换并保存状态后才成功返回；再确认进程组仍存活。
+    // 超时、纠偏和幂等重试仍通过 runsc state 核对未知状态，不能重复挂起。
     pub fn transition_light(&self, sid: &str, sleep: bool) -> Result<()> {
-        self.drain_command(sid);
         let action = if sleep { "pause" } else { "resume" };
         self.invoke(&[action, sid], &[], 8, false)?;
-        if self.is_paused(sid)? != sleep {
+        if !disk::populated(sid) {
             return Err(Fault::worker("运行时尚未确认休眠状态，请重试"));
         }
         Ok(())
     }
     // 浅休眠只冻结客体进程，保留挂载、内存与运行时。重试不对同一个客体重复发 pause。
     pub fn freeze(&self, sid: &str) -> Result<()> {
-        self.drain_command(sid);
         if !self.is_paused(sid)? {
             self.invoke(&["pause", sid], &[], 8, false)?;
         }
@@ -654,14 +710,40 @@ impl Engine {
         }
         Ok(())
     }
-    pub fn capture_disk(&self, s: &Session, dest: &Path) -> Result<u64> {
+    pub fn capture_copy(&self, s: &Session, dest: &Path, memory: bool) -> Result<u64> {
         let work = self.work(&s.id);
         if !disk::mounted(&work) {
             return Err(Fault::worker("原工作盘已丢失"));
         }
         // 另存快照要解冻原进程。显式只盘暂停则保持冻结直到原子发布，失败由对账解冻。
-        self.freeze(&s.id)?;
-        let result = Checkpoint::of(s).save(dest, &work, None);
+        if memory {
+            self.transition_light(&s.id, true)?;
+        } else {
+            self.freeze(&s.id)?;
+        }
+        let result = (|| {
+            let checkpoint = Checkpoint::of(s);
+            if !memory {
+                return checkpoint.save(dest, &work, None);
+            }
+            // runsc 的暂停可嵌套。外层冻结覆盖工作盘归档；内层保存结束后只撤销自己的暂停。
+            // 原始内存只在节点私有临时目录中出现，不能放到对外发布的快照目录。
+            let state = tempfile::Builder::new()
+                .prefix("capturing-")
+                .tempdir_in(self.bundle(&s.id))?;
+            self.invoke(
+                &[
+                    "checkpoint",
+                    "--leave-running",
+                    &format!("--image-path={}", state.path().display()),
+                    &s.id,
+                ],
+                &[],
+                85,
+                false,
+            )?;
+            checkpoint.save(dest, &work, Some(state.path()))
+        })();
         if !s.disk_paused {
             self.invoke(&["resume", &s.id], &[], 8, false)?;
         }

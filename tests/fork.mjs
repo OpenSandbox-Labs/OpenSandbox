@@ -27,7 +27,22 @@ try {
   ids.add(id)
   await source.files.write(path, 'seed')
   assert.equal(await memory(source, 'let forkValue = 41; forkValue'), '41')
+  // 捕获时后台线程持续写盘。若先恢复源进程再打包工作盘，子实例文件会超前于内存中的写入位置。
+  const writing = await source.runCode(`
+import threading, time, os
+journal = open('journal', 'wb', buffering=0)
+done = threading.Event()
+def record():
+    while not done.is_set():
+        journal.write(b'x')
+        time.sleep(.002)
+writer = threading.Thread(target=record, daemon=True)
+writer.start()
+`)
+  assert.equal(writing.error, undefined)
   const before = await source.getInfo()
+  const generation = async () => (await owner.api('/sandboxes/' + id)).generation
+  const original = await generation()
   await assert.rejects(Sandbox.fork(id, outsider.opts), SandboxNotFoundError)
   for (const count of [0, 21]) {
     await assert.rejects(owner.api('/sandboxes/' + id + '/fork', { count }), e => e.status === 400)
@@ -47,6 +62,8 @@ try {
   const after = await source.getInfo()
   assert.equal(after.sandboxId, id)
   assert.equal(after.endAt.getTime(), before.endAt.getTime())
+  // 原地分叉必须保留父进程，不允许用重建后的同名实例冒充。
+  assert.equal(await generation(), original, '分叉重建了父实例')
   assert.equal((await owner.quota()).active, usage.active + ids.size)
   console.log('PASS 官方 Sandbox.fork 批量返回、越权隐藏、数量边界、源租约与配额', children.length, '/', count)
 
@@ -57,6 +74,17 @@ try {
   const point = tree.nodes.find(n => parents.has(n.id))
   assert.equal(point.parentID, id)
   assert.equal(point.state, 'deleted')
+  await Promise.all([source,...children].map(async box => {
+    const check = await box.runCode(`
+done.set()
+writer.join(5)
+assert not writer.is_alive()
+assert journal.tell() == os.stat('journal').st_size > 0
+journal.close()
+`)
+    assert.equal(check.error, undefined)
+  }))
+  console.log('PASS 父子后台写入的内存位置与文件长度一致')
   const [left, right] = children
   for (const box of [left, right, source]) {
     assert.equal(await box.files.read(path), 'seed')

@@ -1,12 +1,16 @@
 [package]
 name = "opensandbox-guest"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 publish = false
 
 [[bin]]
 name = "opensandbox-guest"
 path = "src/main.rs"
+
+[[bin]]
+name = "opensandbox-interpreter"
+path = "src/run_cell.rs"
 
 [dependencies]
 base64 = "0.22"

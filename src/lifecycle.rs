@@ -6,7 +6,10 @@ use crate::{
     worker::{Job, Worker},
 };
 use serde_json::{Value as V, json};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 #[path = "shallow.rs"]
 mod shallow;
@@ -345,6 +348,61 @@ impl Worker {
         Ok(result)
     }
 
+    async fn restore_branch(&self, copy: Session, uid: &str) -> Result<()> {
+        let mut hold = self.storage.lock().await;
+        let obj = self.st.item(&copy.team, "snapshot", uid).await?;
+        let source = self.e.named(uid);
+        let memory = obj["memory"] != false;
+        // 快照 ID 在节点上唯一。只合并仍在恢复的分支，不跨批次保留明文或跳过校验。
+        hold.retain(|_, batch| batch.strong_count() != 0);
+        let pin = if let Some(batch) = hold.get(uid).and_then(|w| w.upgrade()) {
+            Some(batch)
+        } else {
+            let prefix = format!("snapshots/{uid}");
+            let dir = source.clone();
+            let hashes = obj["_hashes"].clone();
+            let batch = self
+                .io(move |e| {
+                    remote::fetch(&prefix, &dir, &hashes)?;
+                    Ok(
+                        remote::RestoreBatch::pin(&dir, &e.root.join("restoring"), memory)
+                            .map(Arc::new),
+                    )
+                })
+                .await?;
+            if let Some(batch) = &batch {
+                hold.insert(uid.to_owned(), Arc::downgrade(batch));
+            }
+            batch
+        };
+        // 不支持硬链接和旧格式仍持有存储锁至恢复结束，不能被并发回收。
+        if pin.is_some() {
+            drop(hold);
+        }
+        self.io(move |e| {
+            let origin = obj["source"].as_str().unwrap_or("");
+            let generation = obj["generation"].as_u64().unwrap_or(0);
+            if memory && let Some(batch) = &pin {
+                let point = crate::checkpoint::Checkpoint {
+                    origin,
+                    generation,
+                    image: &copy.cfg.image,
+                };
+                let work = e.work(&copy.id);
+                disk::mount(&work, copy.cfg.shape.disk)?;
+                return e.restore_state(&copy, batch.load(&point, &work)?);
+            }
+            e.restore_named(
+                &copy,
+                pin.as_ref().map_or(source.as_path(), |p| p.files.path()),
+                origin,
+                generation,
+                memory,
+            )
+        })
+        .await
+    }
+
     async fn start(&self, s: &mut Session, rid: &str, queue_ms: i32) -> Result<()> {
         if s.state != "starting" {
             return Err(Fault::conflict("启动操作已处理"));
@@ -386,30 +444,7 @@ impl Worker {
                 })
                 .await
             } else if let Some(ref uid) = s.cfg.source {
-                let hold = self.storage.lock().await;
-                let obj = self.st.item(&s.team, "snapshot", uid).await?;
-                let source = self.e.named(uid);
-                let prefix = format!("snapshots/{uid}");
-                let bundle = self.e.bundle(&copy.id);
-                let (source, obj, pin) = self.io(move |_| {
-                    remote::fetch(&prefix, &source, &obj["_hashes"])?;
-                    let pin = remote::pin(&source, &bundle, obj["memory"] != false);
-                    Ok((source, obj, pin))
-                }).await?;
-                // 只在已固定密文时提前释放存储锁，让各分支并行解密、挂盘、启动。
-                if pin.is_some() {
-                    drop(hold);
-                }
-                self.io(move |e| {
-                    e.restore_named(
-                        &copy,
-                        pin.as_ref().map_or(source.as_path(), |p| p.path()),
-                        obj["source"].as_str().unwrap_or(""),
-                        obj["generation"].as_u64().unwrap_or(0),
-                        obj["memory"] != false,
-                    )
-                })
-                .await
+                self.restore_branch(copy, uid).await
             } else {
                 self.io(move |e| e.start(&copy)).await
             }?;
@@ -503,9 +538,6 @@ impl Worker {
         s.size = 0;
         crate::store::Store::transition(&mut tx, s, "running", action, rid, elapsed(start)).await?;
         tx.commit().await?;
-        if action == "create" && !s.cfg.trial && !s.cfg.browser {
-            self.e.prepare_command(&s.id);
-        }
         self.bridges.ensure(&self.e, &self.st, s);
         // 先提交新一代 running 再清理旧快照，避免重启重放已经过期的数据。
         let snap = self.e.snapshot(&s.id);

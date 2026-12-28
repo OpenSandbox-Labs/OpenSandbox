@@ -9,7 +9,7 @@ mkdir -p "$out"
 name=opensandbox-worker-linux-amd64.tar.gz
 export PYO3_PYTHON=/usr/bin/python3.12 CARGO_PROFILE_RELEASE_LTO=false
 cargo build --locked --release --bin opensandbox
-cargo build --locked --release --manifest-path guest/Cargo.toml
+bash deploy/build-guest.sh --release
 export OPENSANDBOX_GUEST="$PWD/guest/target/release/opensandbox-guest"
 OPENSANDBOX_TOOLCHAINS=1 OPENSANDBOX_BROWSER=1 bash deploy/rootfs.sh
 exec 9>.cache/setup.lock

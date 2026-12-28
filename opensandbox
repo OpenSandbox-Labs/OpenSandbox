@@ -33,7 +33,7 @@ build() {
   [[ -f /sys/fs/cgroup/cgroup.controllers && -x /usr/bin/python3.12 && -x /usr/bin/busybox ]] || {
     echo '首次部署请执行 sudo bash install.sh' >&2;exit 1;
   }
-  cargo build --locked --manifest-path guest/Cargo.toml
+  bash deploy/build-guest.sh
   bash deploy/rootfs.sh
   if [[ $(uname -m) = x86_64 && ${OPENSANDBOX_DESKTOP:-1} = 1 ]];then bash deploy/desktop.sh;fi
   cargo build --locked

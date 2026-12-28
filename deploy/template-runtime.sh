@@ -7,7 +7,7 @@ runtime=$stage/.opensandbox
 mkdir -p "$runtime/lib" "$stage/$bin"
 guest=$stage/$bin/opensandbox-guest
 cp "$base/bin/opensandbox-guest" "$guest"
-# guest 链接 CPython 3.12。固定补丁版本和发布摘要，不把宿主浏览器、桌面或系统服务库带入客体。
+# 解释器链接 CPython 3.12。固定补丁版本和发布摘要，不把宿主浏览器、桌面或系统服务库带入客体。
 arch=$(uname -m)
 case $arch in
   x86_64) hash=482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad ;;
@@ -27,11 +27,16 @@ echo "$hash  $pkg" | sha256sum --check --status
 tar xzf "$pkg" --strip-components=1 -C "$runtime" --exclude='*/site-packages' --exclude='*/ensurepip' \
   --exclude='*/test' --exclude='*/__pycache__' --exclude='*/tkinter' --exclude='*/_tkinter*' \
   python/lib/libpython3.12.so.1.0 python/lib/python3.12 python/lib/libncursesw.so.6
-# 仅解析受信程序和已校验的 Python 扩展依赖，私有加载器不覆盖用户镜像的 libc。
-loader=$(patchelf --print-interpreter "$guest")
+# 只为动态程序重写加载器。旧基础镜像的 Guest 自带解释器，新版仅解释器需要加载器。
+bins=("$guest")
+if [[ -x "$base/bin/opensandbox-interpreter" ]]; then
+  cp "$base/bin/opensandbox-interpreter" "$stage/$bin/"
+  bins=("$stage/$bin/opensandbox-interpreter")
+  if patchelf --print-interpreter "$guest" >/dev/null 2>&1; then bins+=("$guest"); fi
+fi
+loader=$(patchelf --print-interpreter "${bins[0]}")
 cp -L "$loader" "$runtime/lib/"
 # 保留镜像自带的 Bash。精简镜像缺失时补齐管理命令和持久解释器所需的 Bash。
-bins=("$guest")
 if [[ $fallback == 1 ]]; then
   cp "$base/bin/bash" "$stage/$bin/bash"
   bins+=("$stage/$bin/bash")

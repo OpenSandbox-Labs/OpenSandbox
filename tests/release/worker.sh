@@ -24,9 +24,13 @@ cmp deploy/opensandbox_memory.py ".cache/images/$base/usr/lib/python3.12/opensan
 mkdir tests
 cp "$probe" tests/template-toolchains.sh
 bash tests/template-toolchains.sh
-for bin in target/debug/opensandbox ".cache/images/$base/bin/opensandbox-guest"; do
+for bin in target/debug/opensandbox ".cache/images/$base/bin/opensandbox-guest" ".cache/images/$base/bin/opensandbox-interpreter"; do
   [[ -x $bin ]]
   libs=$(ldd "$bin")
+  if [[ $bin == */opensandbox-guest ]]; then
+    # 静态 PIE 无 PT_INTERP 项，不能意外重新链接解释器。
+    if readelf -l "$bin" | grep ' INTERP '; then exit 1; fi
+  fi
   [[ $libs != *'not found'* ]]
 done
 mkdir .state

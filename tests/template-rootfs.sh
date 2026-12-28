@@ -13,6 +13,8 @@ umoci config --image "$tmp/layout:runtime" --config.env GUEST_MARKER=original --
 id=$(cat ".cache/imports/$name")
 root=.cache/images/$id
 test ! -d "$root/opt/imported"
+test -f "$root/.opensandbox-channel-v1"
+test -x "$root/bin/opensandbox-interpreter"
 cmp deploy/opensandbox_memory.py "$root/.opensandbox/helpers/opensandbox_memory.py"
 cmp deploy/opensandbox_memory.py "$root/.opensandbox/lib/python3.12/opensandbox_memory.py"
 cmp ".cache/images/$base/bin/bash" "$root/bin/bash"

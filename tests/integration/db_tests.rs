@@ -11,7 +11,14 @@ async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
         "请用 ./opensandbox test 启动隔离环境"
     );
     let a = Store::connect(false).await?;
-    let b = Store::connect(false).await?;
+    // 运行中的 Worker 查询占有读锁。同版副本应能并行上线，不应再对 sessions 申请排他锁。
+    let mut reader = a.db.begin().await?;
+    sqlx::query("SELECT id FROM sessions LIMIT 0")
+        .execute(&mut *reader)
+        .await?;
+    let (b, other) = tokio::try_join!(Store::connect(false), Store::connect(true))?;
+    reader.rollback().await?;
+    drop(other);
     sqlx::query("UPDATE pools SET checked=extract(epoch FROM now()),probe=jsonb_build_object('connected',true) WHERE id='pool-local'").execute(&a.db).await?;
     let user = User {
         account: "acct-demo".into(),

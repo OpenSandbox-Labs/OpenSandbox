@@ -117,6 +117,82 @@ fn desktop_isolated_x11() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn guest_stdio_survives_lifecycle() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+    // 和 Worker 一样在阻塞任务里访问运行时。仅检查输出无法区分通道复用与 exec 回退。
+    tokio::task::spawn_blocking(|| {
+        let f = Fixture::new()?;
+        let e = &f.0;
+        let sid = &f.1.id;
+        e.start(&f.1)?;
+        let probe = || -> Result<String> {
+            let script = r#"printf '%s ' "$PPID"; tr '\0' ' ' </proc/$PPID/cmdline"#;
+            let r = e.rpc(
+                sid,
+                &json!({"op":"command","argv":["/bin/bash","-c",script],"seconds":5}),
+            )?;
+            let bytes = B64.decode(r["stdout"].as_str().unwrap()).unwrap();
+            Ok(String::from_utf8(bytes).unwrap())
+        };
+        let first = probe()?;
+        assert_eq!(first, "1 /bin/opensandbox-guest kernel channel-v1 ");
+        e.transition_light(sid, true)?;
+        e.transition_light(sid, false)?;
+        assert_eq!(probe()?, first);
+        e.checkpoint(&f.1)?;
+        e.restore(&f.1, &e.snapshot(sid), sid, 0)?;
+        assert_eq!(probe()?, first);
+        // 在副作用落盘后冻结真实客体，令宿主收不到回复。超时后只能关闭通道，
+        // 不能再通过 exec 重投。解冻后下一条命令应正常走兼容路径。
+        let proof = e.work(sid).join("once");
+        let reply = std::thread::scope(|scope| {
+            let freeze = scope.spawn(|| {
+                for _ in 0..300 {
+                    if proof.exists() {
+                        return e.transition_light(sid, true);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("首条命令未写入工作盘");
+            });
+            let result = e.rpc(sid, &json!({"op":"command","argv":["/bin/bash","-c","printf x >> once; sleep 8"],"seconds":1}));
+            freeze.join().unwrap().unwrap();
+            result
+        });
+        e.transition_light(sid, false)?;
+        assert_eq!(reply.unwrap_err().code, 504);
+        assert_ne!(probe()?, first);
+        assert_eq!(std::fs::read(proof)?, b"x");
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[test]
+fn live_capture_failure_resumes_parent() -> Result<()> {
+    let f = Fixture::new()?;
+    let e = &f.0;
+    let sid = &f.1.id;
+    e.start(&f.1)?;
+    assert_eq!(f.cell("value=41; value")?, "41");
+    // 预置同名目标让密封阶段失败，验证嵌套暂停已解除，临时明文未残留。
+    let existing = tempfile::tempdir()?;
+    assert!(e.capture_copy(&f.1, existing.path(), true).is_err());
+    assert!(!e.is_paused(sid)?);
+    assert_eq!(f.cell("value+1")?, "42");
+    for entry in std::fs::read_dir(e.bundle(sid))? {
+        assert!(
+            !entry?
+                .file_name()
+                .to_string_lossy()
+                .starts_with("capturing-")
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn live_resize_restore_and_clone() -> Result<()> {
     let mut f = Fixture::new()?;

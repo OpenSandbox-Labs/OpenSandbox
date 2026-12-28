@@ -1,5 +1,6 @@
 // SAMPLES=100 bash tests/accept.sh startup-v16
 import { randomUUID } from 'node:crypto'
+import { timedFork } from './fork-timing.mjs'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import { Sandbox } from '@e2b/code-interpreter'
@@ -15,8 +16,8 @@ const opts = { ...user.opts, timeoutMs:300000, requestTimeoutMs:180000 }
 const template = await user.ui('templates', { name:'startup-v16', cpuCount:0.5 })
 const pool = 'templates/'+template.id+'/prewarm'
 const samples = [], cleanupErrors = []
-const targets = { image:250, warm:80, fork:300, pause:80, resume:250,
-  lightPause:15, lightResume:80 }
+const targets = { image:200, warm:50, fork:300, pause:80, resume:200,
+  lightPause:10, lightResume:50 }
 const info = box => user.api('/sandboxes/'+box.sandboxId)
 const create = () => Sandbox.create(template.id, opts)
 const errorInfo = e => ({ type:e.name, status:e.status, code:e.code })
@@ -44,9 +45,10 @@ async function sample(round, group) {
     const elapsed = () => Math.round((performance.now()-start)*100)/100
     stage = group
     if (group === 'fork') {
-      const [child] = await source.fork({ count:1, timeoutMs:300000, requestTimeoutMs:180000 })
+      const {children:[child],serverMs} = await timedFork(source,1)
       if (child instanceof Error) throw child
       box = child
+      row.serverMs = serverMs
       assert.notEqual(box.sandboxId, source.sandboxId)
     } else if (group === 'image' || group === 'warm') {
       box = await create()
@@ -109,7 +111,17 @@ function ranks(rows, key) {
   return { p50:at(.5), p95:at(.95), p99:at(.99) }
 }
 const summary = {}
+const { limits } = await user.ui('quota')
+let quotaWaitMs = 0
 for (let round=1; round<=rounds; round++) {
+  // 每轮最多新增 8 次 0.5 核准入。在完整轮次之间等待滚动窗口释放，
+  // 不提升账户配额、不暂停计时、不重试已发出的样本。
+  const headroom = async () => (await user.quota()).coresPerMinute + 4 <= limits.coresPerMinute
+  if (!await headroom()) {
+    const queued = performance.now()
+    await until(headroom, '等待每分钟新增 vCPU 配额', 75)
+    quotaWaitMs += Math.round(performance.now()-queued)
+  }
   for (const group of ['image','warm','fork','pause','lightPause']) await sample(round,group)
   console.log('startup-v16',round,'/',rounds, samples.filter(r=>r.round===round && r.failure))
 }
@@ -119,11 +131,17 @@ for (const [group,target] of Object.entries(targets)) {
   const resultMs = ranks(ok,'resultMs')
   summary[group] = { success:ok.length, failed:rows.length-ok.length, skipped:rounds-rows.length,
     apiMs:ranks(ok,'apiMs'), resultMs, targetMs:{p50:target},
-    withinTarget:ok.length===rounds && resultMs.p50<=target }
+    withinTarget:ok.length===rounds && resultMs.p50<target }
+}
+const measured = samples.filter(r=>r.group==='fork' && !r.failure && r.serverMs).map(r=>r.serverMs)
+summary.fork.serverSamples = measured.length
+if (measured.length) {
+  summary.fork.serverMs = Object.fromEntries(['capture','restore','finalize'].map(stage=>[stage,ranks(measured,stage)]))
 }
 summary.warm.apiTargetP50Ms = 20
-summary.warm.apiWithinTarget = summary.warm.success===rounds && summary.warm.apiMs.p50<=20
+summary.warm.apiWithinTarget = summary.warm.success===rounds && summary.warm.apiMs.p50<20
 save('startup-v16',{startedUTC, rounds, concurrency:1, runtime:'local gVisor',
+  admission:{coresPerMinute:limits.coresPerMinute, quotaWaitMs},
   host:{cpu:os.cpus()[0]?.model, logicalCPUs:os.cpus().length, memoryBytes:os.totalmem(), kernel:os.release()},
   node:process.version, sdk:JSON.parse(readFileSync(new URL('./node_modules/@e2b/code-interpreter/package.json',import.meta.url))).version,
   image:readFileSync('.cache/image','utf8').trim(), template:template.id,

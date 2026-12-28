@@ -33,7 +33,8 @@ fi
 [[ "$(openssl dgst -sha512 -binary "$cache/node.tgz" | openssl base64 -A)" = "$node_hash" ]] || { echo "Node 校验失败" >&2; exit 1; }
 if [[ "${1:-}" = verify-client ]];then exit 0;fi
 guest="${OPENSANDBOX_GUEST:-$PWD/guest/target/debug/opensandbox-guest}"
-[[ -x "$guest" ]] || { echo "请先编译 opensandbox-guest" >&2; exit 1; }
+interpreter="${guest%/*}/opensandbox-interpreter"
+[[ -x "$guest" && -x "$interpreter" ]] || { echo "请先编译 opensandbox-guest" >&2; exit 1; }
 browser=0
 if [[ "$arch" = x86_64 && "${OPENSANDBOX_BROWSER:-1}" = 1 ]]; then browser=1; fi
 # CA 更新也要触发重建，避免新沙箱继续使用过期的信任链。
@@ -44,7 +45,7 @@ versions=
 if [[ $toolchains == 1 ]]; then
   versions=$(apt-cache policy "${packages[@]}")
 fi
-stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$0" deploy/browser.sh deploy/opensandbox_memory.py /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
+stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$interpreter" "$0" deploy/browser.sh deploy/opensandbox_memory.py /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
 if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -x "$cache/images/$(cat "$cache/image")/bin/opensandbox-guest" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
   echo "gVisor $version · $(cut -c1-12 "$cache/image")"
   exit
@@ -70,6 +71,9 @@ ln -s ../lib/npm/bin/npm-cli.js "$root/usr/bin/npm"
 ln -s ../lib/npm/bin/npx-cli.js "$root/usr/bin/npx"
 cp /usr/bin/busybox /bin/bash "$root/bin/"
 cp "$guest" "$root/bin/opensandbox-guest"
+cp "$interpreter" "$root/bin/opensandbox-interpreter"
+# 随镜像一起寻址，旧 Guest 不支持连续帧时仍使用一次性 exec。
+touch "$root/.opensandbox-channel-v1"
 for t in sh cat cp mv rm mkdir ls head tail wc cut sort uniq id stat env printf echo pwd sed grep awk find xargs tr du df ps sleep date uname touch base64 sha256sum tar gzip tee dirname basename ln chmod diff seq timeout whoami top which true false yes readlink dd od free vi wget nc httpd kill xxd realpath tty stty setsid; do
   ln -s busybox "$root/bin/$t"
 done
@@ -86,7 +90,7 @@ ln -s python3.12 "$root/usr/bin/python3"
 ln -s python3.12 "$root/usr/bin/python"
 rsync -a --exclude=__pycache__ --exclude=sitecustomize.py --exclude=test --exclude=ensurepip --exclude=dist-packages --exclude=site-packages /usr/lib/python3.12 "$root/usr/lib/"
 install -m 0644 deploy/opensandbox_memory.py "$root/usr/lib/python3.12/"
-ldd /bin/bash /usr/bin/{python3.12,curl,git} /usr/lib/git-core/git-remote-http /usr/lib/python3.12/lib-dynload/*.so "$guest" "$root/usr/bin/node" > "$stage/ldd"
+ldd /bin/bash /usr/bin/{python3.12,curl,git} /usr/lib/git-core/git-remote-http /usr/lib/python3.12/lib-dynload/*.so "$guest" "$interpreter" "$root/usr/bin/node" > "$stage/ldd"
 if [[ $toolchains == 1 ]]; then
   # 仅解包 Ubuntu 签名仓库中的编译器，不执行安装脚本，也不复制宿主机的 Java 配置。
   mkdir "$stage/debs"
@@ -119,7 +123,7 @@ while read -r path; do
   cp -L "$path" "$root$path"
 done
 chmod -R u=rwX,go=rX "$root"
-chmod 0755 "$root/bin/"{bash,busybox,opensandbox-guest} "$root/usr/bin/"{python3.12,node,curl,git}
+chmod 0755 "$root/bin/"{bash,busybox,opensandbox-guest,opensandbox-interpreter} "$root/usr/bin/"{python3.12,node,curl,git}
 # 用标准 OCI 工具生成清单和压缩层，再从发布物解包，保证本地与远端使用同一文件系统。
 layout="$stage/layout"
 umoci init --layout "$layout"
