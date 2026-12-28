@@ -41,8 +41,16 @@ term = box.pty.create(PtySize(rows=24, cols=80), timeout=15)
 box.pty.resize(term.pid, PtySize(rows=32, cols=100))
 box.pty.send_stdin(term.pid, b"stty size\nexit\n")
 term.wait(on_pty=sys.stdout.buffer.write)`)],
-  stop: [example(String.raw`job = box.commands.run("sleep 60", background=True, timeout=90)
+  stop: [example(String.raw`from e2b import CommandExitException
+
+job = box.commands.run("sleep 60", background=True, timeout=15)
 print("Kill requested", box.commands.kill(job.pid))
+try:
+    job.wait()
+except CommandExitException as error:
+    if error.exit_code != 137:
+        raise
+    print("Exit code", error.exit_code)
 print("Still running", any(p.pid == job.pid for p in box.commands.list()))
 print(box.commands.run("echo ready").stdout)`)],
   read: [example(String.raw`box.files.make_dir("parts")
