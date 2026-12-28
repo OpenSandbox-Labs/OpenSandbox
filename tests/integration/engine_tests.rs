@@ -201,9 +201,12 @@ fn live_resize_restore_and_clone() -> Result<()> {
     e.start(&f.1)?;
     let cg = disk::group(sid);
     let procs = || std::fs::read_to_string(cg.join("cgroup.procs")).unwrap();
-    let pids = procs();
-    assert!(!pids.is_empty());
+    let kernel = procs();
+    assert!(!kernel.is_empty());
     assert_eq!(f.cell("import os; state=[40]; out=open('proof','w+'); out.write('A');out.flush();os.environ['TOOL_NAME']")?,"'opensandbox'");
+    // 首个单元按需创建解释器。先确认原沙箱仍在，再用包含解释器的进程集核对两次调配。
+    let pids = procs();
+    assert!(kernel.lines().all(|pid| pids.lines().any(|p| p == pid)));
     let larger = Shape {
         cpu: 1.5,
         memory: 512,
