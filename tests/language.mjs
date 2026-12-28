@@ -1,7 +1,10 @@
 // 真实控制台登录并切换语言，确认只替换界面文本，官网文档跟随所选语言。
 import {chromium} from 'playwright-core'
+import {existsSync} from 'node:fs'
 import {assert, client, root} from './runtime.mjs'
-const browser=await chromium.launch({executablePath:process.env.OPENSANDBOX_CHROME})
+// 与 deploy/client.sh 一致，已装系统浏览器的验收机不会再下载 Playwright 的 Chromium。
+const executablePath=process.env.OPENSANDBOX_CHROME || ['/usr/bin/google-chrome','/usr/bin/chromium','/snap/bin/chromium'].find(existsSync)
+const browser=await chromium.launch({executablePath})
 try {
   for(const locale of ['zh-CN','zh-TW','en-US','fr-FR']){
     const zh=locale.startsWith('zh'), lang=zh?'zh-CN':'en'

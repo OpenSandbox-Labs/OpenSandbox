@@ -165,7 +165,7 @@ pub struct Worker {
     pub st: Store,
     pub e: Engine,
     pub streams: crate::service::Streams,
-    pub storage: Mutex<()>,
+    pub storage: Mutex<HashMap<String, std::sync::Weak<crate::checkpoint::remote::RestoreBatch>>>,
     locks: Vec<Mutex<()>>,
     pub(crate) slots: Arc<Semaphore>,
     samples: Mutex<HashMap<String, (f64, Stats)>>,
@@ -215,6 +215,8 @@ impl Worker {
         self.io(move |e| disk::usage(&id, &e.work(&id))).await
     }
     async fn recover(&self) -> Result<()> {
+        // 此时已独占节点且尚未接流量，清除上次强制退出未释放的分支临时输入。
+        disk::remove(&self.e.root.join("restoring"))?;
         let sessions = self.st.list(None, Some(&self.st.node)).await?;
         let live = self.io(|e| e.live()).await?;
         // 严格限制在该节点、该命名空间自己的 runsc 根内。
@@ -250,16 +252,14 @@ impl Worker {
             if spec.exists() {
                 fs::remove_file(spec)?;
             }
-            // SIGKILL 可能跳过 RAII，接管时删除恢复过程临时展开的内存镜像。
+            // SIGKILL 可能跳过 RAII，接管时清理恢复和在线快照留下的临时明文。
             let bundle = self.e.bundle(&s.id);
             if bundle.is_dir() {
                 for entry in fs::read_dir(&bundle)? {
                     let entry = entry?;
-                    if entry
-                        .file_name()
-                        .as_encoded_bytes()
-                        .starts_with(b"unsealing-")
-                    {
+                    let name = entry.file_name();
+                    let name = name.as_encoded_bytes();
+                    if name.starts_with(b"unsealing-") || name.starts_with(b"capturing-") {
                         disk::remove(&entry.path())?;
                     }
                 }
@@ -576,13 +576,20 @@ pub async fn serve() -> anyhow::Result<()> {
     if crate::builds::image::remote() {
         tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
     }
-    let e = Engine::new()?;
+    let mut e = Engine::new()?;
     let lease = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(e.root.join("node.lock"))?;
     lease.try_lock()?;
+    // 仅持有节点租约的 Worker 启动。兼容未打包控制程序的旧节点和源码安装。
+    if std::env::var("OPENSANDBOX_RUNSC_CONTROL").as_deref() != Ok("0")
+        && let Err(err) = e.start_freezer()
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("gVisor 控制管道不可用，使用 runsc CLI");
+    }
     let listener = TcpListener::bind((routes::bind_address()?, worker_port())).await?;
     let st = Store::connect(true).await?;
     let w = Arc::new(Worker {
@@ -591,7 +598,7 @@ pub async fn serve() -> anyhow::Result<()> {
         st,
         streams: Default::default(),
         pending_bytes: AtomicU64::new(0),
-        storage: Mutex::new(()),
+        storage: Mutex::default(),
         locks: (0..4096).map(|_| Mutex::new(())).collect(),
         slots: Arc::new(Semaphore::new(16)),
         samples: Mutex::new(HashMap::new()),

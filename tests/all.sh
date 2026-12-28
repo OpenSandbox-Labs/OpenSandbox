@@ -37,13 +37,16 @@ stage() {
   grep -E '^PASS |^通过 |^test result:' "$report/$name.log" || true
 }
 stage guest-test cargo test --locked --manifest-path guest/Cargo.toml
-stage guest-build cargo build --locked --manifest-path guest/Cargo.toml
+stage guest-build bash deploy/build-guest.sh
 stage rootfs bash deploy/rootfs.sh
 if [[ $(uname -m) = x86_64 && ${OPENSANDBOX_DESKTOP:-1} = 1 ]];then stage desktop-image bash deploy/desktop.sh; fi
 stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-audit --no-fund
 stage web-build npm run --prefix web build
 stage server cargo build --locked
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
+if [[ -x .cache/runsc-control ]]; then
+  stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
+fi
 stage scheduler-index cargo test --locked --test scheduler_index
 stage incremental-image node tests/incremental-image.mjs
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
@@ -67,8 +70,10 @@ for suite in image-cache image-web image-version adaptive-pool warm-elastic warm
 stage local-elastic bash tests/accept.sh local-elastic
 stage local-elastic-web bash tests/accept.sh local-elastic-web
 stage first-command bash tests/accept.sh first-command
+stage fork-batch bash tests/accept.sh fork-batch
 stage local-startup bash tests/accept.sh local-startup
 stage checkpoint-keys bash tests/checkpoint-keys.sh
+stage minio-checkpoint bash tests/gc-live.sh minio-data
 suites=$(bash tests/accept.sh list)
 for suite in $suites; do
   # 契约测试会调用一次原版 SDK 全套用例，同时运行文档示例并核对实际使用的方法和路径。

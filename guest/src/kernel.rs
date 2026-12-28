@@ -1,4 +1,4 @@
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::time::Duration;
@@ -67,7 +67,7 @@ impl Kernel {
     }
 }
 
-pub fn serve() {
+pub fn serve(pipes: Option<crate::Pipes>) {
     let mut kernel = match Kernel::new() {
         Ok(kernel) => kernel,
         Err(error) => {
@@ -83,18 +83,35 @@ pub fn serve() {
         }
         kernel.outbound = true;
     }
-    listen(SOCKET, |req| kernel.handle(req));
+    // 先绑定兼容入口，再允许管道应答就绪。长命令和文件操作不占用进程注册表。
+    let listener = bind(SOCKET);
+    let kernel = std::sync::Arc::new(std::sync::Mutex::new(kernel));
+    if let Some(pipes) = pipes {
+        let state = kernel.clone();
+        std::thread::spawn(move || {
+            let _ = crate::serve_channel(pipes, |req| match req["op"].as_str() {
+                Some("command" | "read" | "write") => crate::dispatch(req),
+                _ => state.lock().unwrap().handle(req),
+            });
+        });
+    }
+    accept(listener, SOCKET, |req| kernel.lock().unwrap().handle(req));
 }
 
-pub fn listen(name: &[u8], mut handle: impl FnMut(&Value) -> Value) {
+fn bind(name: &[u8]) -> UnixListener {
     let address = match SocketAddr::from_abstract_name(name) {
         Ok(address) => address,
         Err(_) => std::process::exit(1),
     };
-    let listener = match UnixListener::bind_addr(&address) {
+    match UnixListener::bind_addr(&address) {
         Ok(listener) => listener,
         Err(_) => std::process::exit(1),
-    };
+    }
+}
+pub fn listen(name: &[u8], handle: impl FnMut(&Value) -> Value) {
+    accept(bind(name), name, handle);
+}
+fn accept(listener: UnixListener, name: &[u8], mut handle: impl FnMut(&Value) -> Value) {
     for stream in listener.incoming() {
         let mut stream = match stream {
             Ok(stream) => stream,
@@ -105,7 +122,9 @@ pub fn listen(name: &[u8], mut handle: impl FnMut(&Value) -> Value) {
         }
         // 限制单次请求体，避免同一沙箱内的用户进程向 PID1 灌入无限 JSON。
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-        let request: Value = match serde_json::from_reader((&mut stream).take(REQUEST_LIMIT)) {
+        // serde_json 的流解码会逐字节读取。缓冲后每个请求只需少量沙箱系统调用。
+        let input = BufReader::new((&mut stream).take(REQUEST_LIMIT));
+        let request: Value = match serde_json::from_reader(input) {
             Ok(value) => value,
             Err(_) => continue,
         };

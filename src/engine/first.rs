@@ -1,97 +1,94 @@
-//! 只预连接标准命令入口。短窗口内复用一次，避免在池中为每个空闲实例保留 runsc。
+//! runsc 为每次启动和恢复重新提供标准流。宿主只持有自己的匿名管道，不监听端口。
 use super::*;
 use std::{
     collections::HashMap,
-    process::Child,
     sync::{Arc, Mutex},
 };
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{ChildStdin, ChildStdout},
+    runtime::Handle,
+    time::timeout,
+};
 
-type Slot = Arc<Mutex<Option<Child>>>;
+type Slot = Arc<tokio::sync::Mutex<Channel>>;
 pub(super) type Channels = Arc<Mutex<HashMap<String, Slot>>>;
+const MAX_CHANNELS: usize = 128;
 
-impl Engine {
-    pub(crate) fn prepare_command(&self, sid: &str) {
-        if std::env::var_os("OPENSANDBOX_COMMAND_PRECONNECT").is_some_and(|v| v == "0")
-            || self.bundle(sid).join("browser.json").exists()
-            || self.bundle(sid).join("client.json").exists()
-        {
-            return;
-        }
-        let mut channels = self.channels.lock().unwrap();
-        if channels.len() >= 16 || channels.contains_key(sid) {
-            return;
-        }
-        let Ok(stderr) = memfd(&[]) else { return };
-        // 与普通 exec 完全相同的无特权用户。此时没有用户输入，授权仍在真实 RPC 时执行。
-        let Ok(child) = self
-            .cmd(false)
-            .args([
-                "exec",
-                "--user=1000:1000",
-                "--cwd=/home/user",
-                sid,
-                "/bin/opensandbox-guest",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(stderr)
-            .spawn()
-        else {
-            return;
-        };
-        let slot = Arc::new(Mutex::new(Some(child)));
-        let id = sid.to_owned();
-        channels.insert(id.clone(), slot.clone());
-        let channels = self.channels.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            // 清理只作用于当前连接，不能关闭同 ID 恢复后的新代。冻结时也会等清理完成。
-            tokio::task::spawn_blocking(move || {
-                close(&slot);
-                let mut map = channels.lock().unwrap();
-                if map.get(&id).is_some_and(|s| Arc::ptr_eq(s, &slot)) {
-                    map.remove(&id);
-                }
-            });
-        });
+pub(super) struct Channel {
+    input: ChildStdin,
+    output: ChildStdout,
+}
+
+impl Channel {
+    pub(super) fn take(child: &mut std::process::Child) -> Option<Self> {
+        let input = child.stdin.take()?;
+        let output = child.stdout.take()?;
+        Some(Self {
+            input: ChildStdin::from_std(input).ok()?,
+            output: ChildStdout::from_std(output).ok()?,
+        })
     }
 
-    pub(super) fn drain_command(&self, sid: &str) {
-        let slot = self.channels.lock().unwrap().remove(sid);
-        if let Some(slot) = slot {
-            close(&slot);
+    async fn exchange(&mut self, data: &[u8]) -> Result<Vec<u8>> {
+        let mut frame = Vec::with_capacity(4 + data.len());
+        frame.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        frame.extend_from_slice(data);
+        self.input.write_all(&frame).await?;
+        let size = self.output.read_u32().await?;
+        // 客体即使被用户控制也不能决定宿主无限分配内存。
+        if u64::from(size) > MAX_REPLY {
+            return Err(Fault::worker("客体回包超过上限"));
         }
-    }
-
-    pub(super) fn first_command(
-        &self,
-        sid: &str,
-        data: &[u8],
-        timeout: u64,
-    ) -> Option<Result<Vec<u8>>> {
-        // 仅写一个 PIPE_BUF，避免用户大包在尚未读入的匿名管道上阻塞。
-        if data.len() > 4096 {
-            return None;
-        }
-        let slot = self.channels.lock().unwrap().remove(sid)?;
-        let mut child = slot.lock().unwrap().take()?;
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return None;
-        }
-        // 开始投递后即使写入或读回失败也不重试，避免命令重复产生副作用。
-        let written = child.stdin.take().unwrap().write_all(data);
-        let result = Self::finish(child, "exec", timeout);
-        Some(written.map_err(Fault::from).and(result))
+        let mut reply = vec![0; size as usize];
+        self.output.read_exact(&mut reply).await?;
+        Ok(reply)
     }
 }
 
-fn close(slot: &Slot) {
-    let mut guard = slot.lock().unwrap();
-    if let Some(mut child) = guard.take() {
-        drop(child.stdin.take());
-        if !matches!(child.wait_timeout(Duration::from_secs(2)), Ok(Some(_))) {
-            let _ = child.kill();
-            let _ = child.wait();
+impl Engine {
+    pub(super) fn can_attach(&self) -> bool {
+        Handle::try_current().is_ok()
+            && !std::env::var_os("OPENSANDBOX_COMMAND_PRECONNECT").is_some_and(|v| v == "0")
+            && self.channels.lock().unwrap().len() < MAX_CHANNELS
+    }
+
+    pub(super) fn attach(&self, sid: &str, channel: Channel) {
+        // 多个沙箱可能同时启动，接收描述符时仍须在锁内检查总量。
+        let mut channels = self.channels.lock().unwrap();
+        if channels.len() < MAX_CHANNELS {
+            channels.insert(sid.to_owned(), Arc::new(tokio::sync::Mutex::new(channel)));
         }
+    }
+
+    pub(super) fn drain_command(&self, sid: &str) {
+        self.channels.lock().unwrap().remove(sid);
+    }
+
+    pub(super) fn channel_rpc(
+        &self,
+        sid: &str,
+        data: &[u8],
+        seconds: u64,
+    ) -> Option<Result<Vec<u8>>> {
+        if data.len() > 4096 {
+            return None;
+        }
+        let slot = self.channels.lock().unwrap().get(sid)?.clone();
+        // 通常已有实例锁。并发访问同一实例时走单次 exec，不能在同一管道交叉写帧。
+        let mut channel = slot.try_lock().ok()?;
+        let result = Handle::try_current().ok()?.block_on(async {
+            timeout(Duration::from_secs(seconds), channel.exchange(data))
+                .await
+                .unwrap_or_else(|_| Err(Fault::new(504, "deadline", "运行时通信超时")))
+        });
+        if result.is_err() {
+            // 投递后超时或断管绝不重放；旧请求不能关闭恢复后同名实例的新通道。
+            let mut map = self.channels.lock().unwrap();
+            if map.get(sid).is_some_and(|s| Arc::ptr_eq(s, &slot)) {
+                map.remove(sid);
+            }
+        }
+        Some(result)
     }
 }

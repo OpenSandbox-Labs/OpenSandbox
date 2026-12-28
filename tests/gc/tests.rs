@@ -170,5 +170,66 @@ async fn minio_data() -> Result<()> {
     println!(
         "PASS MinIO online GC with simulated 25h age removed only orphan snapshot and retained live restore"
     );
+    // 双路增量传输：损坏内存分片时，工作盘即使上传成功，也不能产生可读的新清单。
+    let cp = Checkpoint {
+        origin: "pair",
+        generation: 1,
+        image: "test",
+    };
+    let state = temp.path().join("state");
+    fs::create_dir(&state)?;
+    fs::write(state.join("pages.img"), &data)?;
+    let sealed = temp.path().join("sealed");
+    cp.save(&sealed, &work, Some(&state))?;
+    let key = "snapshots/pair";
+    let memory = sealed.join("memory.enc");
+    let hidden = temp.path().join("hidden");
+    fs::rename(&memory, &hidden)?;
+    assert!(remote::upload(key, &sealed, true).is_err());
+    assert!(exists("snapshots/pair/work.enc")?);
+    assert!(!exists("snapshots/pair/manifest")?);
+    fs::rename(&hidden, &memory)?;
+    let hashes = remote::upload(key, &sealed, true)?;
+    let cached = temp.path().join("cache");
+    fs::create_dir(&cached)?;
+    fs::write(cached.join("old"), b"keep")?;
+    let mut bad = hashes.clone();
+    bad["blocksV1"]["work.enc"]["sha"] = json!("0".repeat(64));
+    assert!(remote::fetch(key, &cached, &bad).is_err());
+    assert_eq!(fs::read(cached.join("old"))?, b"keep");
+    remote::fetch(key, &cached, &hashes)?;
+    let files = temp.path().join("files");
+    let pages = temp.path().join("pages");
+    fs::create_dir(&files)?;
+    fs::create_dir(&pages)?;
+    cp.load(&cached, true, Some(&files), Some(&pages))?;
+    assert!(fs::read(files.join("proof"))? == data);
+    assert!(fs::read(pages.join("pages.img"))? == data);
+    println!("PASS MinIO paired checkpoint failure, cache retention and retry");
+    // 同批恢复只解封一份内存，两个工作盘可分别改写。删除源缓存不会打断已持有的分支。
+    let batch = remote::RestoreBatch::pin(&cached, temp.path(), true).unwrap();
+    fs::remove_dir_all(&cached)?;
+    let left = tempfile::tempdir()?;
+    let right = tempfile::tempdir()?;
+    let (a, b) = std::thread::scope(|scope| {
+        let branch = scope.spawn(|| batch.load(&cp, left.path()));
+        let b = batch.load(&cp, right.path());
+        (branch.join().unwrap(), b)
+    });
+    let state = a?.to_owned();
+    assert_eq!(state, b?);
+    assert!(fs::read(state.join("pages.img"))? == data);
+    fs::write(left.path().join("proof"), b"left")?;
+    assert!(fs::read(right.path().join("proof"))? == data);
+    let other = Checkpoint {
+        generation: 2,
+        ..cp
+    };
+    assert!(batch.load(&other, tempfile::tempdir()?.path()).is_err());
+    drop(batch);
+    assert!(!state.exists());
+    println!(
+        "PASS parallel branches shared the restore input, isolated writes and removed plaintext"
+    );
     Ok(())
 }

@@ -1,18 +1,14 @@
-mod bash;
 mod browser;
 mod cells;
 mod desktop;
 mod files;
-mod interpreter;
-mod javascript;
 mod kernel;
 mod outbound;
 mod port;
 mod preview;
 mod process;
 mod pty;
-mod python;
-mod util;
+use opensandbox_guest::util;
 
 use std::io::{Read, Write};
 use std::os::linux::net::SocketAddrExt;
@@ -25,7 +21,9 @@ const SOCKET: &[u8] = b"opensandbox-kernel";
 const REQUEST_LIMIT: usize = 2 * 1024 * 1024;
 
 fn rpc(mut stream: UnixStream, req: &Value) -> Result<Value, &'static str> {
-    serde_json::to_writer(&mut stream, req).map_err(|_| "encode")?;
+    // 合并 JSON 片段，避免每个字段都要经由 systrap 写一次套接字。
+    let payload = serde_json::to_vec(req).map_err(|_| "encode")?;
+    stream.write_all(&payload).map_err(|_| "write")?;
     stream
         .shutdown(std::net::Shutdown::Write)
         .map_err(|_| "shutdown")?;
@@ -113,20 +111,65 @@ fn client() {
     let _ = stdout.write_all(b"\n");
 }
 
+// 一次只接收一条完整请求。子命令的 stdio 由 process 模块单独配置，不继承控制管道。
+type Pipes = (std::fs::File, std::fs::File);
+fn serve_channel(
+    (mut input, output): Pipes,
+    mut handle: impl FnMut(&Value) -> Value,
+) -> std::io::Result<()> {
+    let mut bytes = [0u8; 4096];
+    // 常见的小回包合并帧头与内容，避免每次额外陷入沙箱内核。
+    let mut output = std::io::BufWriter::new(output);
+    loop {
+        let mut size = [0u8; 4];
+        input.read_exact(&mut size)?;
+        let frame = bytes
+            .get_mut(..u32::from_be_bytes(size) as usize)
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        input.read_exact(frame)?;
+        let request = serde_json::from_slice(frame)?;
+        frame.fill(0);
+        let reply = serde_json::to_vec(&handle(&request))?;
+        if reply.len() > REQUEST_LIMIT {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        output.write_all(&(reply.len() as u32).to_be_bytes())?;
+        output.write_all(&reply)?;
+        output.flush()?;
+    }
+}
+
+// 标准流由 runsc 在每次恢复时重新关联。客户端和 PID 1 一起冻结，浅唤醒无需额外 exec。
+fn take_stdio() -> std::io::Result<Pipes> {
+    use std::os::fd::{AsFd, AsRawFd};
+    if !browser::unprivileged(1000) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    // F_DUPFD_CLOEXEC 保证后续用户进程不会继承通道。必须在启动镜像入口前重定向标准流。
+    let input = std::io::stdin().as_fd().try_clone_to_owned()?;
+    let output = std::io::stdout().as_fd().try_clone_to_owned()?;
+    let null = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/null")?;
+    for fd in [0, 1] {
+        if unsafe { libc::dup2(null.as_raw_fd(), fd) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok((input.into(), output.into()))
+}
+
 mod oci;
 
 fn main() {
     // 解释器是 PID 1 创建的沙箱内部子进程，客户端只负责转发 RPC。
     match std::env::args().nth(1).as_deref() {
         Some("kernel") => {
+            let pipes = (std::env::args().nth(2).as_deref() == Some("channel-v1"))
+                .then(|| take_stdio().expect("客体管道初始化失败"));
             oci::start().expect("镜像入口启动失败");
-            kernel::serve()
-        }
-
-        Some("interpreter") => {
-            if interpreter::serve(&std::env::args().nth(2).unwrap_or_default()).is_err() {
-                std::process::exit(1);
-            }
+            kernel::serve(pipes)
         }
         Some("browser-init") => browser::bootstrap(),
         Some("port") => {

@@ -117,6 +117,139 @@ fn desktop_isolated_x11() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn guest_stdio_survives_lifecycle() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+    // 和 Worker 一样在阻塞任务里访问运行时。仅检查输出无法区分通道复用与 exec 回退。
+    tokio::task::spawn_blocking(|| {
+        let f = Fixture::new()?;
+        let e = &f.0;
+        let sid = &f.1.id;
+        e.start(&f.1)?;
+        let probe = || -> Result<String> {
+            let script = r#"printf '%s ' "$PPID"; tr '\0' ' ' </proc/$PPID/cmdline"#;
+            let r = e.rpc(
+                sid,
+                &json!({"op":"command","argv":["/bin/bash","-c",script],"seconds":5}),
+            )?;
+            let bytes = B64.decode(r["stdout"].as_str().unwrap()).unwrap();
+            Ok(String::from_utf8(bytes).unwrap())
+        };
+        let first = probe()?;
+        assert_eq!(first, "1 /bin/opensandbox-guest kernel channel-v1 ");
+        e.transition_light(sid, true)?;
+        e.transition_light(sid, false)?;
+        assert_eq!(probe()?, first);
+        e.checkpoint(&f.1)?;
+        e.restore(&f.1, &e.snapshot(sid), sid, 0)?;
+        assert_eq!(probe()?, first);
+        // 在副作用落盘后冻结真实客体，令宿主收不到回复。超时后只能关闭通道，
+        // 不能再通过 exec 重投。解冻后下一条命令应正常走兼容路径。
+        let proof = e.work(sid).join("once");
+        let reply = std::thread::scope(|scope| {
+            let freeze = scope.spawn(|| {
+                for _ in 0..300 {
+                    if proof.exists() {
+                        return e.transition_light(sid, true);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("首条命令未写入工作盘");
+            });
+            let result = e.rpc(sid, &json!({"op":"command","argv":["/bin/bash","-c","printf x >> once; sleep 8"],"seconds":1}));
+            freeze.join().unwrap().unwrap();
+            result
+        });
+        e.transition_light(sid, false)?;
+        assert_eq!(reply.unwrap_err().code, 504);
+        assert_ne!(probe()?, first);
+        assert_eq!(std::fs::read(proof)?, b"x");
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn restore_after_worker_lost_stdio() -> Result<()> {
+    tokio::task::spawn_blocking(|| {
+        let mut f = Fixture::new()?;
+        let sid = f.1.id.clone();
+        f.0.start(&f.1)?;
+        assert_eq!(f.cell("counter=41; counter")?, "41");
+        // 模拟接管。新 Worker 只能通过 exec 访问旧实例，随后检查点中已没有管道读线程。
+        f.0 = Engine::new()?;
+        assert_eq!(f.cell("counter+=1; counter")?, "42");
+        f.0.checkpoint(&f.1)?;
+        f.0.restore(&f.1, &f.0.snapshot(&sid), &sid, 0)?;
+        assert_eq!(f.cell("counter")?, "42");
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires the packaged gVisor control binary"]
+async fn runsc_control_interop() -> Result<()> {
+    tokio::task::spawn_blocking(|| {
+        let mut f = Fixture::new()?;
+        let sid = &f.1.id;
+        let e = &mut f.0;
+        e.start_freezer()?;
+        e.start(&f.1)?;
+        let cli = Engine::new()?;
+        // 双向核对 OCI 持久状态，重复暂停必须拒绝，避免在内核叠加两次冻结。
+        e.try_freezer(sid, true).unwrap()?;
+        assert!(cli.is_paused(sid)?);
+        assert!(e.try_freezer(sid, true).unwrap().is_err());
+        cli.transition_light(sid, false)?;
+        cli.transition_light(sid, true)?;
+        e.try_freezer(sid, false).unwrap()?;
+        assert!(!cli.is_paused(sid)?);
+        // 浅停后直接形成持久检查点。恢复后同一 ID 对应全新的运行时。
+        e.transition_light(sid, true)?;
+        e.checkpoint(&f.1)?;
+        e.restore(&f.1, &e.snapshot(sid), sid, 0)?;
+        e.try_freezer(sid, true).unwrap()?;
+        assert!(cli.is_paused(sid)?);
+        e.try_freezer(sid, false).unwrap()?;
+        // 非规范 ID 令控制进程退出且不返回回执。下一次独立请求仍能用 CLI 切换。
+        assert!(e.try_freezer("rl-invalid", true).unwrap().is_err());
+        assert!(!cli.is_paused(sid)?);
+        assert!(e.try_freezer(sid, true).is_none());
+        e.transition_light(sid, true)?;
+        assert!(cli.is_paused(sid)?);
+        e.transition_light(sid, false)?;
+        e.ready(sid)
+    })
+    .await
+    .unwrap()
+}
+
+#[test]
+fn live_capture_failure_resumes_parent() -> Result<()> {
+    let f = Fixture::new()?;
+    let e = &f.0;
+    let sid = &f.1.id;
+    e.start(&f.1)?;
+    assert_eq!(f.cell("value=41; value")?, "41");
+    // 预置同名目标让密封阶段失败，验证嵌套暂停已解除，临时明文未残留。
+    let existing = tempfile::tempdir()?;
+    assert!(e.capture_copy(&f.1, existing.path(), true).is_err());
+    assert!(!e.is_paused(sid)?);
+    assert_eq!(f.cell("value+1")?, "42");
+    for entry in std::fs::read_dir(e.bundle(sid))? {
+        assert!(
+            !entry?
+                .file_name()
+                .to_string_lossy()
+                .starts_with("capturing-")
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn live_resize_restore_and_clone() -> Result<()> {
     let mut f = Fixture::new()?;
@@ -125,9 +258,12 @@ fn live_resize_restore_and_clone() -> Result<()> {
     e.start(&f.1)?;
     let cg = disk::group(sid);
     let procs = || std::fs::read_to_string(cg.join("cgroup.procs")).unwrap();
-    let pids = procs();
-    assert!(!pids.is_empty());
+    let kernel = procs();
+    assert!(!kernel.is_empty());
     assert_eq!(f.cell("import os; state=[40]; out=open('proof','w+'); out.write('A');out.flush();os.environ['TOOL_NAME']")?,"'opensandbox'");
+    // 首个单元按需创建解释器。先确认原沙箱仍在，再用包含解释器的进程集核对两次调配。
+    let pids = procs();
+    assert!(kernel.lines().all(|pid| pids.lines().any(|p| p == pid)));
     let larger = Shape {
         cpu: 1.5,
         memory: 512,

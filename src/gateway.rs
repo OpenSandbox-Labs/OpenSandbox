@@ -748,10 +748,18 @@ pub async fn handle(st: Store, peer: SocketAddr, req: Request) -> Response {
     secure(res, &rid)
 }
 pub async fn serve() -> anyhow::Result<()> {
+    use axum::serve::ListenerExt;
     crate::worker::validate_routes()?;
     let address: std::net::IpAddr = env_or("OPENSANDBOX_API_BIND", "127.0.0.1").parse()?;
     let st = Store::connect(false).await?;
-    let listener = tokio::net::TcpListener::bind((address, api_port())).await?;
+    // Connect 的 PID、输出和退出状态是分开的短帧。不能让后一帧等待上一帧的延迟 ACK。
+    let listener = tokio::net::TcpListener::bind((address, api_port()))
+        .await?
+        .tap_io(|socket| {
+            if let Err(error) = socket.set_nodelay(true) {
+                tracing::warn!(%error, "cannot enable TCP_NODELAY");
+            }
+        });
     tokio::spawn(crate::oncall::run(st.clone()));
     tokio::spawn(crate::scheduler::reconcile(st.clone()));
     crate::otlp::start(st.clone());

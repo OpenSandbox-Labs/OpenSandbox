@@ -16,6 +16,7 @@ check_image() {
 }
 check_image "$base"
 files=(deploy/worker-install.sh target/debug/opensandbox .cache/runsc .cache/image)
+if [[ -x .cache/runsc-control ]]; then files+=(.cache/runsc-control); fi
 desktop=
 if [[ -f .cache/desktop/$base ]]; then
   desktop=$(<".cache/desktop/$base")

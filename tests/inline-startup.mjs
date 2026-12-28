@@ -26,6 +26,6 @@ try{
   }
   const sorted=[...samples].sort((a,b)=>a-b)
   const summary=Object.fromEntries([50,95,99].map(p=>['p'+p,sorted[Math.ceil(n*p/100)-1]]))
-  save('inline-startup',{n,summary,samples})
+  save('inline-startup',{n,summary,samples,targetMs:{p50:50},withinTarget:samples.length===n && summary.p50<50})
   console.log('PASS synchronous POST warm through verified output',n,summary)
 }finally{await user.logout()}

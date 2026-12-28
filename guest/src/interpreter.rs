@@ -54,9 +54,7 @@ pub fn output(stderr: bool, text: &str) {
         event(json!({"type":kind, "text":text,"timestamp":millis()}));
     }
 }
-pub fn error(name: &str, message: &str) -> Value {
-    json!({"type":"error","name":name,"value":message,"traceback":format!("{name}: {message}")})
-}
+pub use crate::util::error;
 pub fn result(value: Value) {
     if value.to_string().len() > OUTPUT {
         event(error("BufferError", "cell result exceeds 64 KiB"));

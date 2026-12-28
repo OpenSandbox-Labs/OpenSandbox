@@ -57,7 +57,7 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
     ensure!(
         Command::new("bash")
             .arg(home().join("deploy/template-runtime.sh"))
-            .arg(base)
+            .arg(&base)
             .arg(&tree)
             .arg(bin)
             .arg(if fallback { "1" } else { "0" })
@@ -71,6 +71,15 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
     fs::set_permissions(launch, fs::Permissions::from_mode(0o644))?;
     let tar = tmp.join("runtime.tar");
     let mut files = vec![format!("{bin}/opensandbox-guest")];
+    // 通道版本随注入的 Guest 分发；升级前的基础镜像继续用单次 exec。
+    let marker = ".opensandbox-channel-v1";
+    if base.join(marker).is_file() {
+        fs::write(tree.join(marker), [])?;
+        files.push(marker.to_owned());
+    }
+    if tree.join(bin).join("opensandbox-interpreter").is_file() {
+        files.push(format!("{bin}/opensandbox-interpreter"));
+    }
     if fallback {
         files.push(format!("{bin}/bash"));
     }

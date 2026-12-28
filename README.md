@@ -47,7 +47,7 @@ The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.7.0/deploy/install-release.sh | sudo bash -s -- install v1.7.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.
@@ -89,15 +89,23 @@ The Rust control plane schedules sessions across workers. Each worker runs gViso
 
 ## Startup benchmarks
 
-![Startup latency by launch method](site/benchmark.svg)
+![Median time to verified command output](site/benchmark.svg)
 
-| Launch method | Create P50 | Create P95 | First output P50 | First output P95 |
-| --- | ---: | ---: | ---: | ---: |
-| Warm pool | 42.9 ms | 74.7 ms | 100 ms | 156.6 ms |
-| Cached image | 215.4 ms | 276.3 ms | 386.8 ms | 477 ms |
-| Filesystem snapshot | 233.5 ms | 273.3 ms | 374.4 ms | 460.7 ms |
+Each row covers 100 serial trials on the same eight-core Linux host. Times are in milliseconds. Except for creation alone and both pause modes, the clock stops after verifying the first command's output. Native `firstCommand` takes one request, E2B takes two. Pool preparation and image transfer are excluded.
 
-The [E2B benchmark](tests/local-startup.mjs) ran 12 serial rounds on one Linux host with gVisor, two API processes and other host workloads. Both timers start at SDK creation and stop at creation completion or the first nonempty stdout callback. Image distribution and pool preparation are excluded. [Compare 36 samples per version](docs/benchmarks/local.json).
+| Operation | v1.7 P50 | v1.8 P50 | v1.8 P95 |
+| --- | ---: | ---: | ---: |
+| Warm create, API return | 43.94 | 9.91 | 14.31 |
+| Warm + native first command | 94.93 | 26.75 | 66.86 |
+| Warm + E2B first command | 141.90 | 41.43 | 65.17 |
+| Cold start, cached image | 388.98 | 140.03 | 172.40 |
+| Live Fork, one child | 707.96 | 233.21 | 297.61 |
+| Full pause | 126.43 | 64.94 | 76.06 |
+| Full restore | 363.94 | 174.26 | 235.76 |
+| Light sleep | 21.23 | 6.59 | 9.80 |
+| Wake from light sleep | 97.12 | 24.62 | 65.61 |
+
+[Method, P99 and targets](docs/benchmarks.md) · [v1.8 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
 
 [Density and state costs](docs/benchmarks.md) cover four workloads, light sleep, full checkpoints and a ten-way fork. The largest tested Python group held 24 sessions for 60 seconds. The next tier exceeded the configured memory budget.
 

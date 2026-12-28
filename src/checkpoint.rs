@@ -157,15 +157,15 @@ fn pack(
 }
 
 // 始终等另一份归档完成后再交还目录，避免失败清理和后台写入并发。
-fn parallel_parts(
-    work: impl FnOnce() -> Result<()> + Send,
-    memory: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+pub(crate) fn parallel_parts<T: Send, U>(
+    work: impl FnOnce() -> Result<T> + Send,
+    memory: impl FnOnce() -> Result<U>,
+) -> Result<(T, U)> {
     std::thread::scope(|scope| {
         let disk = std::thread::Builder::new().spawn_scoped(scope, work)?;
         let result = memory();
-        disk.join().map_err(|_| invalid())??;
-        result
+        let work = disk.join().map_err(|_| invalid())??;
+        Ok((work, result?))
     })
 }
 

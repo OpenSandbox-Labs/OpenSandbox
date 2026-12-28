@@ -112,7 +112,7 @@ pub fn bootstrap() {
     if std::env::set_current_dir("/home/user").is_err() {
         std::process::exit(5);
     }
-    crate::kernel::serve();
+    crate::kernel::serve(None);
 }
 
 pub fn request(req: &Value) -> Value {

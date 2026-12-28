@@ -9,6 +9,8 @@
 在专用 Linux 测试环境启动数据库和 Redis 后执行回归。测试会中断服务并验证数据恢复，请使用可销毁的独立环境。并行运行时分别使用独立状态目录。
 
 ```sh
+# 构建发行包中的控制程序，将 runsc 互操作检查纳入回归。
+bash deploy/build-control.sh
 sudo env OPENSANDBOX_TEST_COMMIT="$(git rev-parse HEAD)" ./opensandbox test
 # 将 RUN_ID 设为本次回归的运行目录名。
 node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance

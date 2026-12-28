@@ -67,7 +67,8 @@ case "$1" in
   ssh-fleet) bash tests/ssh-fleet.sh ;;
   ssh-policy) unset OPENSANDBOX_SSH_FILE OPENSANDBOX_SSH_DUPLICATE; node tests/ssh-policy.mjs; node tests/ssh-web.mjs ;;
   startup-benchmark) E2B_API_KEY="$(cat "$OPENSANDBOX_STATE/demo.key")" node tests/startup-benchmark.mjs ;;
-  fork|lineage|image-cache|image-web|image-version|startup-web|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|lazy-sdk|inline-startup|first-command|startup-v16|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
+  worker-upgrade) node tests/worker-upgrade.mjs ;;
+  fork|fork-batch|lineage|image-cache|image-web|image-version|startup-web|warm-web|adaptive-pool|warm-elastic|pressure|warm-seed|node-identity|lazy-sdk|inline-startup|first-command|startup-v16|local-startup|local-elastic|local-elastic-web) node "tests/$1.mjs" ;;
   setup|language|identity-decline|ops-gaps|release-busy) node "tests/$1.mjs" ;;
   registry-policy) node tests/registry-policy.mjs; node tests/registry-policy-web.mjs ;;
   registry-sdk) bash tests/registry-sdk.sh ;;

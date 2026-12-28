@@ -10,7 +10,7 @@ use anyhow::{Result, ensure};
 pub use multipart::*;
 use reqwest::{Method, RequestBuilder, Url};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, env, future::Future, path::Path, time::Duration};
+use std::{collections::BTreeMap, env, future::Future, path::Path, sync::LazyLock, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 const ENDPOINT: &str = "OPENSANDBOX_ARTIFACT_ENDPOINT";
@@ -53,12 +53,16 @@ fn signed(method: Method, key: &str, payload: &str, query: &str) -> Result<Reque
         secret: &store::secret("artifact-secret")?,
     };
     let auth = signer.authorization(&method, &path, query, &headers);
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(900))
-        .build()?;
+    // 只有同一个 I/O 驱动上的分块操作才能复用连接。同步上传可能阻塞调用者的
+    // 单线程运行时，若从它的池中取连接，请求和驱动会互相等待。
+    let client = match LazyLock::get(&TRANSFER) {
+        Some(Ok((io, client)))
+            if tokio::runtime::Handle::try_current().is_ok_and(|h| h.id() == io.handle().id()) =>
+        {
+            client.clone()
+        }
+        _ => new_client()?,
+    };
     let mut url = endpoint.join(&path)?;
     if !query.is_empty() {
         url.set_query(Some(query))
@@ -152,17 +156,36 @@ pub async fn remove_async(key: &str) -> Result<()> {
     Ok(())
 }
 
+fn new_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(900))
+        .build()
+}
+
+static TRANSFER: LazyLock<Result<(tokio::runtime::Runtime, reqwest::Client)>> =
+    LazyLock::new(|| {
+        let io = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?;
+        Ok((io, new_client()?))
+    });
+
 // 构建与检查点也会在已有 Tokio 上下文内同步调用，独立线程避免嵌套运行时。
 fn wait<T: Send>(future: impl Future<Output = Result<T>> + Send) -> Result<T> {
+    let (io, _) = TRANSFER
+        .as_ref()
+        .map_err(|_| anyhow::anyhow!("制品传输线程初始化失败"))?;
+    if tokio::runtime::Handle::try_current().is_err() {
+        return io.block_on(future);
+    }
     std::thread::scope(|s| {
-        s.spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?
-                .block_on(future)
-        })
-        .join()
-        .map_err(|_| anyhow::anyhow!("制品传输线程异常"))?
+        s.spawn(move || io.block_on(future))
+            .join()
+            .map_err(|_| anyhow::anyhow!("制品传输线程异常"))?
     })
 }
 pub fn put(key: &str, path: &Path) -> Result<String> {

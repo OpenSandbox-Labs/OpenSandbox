@@ -23,7 +23,7 @@ try {
  id=run(life[0],/step 1/).match(/rl-[0-9a-f]+/)[0]
  ;[/true true[\s\S]*progress.txt/,/匹配数量 1/,/已释放/,/Z .*Z/,/csv\njson\ncsv/,/true/,/git version[\s\S]*当前分支 main[\s\S]*true/].forEach((pattern,i)=>run(life[i+1],pattern))
  const tools=blocks('运行工具')
- const expected=[/checked 0/,/start[\s\S]*退出码 0/,/行数 2/,/32 100/,/仍在运行 false[\s\S]*ready/,/east,west/,/内容一致 true/,/note.txt .*6/,/demo 1/,/ready[\s\S]*ok/,/页数 5/,/4\n9/,/56/,/mean.*10/,/最终值 42/,/javascript 42\ntypescript 42\npython 42/,/^$/]
+ const expected=[/checked 0/,/start[\s\S]*退出码 0/,/行数 2/,/32 100/,/已请求终止 true\s+退出码 137\s+仍在运行 false[\s\S]*ready/,/east,west/,/内容一致 true/,/note.txt .*6/,/demo 1/,/ready[\s\S]*ok/,/页数 5/,/4\n9/,/56/,/mean.*10/,/最终值 42/,/javascript 42\ntypescript 42\npython 42/,/^$/]
  assert.equal(tools.length,expected.length)
  tools.forEach((block,i)=>run(block,expected[i]))
  assert.match(readFileSync(cwd+'/opensandbox-bars.svg','utf8'),/width="60".*width="140".*width="100"/)

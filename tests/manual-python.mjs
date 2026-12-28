@@ -19,7 +19,8 @@ if (process.argv.includes('--live')) {
   try {
     writeFileSync(join(cwd,'sandbox_config.py'), python.e2b[0])
     const checks = {sdk0:/Records 3[\s\S]*First record 120/,e2b1:/Restored True apple,pear/,
-      e2b2:/.*/,create0:/csv/,watch0:/ok/,run0:/checked/,files0:/hello/,code0:/260/,resume0:/batch-07 260/}
+      e2b2:/.*/,create0:/csv/,watch0:/ok/,run0:/checked/,files0:/hello/,code0:/260/,resume0:/batch-07 260/,
+      stop0:/Kill requested True\s+Exit code 137\s+Still running False\s+ready/}
     const failures = []
     for (const [name, code] of samples) {
       if (!(name in checks) && !process.argv.slice(2).includes(name)) continue

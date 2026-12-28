@@ -48,8 +48,12 @@ HTTP 201 表示已创建实例。保留 `sandboxID`，先检查 `firstCommand.er
 
 管理员可按请求 ID 查看追踪。控制面 `firstCommand` 包含 Worker 调用。Worker 的 `execute` 已包含准备时间 `prepare` 和客体往返时间 `guestRpc`，持久化结果另记为 `commit`。这些嵌套耗时不能重复相加。用 `SAMPLES=20 bash tests/accept.sh inline-startup` 在独立 Linux 测试环境测量从客户端发起请求至校验输出的耗时，单独与同路径比较。
 
-### Guest 预连接与 Fork
+### Guest 连接复用与 Fork
 
-正常本地创建后，Worker 可预先启动一个非特权 Guest 客户端，供一条序列化后不超过 4096 字节的命令使用。每个引擎最多保留 16 个待用客户端，等待两秒后回收。浏览器和自定义客户端配置仍走普通路径。可在 Worker 上设置 `OPENSANDBOX_COMMAND_PRECONNECT=0` 关闭。投递开始后即使传输失败也不自动重放。
+Worker 接管后创建的检查点里，Guest 的管道读取线程可能已经退出。恢复时，Worker 在新管道上只发只读探活，最多等 1 秒。若没有回执，仍可通过 `runsc exec` 验证就绪。这个探测不会发送用户命令。排查浅休眠耗时时，可在 Worker 设置 `OPENSANDBOX_RUNSC_CONTROL=0`，与启用[控制程序](implementation/runtime.zh-CN.md)时做对照。
 
-新执行的 Fork 响应通过 `Server-Timing` 分别报告检查点生成、整批恢复和收尾时间。文件系统支持硬链接时，Worker 在本地恢复期间固定不可变加密文件，随后各分支能独立恢复，无需整批持有存储锁。每个分支的可写文件和内存独立。旧格式或不支持硬链接时保留原有加锁恢复路径。
+支持通道的镜像由非特权 Guest 的 PID 1 线程处理请求。Guest 主程序采用静态链接，首次运行 Python 或 JavaScript 时才启动对应的解释器。Worker 借用 runsc 的标准流做就绪探测，随后用这对匿名管道传递同一沙箱的命令、进程状态、代码执行和小文件请求。浅休眠保留通道，完整恢复时 runsc 为该进程重新接入管道。每个引擎最多保留 128 对管道，每条序列化请求上限 4,096 字节。容量已满、管道忙、请求过大、旧镜像、浏览器、构建试跑和透明网络使用独立的 `runsc exec`。Worker 重启后，原先运行的实例也可以通过这条兼容路径继续工作。可设置 `OPENSANDBOX_COMMAND_PRECONNECT=0` 做对照。
+
+命令发出后断连，执行结果可能未知。重试前先核对事件和输出文件。Worker 会丢弃这条管道，不会重放已经投递的命令。在隔离测试机上运行 `bash tests/accept.sh first-command`，可以检查命令投递、并发调用、暂停恢复和 Worker 重启接管。Linux 集成测试 `guest_stdio_survives_lifecycle` 还会在写入后冻结沙箱，验证回包中断不会导致重复写入。
+
+新执行的 Fork 响应会在 `Server-Timing` 返回三段耗时。**capture** 是创建共享快照的时间，**restore** 是整批分支恢复的墙钟时间，**finalize** 包含收尾和响应组装。幂等请求回放没有新的计时。对照[压测报告](benchmarks.zh-CN.md)中的 `summary.fork.serverMs` 和 SDK 首条命令结果校验耗时，可判断瓶颈在哪一段。

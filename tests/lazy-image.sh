@@ -24,6 +24,9 @@ cp -L /bin/cat "$tmp/data/bin/cat"
 while read -r lib; do
   cp -L --parents "$lib" "$tmp/data"
 done < <(ldd /bin/cat | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
+# Worker 常用 umask 077。只把临时镜像里的测试程序和数据开放给非特权 Guest，
+# 保持宿主临时目录私有，避免把执行权限错误误判为按需读取失败。
+chmod -R a+rX "$tmp/data"
 tar -C "$tmp/data" -cf - . | umoci raw add-layer --image "$tmp/layout:runtime" /dev/stdin
 id=$(jq -er '.manifests[0].digest | split(":")[1]' "$tmp/layout/index.json")
 export LAZY_TEST_IMAGE="$id"
@@ -82,3 +85,4 @@ for fs in squashfs erofs; do
     print "PASS",fs,"gVisor cold_corruption=rejected n=" NR,"p50_ms=" t[int((NR*50+99)/100)],"p99_ms=" t[int((NR*99+99)/100)]
   }'
 done
+echo 'PASS SquashFS 和 EROFS 按需挂载，热文件内容正确，损坏冷块首次读取被拒绝'

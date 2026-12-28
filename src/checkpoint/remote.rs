@@ -1,6 +1,7 @@
 //! 数据库记录每个密封文件的摘要。本地缓存丢失时只读取该版本，不能回退到其他代。
 use super::*;
 use crate::artifact;
+use std::sync::OnceLock;
 
 const PARTS: [&str; 3] = ["work.enc", "memory.enc", "manifest"];
 
@@ -16,19 +17,34 @@ pub fn upload(prefix: &str, dir: &Path, memory: bool) -> Result<V> {
     let manifest = keys::header(dir)?;
     let incremental =
         manifest["format"] == 4 && std::env::var("OPENSANDBOX_INCREMENTAL").as_deref() == Ok("1");
-    for part in PARTS {
-        if part == "memory.enc" && !memory {
-            continue;
+    let put = |part: &str| {
+        artifact::put(&format!("{prefix}/{part}"), &dir.join(part))
+            .map_err(|_| Fault::worker("上传密封快照失败"))
+    };
+    let upload_part = |part: &str| -> Result<_> {
+        if incremental {
+            let index = blocks::upload(prefix, dir, &manifest, part)?;
+            Ok((blocks::hash(&dir.join(part))?, Some(index)))
+        } else {
+            Ok((put(part)?, None))
         }
-        if incremental && part != "manifest" {
-            hashes["blocksV1"][part] = blocks::upload(prefix, dir, &manifest, part)?;
-            hashes[part] = json!(blocks::hash(&dir.join(part))?);
-            continue;
-        }
-        let sha = artifact::put(&format!("{prefix}/{part}"), &dir.join(part))
-            .map_err(|_| Fault::worker("上传密封快照失败"))?;
+    };
+    // 两路传输各自只处理一个密封文件。任一路失败也要等另一路结束，不能先发布清单。
+    let mut record = |part: &str, (sha, index): (String, Option<V>)| {
         hashes[part] = json!(sha);
+        if let Some(info) = index {
+            hashes["blocksV1"][part] = info;
+        }
+    };
+    if memory {
+        let (work, pages) =
+            parallel_parts(|| upload_part("work.enc"), || upload_part("memory.enc"))?;
+        record("work.enc", work);
+        record("memory.enc", pages);
+    } else {
+        record("work.enc", upload_part("work.enc")?);
     }
+    hashes["manifest"] = json!(put("manifest")?);
 
     if let Some(domain) = keys::domain()? {
         if manifest["keyID"] == domain {
@@ -65,15 +81,19 @@ pub fn fetch(prefix: &str, dir: &Path, hashes: &V) -> Result<()> {
     fs::create_dir_all(parent)?;
     let stage = tempfile::tempdir_in(parent)?;
     // 增量块需先读取已验证的清单，旧对象仍按原始摘要直接下载。
-    for part in PARTS.into_iter().rev() {
-        if let Some(sha) = hashes[part].as_str() {
-            if !hashes["blocksV1"][part].is_null() {
-                blocks::fetch(prefix, stage.path(), part, &hashes["blocksV1"][part], sha)?;
-                continue;
-            }
-            artifact::get(&format!("{prefix}/{part}"), &stage.path().join(part), sha)
-                .map_err(|_| Fault::worker("下载或校验密封快照失败"))?;
+    let download = |part: &str| {
+        let sha = hashes[part].as_str().ok_or_else(invalid)?;
+        if !hashes["blocksV1"][part].is_null() {
+            return blocks::fetch(prefix, stage.path(), part, &hashes["blocksV1"][part], sha);
         }
+        artifact::get(&format!("{prefix}/{part}"), &stage.path().join(part), sha)
+            .map_err(|_| Fault::worker("下载或校验密封快照失败"))
+    };
+    download("manifest")?;
+    if hashes["memory.enc"].is_null() {
+        download("work.enc")?;
+    } else {
+        parallel_parts(|| download("work.enc"), || download("memory.enc"))?;
     }
     // 所有分片通过摘要校验后才替换残缺缓存，解密仍由原恢复流程验证归属。
     disk::remove(dir)?;
@@ -114,6 +134,53 @@ pub fn pin(dir: &Path, parent: &Path, memory: bool) -> Option<tempfile::TempDir>
         fs::hard_link(source, stage.path().join(part)).ok()?;
     }
     Some(stage)
+}
+
+// 同一个不可变快照的并发恢复共用只读输入。最后一个分支退出时同时回收密文链接和
+// 临时内存文件，后台分页持有自己的只读 fd。每个分支的可写工作盘始终单独解包。
+pub struct RestoreBatch {
+    pub files: tempfile::TempDir,
+    state: OnceLock<Result<tempfile::TempDir>>,
+}
+impl RestoreBatch {
+    pub fn pin(dir: &Path, parent: &Path, memory: bool) -> Option<Self> {
+        Some(Self {
+            files: pin(dir, parent, memory)?,
+            state: OnceLock::new(),
+        })
+    }
+
+    pub fn load(&self, point: &Checkpoint<'_>, work: &Path) -> Result<&Path> {
+        // 每个请求独立校验归属、镜像、代次和密钥。禁止把失败或未写完的内存交给 runsc。
+        let dir = self.files.path();
+        let key = keys::resolve(&point.manifest(dir, true)?)?;
+        let (_, state) = parallel_parts(
+            || {
+                unpack(
+                    &dir.join("work.enc"),
+                    Some(work),
+                    &point.identity("work"),
+                    &key,
+                )
+            },
+            || {
+                self.state
+                    .get_or_init(|| {
+                        let state = tempfile::tempdir_in(dir)?;
+                        unpack(
+                            &dir.join("memory.enc"),
+                            Some(state.path()),
+                            &point.identity("memory"),
+                            &key,
+                        )?;
+                        Ok(state)
+                    })
+                    .as_ref()
+                    .map_err(Clone::clone)
+            },
+        )?;
+        Ok(state.path())
+    }
 }
 
 #[cfg(test)]

@@ -2,19 +2,84 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
-## v1.7 performance regression
+## v1.8 runtime measurements
+
+We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (Intel(R) Xeon(R) 6982P-C) and 30.4 GiB RAM. Each release used its own locally cached image, a 0.5 vCPU template and gVisor systrap. The client used Node.js v22.22.0 and E2B Code Interpreter 2.8.3. Host load can vary. The P50 targets apply to this test profile.
+
+| Operation (ms) | v1.7 P50 | v1.8 P50 | P95 | P99 | Target | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Warm create, API return | 43.94 | 9.91 | 14.31 | 16.31 | &lt; 20 | Met |
+| Warm + native first command | 94.93 | 26.75 | 66.86 | 72.49 | &lt; 50 | Met |
+| Warm + E2B first command | 141.90 | 41.43 | 65.17 | 89.38 | &lt; 50 | Met |
+| Cold start, cached image | 388.98 | 140.03 | 172.40 | 179.80 | &lt; 200 | Met |
+| Live Fork, one child | 707.96 | 233.21 | 297.61 | 333.86 | &lt; 300 | Met |
+| Full pause | 126.43 | 64.94 | 76.06 | 80.29 | &lt; 80 | Met |
+| Full restore | 363.94 | 174.26 | 235.76 | 255.82 | &lt; 200 | Met |
+| Light sleep | 21.23 | 6.59 | 9.80 | 15.39 | &lt; 10 | Met |
+| Wake from light sleep | 97.12 | 24.62 | 65.61 | 79.32 | &lt; 50 | Met |
+
+Creation alone stops at API return. Both pause modes include a state read. All other rows include a verified first command. We time native and E2B first commands separately. Image transfer, pool preparation and 175.8 seconds of quota waits between rounds are outside individual requests. All 700 lifecycle checks and 100 native commands passed their functional assertions. During development, five groups hit rate limits in round 18. The [data file](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) preserves that run and its retest under `diagnostics.quota`.
+
+### Fork and pause
+
+Server-side medians for one live Fork were 55 ms to capture, 126 ms to restore and 3 ms to finalize. Percentiles are not additive. In a separate six-round test, a parent held 32 MiB of Python data. Median time until all three children returned verified command results changed from 921.98 ms on v1.7 to 544.71 ms on v1.8. We checked memory and file writes independently in every branch and the parent. See [how Fork works](implementation/runtime.md#fork-from-a-running-session).
+
+To investigate the full-pause regression, we paused immediately after the first command 16 times per release. Medians were 74.49 ms on v1.6 and 106.23 ms on v1.7. Letting the v1.7 instance idle for 140 ms before starting the timer reduced the median to 75.36 ms. Separate tracing found cgroup CPU throttling in all eight full pauses on v1.7. Available CPU time contributed to checkpoint latency. The idle delay was confined to this diagnostic control.
+
+### Interleaved comparison
+
+The 100-round runs took place at different times. To compare under similar host conditions, we also ran v1.7, v1.8, v1.8 and v1.7 in that order twice, with six rounds per batch. The table shows P50 over 24 rounds per version. See `comparison` in the [v1.8 data](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and the [v1.7 historical baseline](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json).
+
+| Operation (ms) | v1.7 | v1.8 |
+| --- | ---: | ---: |
+| Warm create, API return | 27.24 | 11.17 |
+| Warm + E2B first command | 88.01 | 43.23 |
+| Cold start, cached image | 310.70 | 155.07 |
+| Live Fork, one child | 586.31 | 232.90 |
+| Full pause | 112.98 | 63.93 |
+| Full restore | 282.18 | 161.59 |
+| Light sleep | 16.20 | 6.93 |
+| Wake from light sleep | 94.70 | 20.62 |
+
+### Concurrent commands
+
+We used 4 or 26 running sandboxes across two workspaces and sent batches of 10, 50 and 100 commands. The table shows the last batch. Each sandbox accepts up to four commands at once. HTTP 429 counts as a rejection. Latency covers only commands that returned the expected output.
+
+| Sandboxes | Requests | Success | HTTP 429 | Other errors | Success P95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 100 | 17 | 83 | 0 | 138.11 |
+| 26 | 100 | 100 | 0 | 0 | 333.29 |
+
+## Reproduce the measurements
+
+For a v1.8 source build, use a dedicated Ubuntu 24.04 amd64 test checkout. Prepare the dependencies and start PostgreSQL and Redis. The test harness launches `target/debug/opensandbox`, so the last command replaces that executable with the release build. Building the gVisor control program requires Go 1.26.3 or later. The prebuilt Worker already includes it.
+
+```bash
+export PYO3_PYTHON=/usr/bin/python3.12 CARGO_PROFILE_RELEASE_LTO=false CARGO_INCREMENTAL=0
+bash deploy/build-control.sh
+bash deploy/build-guest.sh --release
+export OPENSANDBOX_GUEST="$PWD/guest/target/release/opensandbox-guest"
+OPENSANDBOX_TOOLCHAINS=1 OPENSANDBOX_BROWSER=1 bash deploy/rootfs.sh
+cargo build --locked --release --bin opensandbox
+install -Dm755 target/release/opensandbox target/debug/opensandbox
+```
 
 On an isolated Linux test installation with dependencies prepared, run these suites from the repository root. Reports default to `.cache/`.
 
 ```bash
 SAMPLES=100 bash tests/accept.sh startup-v16
-bash tests/accept.sh startup-burst
-BURST_PROVISION=1 bash tests/accept.sh startup-burst
+SAMPLES=100 bash tests/accept.sh inline-startup
+SAMPLES=6 bash tests/accept.sh fork-batch
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-4" bash tests/accept.sh startup-burst
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-26" BURST_PROVISION=1 bash tests/accept.sh startup-burst
 DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
 LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 ```
 
-- `startup-v16.json` retains the previous suite name. It reports P50, P95 and P99 separately for API return and verified result. Median goals in ms are warm creation 20, warm first command 80, local image 250, fork 300, pause 80, resume 250, freeze 15 and thaw 80. Failures and skips prevent a pass.
+- `startup-v16.json` keeps the existing suite name. Each round runs cached cold start, warm claim, one live fork, full pause and restore, then light sleep and wake. Creation and restore have two readings from the same start, at API return and after verifying the first command. Pause includes a confirming GET. Percentiles use nearest rank on successes. Report failures, cleanup errors and skips separately.
+- The default rolling window allows 60 new vCPUs per minute. Between rounds the harness checks headroom for up to eight 0.5 vCPU admissions. It records the wait in `admission.quotaWaitMs`. Timed requests run without interruption or retries.
+- `inline-startup.json` measures native `firstCommand` in one POST that claims a warm session and returns its output. The E2B path uses separate `create` and `commands.run` calls and has its own results.
+- `fork-batch.json` starts with a parent holding 32 MiB of Python data. Each round creates three children in parallel and times the last verified command result. It then writes and verifies distinct memory and files in the resulting four sessions.
 - `startup-burst.json` sends 10, 50 and 100 simultaneous commands across two workspaces and four live sandboxes. It separates successful latency, 429 responses and other errors, then verifies each instance.
 - With `BURST_PROVISION=1` the disposable workspaces request quota for 26 sandboxes (0.25 CPU, 192 MiB each). Each instance admits up to four requests at once. This profile requires every request to succeed.
 - `density.json` increases live instances in steps. The median drop in host MemAvailable during each hold estimates total physical memory growth. Divide the difference between adjacent levels by added instances to obtain `marginalPhysicalBytes`. Background work and caching introduce noise. Negative values are retained. The highest passing level is a lower bound for that hardware, workload and hold time. The run stops at host or node limits.

@@ -9,6 +9,8 @@ Each TSV row defines one acceptance criterion. The filename groups criteria by m
 Run the regression on a dedicated Linux installation with its database and Redis running. The test suite exercises service interruption and data recovery. Use a disposable installation and separate state directories for concurrent runs.
 
 ```sh
+# Include the runsc interoperability check for the release adapter.
+bash deploy/build-control.sh
 sudo env OPENSANDBOX_TEST_COMMIT="$(git rev-parse HEAD)" ./opensandbox test
 # Set RUN_ID to the run directory name printed by the suite.
 node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance

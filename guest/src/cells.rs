@@ -1,8 +1,5 @@
 //! Guest 内的上下文管理。PID 1 只保管进程及有界回包，用户代码永远在自己的解释器中运行。
-use crate::{
-    interpreter::error,
-    util::{str_field, valid_context_id},
-};
+use crate::util::{error, str_field, valid_context_id};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -27,11 +24,11 @@ impl Interpreter {
         let (pipe, child_pipe) = UnixStream::pair()?;
         pipe.set_read_timeout(Some(Duration::from_millis(50)))?;
         pipe.set_write_timeout(Some(Duration::from_secs(1)))?;
-        let mut cmd = Command::new("/bin/opensandbox-guest");
+        let mut cmd = Command::new("/bin/opensandbox-interpreter");
         crate::process::new_session(&mut cmd);
         let child = cmd
             .current_dir(cwd)
-            .args(["interpreter", language])
+            .arg(language)
             .stdin(OwnedFd::from(child_pipe))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -93,7 +90,7 @@ struct Context {
     initial_cwd: String,
     language: &'static str,
     count: u64,
-    child: Interpreter,
+    child: Option<Interpreter>,
     current: Option<(String, Task)>,
 }
 
@@ -105,14 +102,21 @@ impl Context {
             return Err(400);
         }
         let cwd = dir.to_str().ok_or(400)?;
-        let child = Interpreter::new(language, cwd).map_err(|_| 429)?;
         Ok(Self {
             initial_cwd: cwd.to_owned(),
             language,
             count: 0,
-            child,
+            child: None,
             current: None,
         })
+    }
+    fn interpreter(&mut self) -> Result<&mut Interpreter, i32> {
+        // 仅登记默认上下文，不让纯命令沙箱为未使用的 Python 启动、计费和保存进程。
+        // 第一次运行后仍持有同一个子进程，直到明确重启或删除上下文。
+        if self.child.is_none() {
+            self.child = Some(Interpreter::new(self.language, &self.initial_cwd).map_err(|_| 429)?);
+        }
+        Ok(self.child.as_mut().unwrap())
     }
     fn active(&self) -> Option<&str> {
         self.current.as_ref().and_then(|(id, task)| {
@@ -189,7 +193,9 @@ impl Registry {
                 if self.contexts.len() >= MAX_CONTEXTS {
                     return Err(429);
                 }
-                let ctx = Context::new(language, str_field(req, "cwd").unwrap_or("/home/user"))?;
+                let mut ctx =
+                    Context::new(language, str_field(req, "cwd").unwrap_or("/home/user"))?;
+                ctx.interpreter()?;
                 let response = json!({"context_id":id,"language":language,"cwd":ctx.initial_cwd});
                 self.contexts.insert(id.into(), ctx);
                 Ok(response)
@@ -208,7 +214,10 @@ impl Registry {
                     return Ok(json!({}));
                 }
                 let language = ctx.language;
-                let fresh = Context::new(language, &ctx.initial_cwd)?;
+                let mut fresh = Context::new(language, &ctx.initial_cwd)?;
+                if ctx.child.is_some() {
+                    fresh.interpreter()?;
+                }
                 self.contexts.insert(id.into(), fresh);
                 Ok(json!({"context_id":id,"language":language}))
             }
@@ -297,8 +306,9 @@ impl Registry {
                 return Err(429);
             }
         }
-        let mut pipe = ctx.child.pipe.try_clone().map_err(|_| 502)?;
-        let pid = ctx.child.child.id();
+        let child = ctx.interpreter()?;
+        let mut pipe = child.pipe.try_clone().map_err(|_| 502)?;
+        let pid = child.child.id();
         let signal = match ctx.language {
             "python" => Some(libc::SIGALRM),
             // Bash 在任意外部命令中都可能阻塞。取消时结束整个独立进程组，禁止继续执行余下命令。

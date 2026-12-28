@@ -9,7 +9,8 @@ mkdir -p "$out"
 name=opensandbox-worker-linux-amd64.tar.gz
 export PYO3_PYTHON=/usr/bin/python3.12 CARGO_PROFILE_RELEASE_LTO=false
 cargo build --locked --release --bin opensandbox
-cargo build --locked --release --manifest-path guest/Cargo.toml
+bash deploy/build-guest.sh --release
+bash deploy/build-control.sh
 export OPENSANDBOX_GUEST="$PWD/guest/target/release/opensandbox-guest"
 OPENSANDBOX_TOOLCHAINS=1 OPENSANDBOX_BROWSER=1 bash deploy/rootfs.sh
 exec 9>.cache/setup.lock
@@ -23,6 +24,6 @@ install -Dm755 target/release/opensandbox "$stage/target/debug/opensandbox"
 # 只发布版本库中的部署文件和当次镜像，排除宿主密钥、其他模板和缓存。
 git ls-files -z -- deploy compose.yaml opensandbox install.sh LICENSE > "$stage/list"
 tar --owner=0 --group=0 -cf - --null -T "$stage/list" \
-  .cache/runsc .cache/image ".cache/oci/$base" \
+  .cache/runsc .cache/runsc-control .cache/image ".cache/oci/$base" \
   -C "$stage" target/debug/opensandbox | gzip -1 > "$out/$name"
 (cd "$out" && sha256sum "$name" > "$name.sha256")

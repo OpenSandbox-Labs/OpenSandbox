@@ -232,24 +232,37 @@ impl Store {
             .bind(&self.ns)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(&format!("CREATE SCHEMA IF NOT EXISTS {}", self.ns))
-            .execute(&mut *tx)
+        // 同版重启不能重复 ALTER 正在服务的表，否则可能和 Worker 的跨表查询死锁。
+        // 在命名空间锁内按实际 SQL 识别版本；标记随迁移一起提交，失败后仍能完整重试。
+        let scripts = [
+            include_str!("schema.sql"),
+            include_str!("builds/online.sql"),
+            include_str!("event_shards.sql"),
+            crate::runtime_logs::SCHEMA,
+            include_str!("billing.sql"),
+        ];
+        let revision = digest(scripts.join("\0"));
+        let initialized: bool = sqlx::query_scalar("SELECT to_regclass('settings') IS NOT NULL")
+            .fetch_one(&mut *tx)
             .await?;
-        sqlx::raw_sql(include_str!("schema.sql"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!("builds/online.sql"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!("event_shards.sql"))
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(crate::runtime_logs::SCHEMA)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::raw_sql(include_str!("billing.sql"))
-            .execute(&mut *tx)
-            .await?;
+        let current = initialized && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM settings WHERE name='schemaRevision' AND data=to_jsonb($1::text))",
+        )
+        .bind(&revision)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !current {
+            sqlx::query(&format!("CREATE SCHEMA IF NOT EXISTS {}", self.ns))
+                .execute(&mut *tx)
+                .await?;
+            for script in scripts {
+                sqlx::raw_sql(script).execute(&mut *tx).await?;
+            }
+            sqlx::query("INSERT INTO settings VALUES('schemaRevision',to_jsonb($1::text)) ON CONFLICT(name) DO UPDATE SET data=EXCLUDED.data")
+                .bind(&revision)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query("INSERT INTO settings VALUES('quotas',$1) ON CONFLICT DO NOTHING")
             .bind(quota::defaults())
             .execute(&mut *tx)

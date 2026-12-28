@@ -44,7 +44,7 @@ unset E2B_API_KEY
 # 复用发行包解压的镜像。接管脚本会重新打包二进制和 runsc，二者必须是普通文件。
 mkdir -p target/debug .cache .state tests examples/recovery
 cp -p "$release/target/debug/opensandbox" target/debug/
-cp -p "$release"/.cache/{runsc,image} .cache/
+cp -p "$release"/.cache/{runsc,runsc-control,image} .cache/
 ln -s "$release"/.cache/{images,oci} .cache/
 mkdir deploy
 cp "$release"/deploy/{worker-pack.sh,worker-install.sh} deploy/
