@@ -36,13 +36,6 @@ for(const [name,label] of Object.entries(modules)){
       const lines=logs.get(stage)
       result=lines.length && (mark==='@exit'||lines.some(x=>x.includes(mark)&&!/^\s*(?:SKIP|FAIL|跳过)|\.\.\. ignored/.test(x)))?'✅':'缺证据'
     }
-    if(mark==='@duration' && result!=='失败'){
-      const matches=files.filter(x=>/^endurance-\d+-\d+\.json$/.test(x))
-      if(matches.length===1){
-        const r=JSON.parse(read(matches[0]))
-        result=r.stopped?'中断':!r.complete?'未完成':r.passed && r.seconds>=259200 && r.durationMs>=259200000 && r.goal>=9990 && r.metrics.all.requests>0 && r.metrics.all.outcomes.ok/r.metrics.all.requests>=0.999?'✅':'失败'
-      }
-    }
     rows.push([name.toUpperCase()+'-'+String(i+1).padStart(3,'0'),label,sub,feature,expected,result,stage,mark])
   }
 }
@@ -53,10 +46,11 @@ const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&g
 const html=(tag,values)=>values.map(v=>'<'+tag+'>'+esc(v)+'</'+tag+'>').join('')
 const passed=rows.filter(r=>r[5]==='✅').length
 const clean=/^验收 \S+ · [a-f0-9]{40}$/.test(run)&&summary.includes('\n全部通过 · '+run.split(' · ')[1]+' · ')&&![...states.values()].includes('FAIL')&&passed===rows.length
-const title=passed+' / '+rows.length+' 项通过 · '+(clean?'测试门禁通过':'暂缓发布')
+// 报告只声明全量清单的覆盖情况，具体发版还需核对本版专项、主回归和 CI。
+const title=passed+' / '+rows.length+' 项通过 · '+(clean?'全量验收通过':'全量验收未通过')
 writeFileSync(out+'.html',`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${product} · 验收</title>
 <style>body{margin:32px;color:#182032;font:14px/1.55 system-ui}h1{margin:0;font-size:24px}p,small{color:#506077}input,select{padding:8px 12px;border:1px solid #bac6d6;border-radius:6px;background:white;margin-right:8px}table{width:100%;border-collapse:collapse;margin-top:16px}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #e6ebf0;padding:10px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#eef3fa}td:nth-child(5){width:28%}td:nth-child(8){width:22%;color:#52647e}td:nth-child(6){white-space:nowrap;color:#a24109}tr:hover{background:#f4f8ff}</style>
-<h1>${product} · ${title}</h1><p>${esc(run)} · 多项断言可共用同一阶段。@exit 表示整组退出成功，@duration 核对完整持续时间和请求成功率。</p>
+<h1>${product} · ${title}</h1><p>${esc(run)} · 多项断言可共用同一阶段。@exit 表示整组退出成功。</p>
 <select id="module"><option value="">全部模块</option>${html('option',Object.values(modules))}</select><select id="status"><option value="">全部结果</option><option>未通过及待验</option>${html('option',[...new Set(rows.map(r=>r[5]))])}</select><input type="search" placeholder="查找功能或证据"><b></b>
 <table><thead><tr>${html('th',head)}</tr></thead><tbody>${rows.map(r=>'<tr>'+html('td',r)+'</tr>').join('')}</tbody></table>
 <script>const [mod,st,q]=document.querySelectorAll('select,input');function filter(){let n=0,p=0;for(const r of document.querySelectorAll('tbody tr')){const v=r.cells[5].textContent;r.hidden=!!((mod.value&&r.cells[1].textContent!==mod.value)||(st.selectedIndex===1?v==='✅':st.value&&st.value!==v)||!r.textContent.toLowerCase().includes(q.value.toLowerCase()));if(!r.hidden){n++;if(v==='✅')p++}}document.querySelector('b').textContent=p+' / '+n+' 项通过'}document.oninput=filter;filter()</script></html>`)

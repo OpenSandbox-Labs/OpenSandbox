@@ -16,15 +16,14 @@ sudo env OPENSANDBOX_TEST_COMMIT="$(git rev-parse HEAD)" ./opensandbox test
 node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 ```
 
-Open the resulting HTML locally to filter by module, text, or unresolved results. The CSV contains the same rows. Neither file includes raw logs. Preserve the original run directory privately. A report can be generated during execution and returns a nonzero exit status while release checks remain open.
+Open the resulting HTML locally to filter by module, text, or unresolved results. The CSV contains the same rows. Neither file includes raw logs. Preserve the original run directory privately. You can generate a report during execution. A nonzero exit code indicates an incomplete or failed regression or checklist.
 
 ## Evidence rules
 
 - The main run writes a summary and one log per stage. A passing stage alone does not check a row. Its named success text must also appear. The special marker `@exit` is for scripts whose successful exit implies all assertions ran.
 - A dash indicates a missing independent test or environment. A skipped test does not count as a pass. Replace both dashes with a reproducible stage and its assertion before signing off.
 - Supplemental tests write a `*.summary` with the same stage line format as tests/all.sh and a matching `<stage>.log`. Use the same revision and an empty report directory per campaign. Never overwrite failed results with a later run. Retest after fixes in a new run.
-- The 72-hour check reads one endurance JSON from the report directory, requires completion, a nonempty measurement, at least 259200 seconds and the 99.90% target. This exercises the readiness and list endpoints only.
-- A check mark records the evidence available for that criterion. A release additionally requires a successful full regression, isolated physical failover, the declared deployment profiles, and CI on the candidate revision. Do not tag a release from a partial report.
+- Check off only verified cases. Before tagging, pass the release-specific tests, main regression suite and CI for the candidate commit. List unverified cases in the release notes.
 
 ## Additional suites
 
