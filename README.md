@@ -95,15 +95,15 @@ Each row covers 100 serial trials on the same eight-core Linux host. Times are i
 
 | Operation | v1.7 P50 | v1.8 P50 | v1.8 P95 |
 | --- | ---: | ---: | ---: |
-| Warm create, API return | 43.94 | 11.39 | 16.98 |
-| Warm + native first command | 94.93 | 36.55 | 58.95 |
-| Warm + E2B first command | 141.90 | 33.99 | 53.02 |
-| Cold start, cached image | 388.98 | 181.07 | 238.27 |
-| Live Fork, one child | 707.96 | 274.08 | 321.58 |
-| Full pause | 126.43 | 49.03 | 77.51 |
-| Full restore | 363.94 | 220.76 | 265.71 |
-| Light sleep | 21.23 | 14.49 | 21.25 |
-| Wake from light sleep | 97.12 | 30.93 | 50.10 |
+| Warm create, API return | 43.94 | 9.91 | 14.31 |
+| Warm + native first command | 94.93 | 26.75 | 66.86 |
+| Warm + E2B first command | 141.90 | 41.43 | 65.17 |
+| Cold start, cached image | 388.98 | 140.03 | 172.40 |
+| Live Fork, one child | 707.96 | 233.21 | 297.61 |
+| Full pause | 126.43 | 64.94 | 76.06 |
+| Full restore | 363.94 | 174.26 | 235.76 |
+| Light sleep | 21.23 | 6.59 | 9.80 |
+| Wake from light sleep | 97.12 | 24.62 | 65.61 |
 
 [Method, P99 and targets](docs/benchmarks.md) · [v1.8 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
 

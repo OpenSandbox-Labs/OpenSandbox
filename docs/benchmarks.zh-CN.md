@@ -8,21 +8,21 @@
 
 | 操作（毫秒） | v1.7 P50 | v1.8 P50 | P95 | P99 | 目标 | 结果 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 预热创建，API 返回 | 43.94 | 11.39 | 16.98 | 19.65 | &lt; 20 | 达到 |
-| 预热创建并执行原生首命令 | 94.93 | 36.55 | 58.95 | 67.90 | &lt; 50 | 达到 |
-| 预热创建并执行 E2B 首命令 | 141.90 | 33.99 | 53.02 | 60.14 | &lt; 50 | 达到 |
-| 冷启动，已缓存镜像 | 388.98 | 181.07 | 238.27 | 272.26 | &lt; 200 | 达到 |
-| 在线分叉，单个子实例 | 707.96 | 274.08 | 321.58 | 337.82 | &lt; 300 | 达到 |
-| 完整暂停 | 126.43 | 49.03 | 77.51 | 81.60 | &lt; 80 | 达到 |
-| 完整恢复 | 363.94 | 220.76 | 265.71 | 275.46 | &lt; 200 | 未达到 |
-| 浅休眠 | 21.23 | 14.49 | 21.25 | 23.11 | &lt; 10 | 未达到 |
-| 浅休眠唤醒 | 97.12 | 30.93 | 50.10 | 59.62 | &lt; 50 | 达到 |
+| 预热创建，API 返回 | 43.94 | 9.91 | 14.31 | 16.31 | &lt; 20 | 达到 |
+| 预热创建并执行原生首命令 | 94.93 | 26.75 | 66.86 | 72.49 | &lt; 50 | 达到 |
+| 预热创建并执行 E2B 首命令 | 141.90 | 41.43 | 65.17 | 89.38 | &lt; 50 | 达到 |
+| 冷启动，已缓存镜像 | 388.98 | 140.03 | 172.40 | 179.80 | &lt; 200 | 达到 |
+| 在线分叉，单个子实例 | 707.96 | 233.21 | 297.61 | 333.86 | &lt; 300 | 达到 |
+| 完整暂停 | 126.43 | 64.94 | 76.06 | 80.29 | &lt; 80 | 达到 |
+| 完整恢复 | 363.94 | 174.26 | 235.76 | 255.82 | &lt; 200 | 达到 |
+| 浅休眠 | 21.23 | 6.59 | 9.80 | 15.39 | &lt; 10 | 达到 |
+| 浅休眠唤醒 | 97.12 | 24.62 | 65.61 | 79.32 | &lt; 50 | 达到 |
 
-创建 API 只计到实例返回。两种暂停均包含状态回读。其他项目计到首条命令的输出通过校验。原生首命令和 E2B 分开计时。镜像分发、预热补池和轮次之间的配额等待（共 148.3 秒）不计入单次请求。100 轮生命周期共 700 项，另有 100 次原生首命令，全部通过功能校验。开发版连续压测曾在第 18 轮触发 5 组限流，[原始记录](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json)的 `diagnostics.quota` 保留了那轮和后续复测。
+创建 API 只计到实例返回。两种暂停均包含状态回读。其他项目计到首条命令的输出通过校验。原生首命令和 E2B 分开计时。镜像分发、预热补池和轮次之间的配额等待（共 175.8 秒）不计入单次请求。100 轮生命周期共 700 项，另有 100 次原生首命令，全部通过功能校验。开发版连续压测曾在第 18 轮触发 5 组限流，[原始记录](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json)的 `diagnostics.quota` 保留了那轮和后续复测。
 
 ### 分叉与暂停
 
-单分支 Fork 的服务端中位耗时分为捕获 49、恢复 175、收尾 3 毫秒。分段分位数不能直接相加。另做 6 轮三分支测试，父实例有 32 MiB Python 数据，计时至三个子实例全部返回正确结果。v1.7 中位耗时 1086.77 毫秒，v1.8 为 622.65 毫秒。测试逐一核对父子内存与文件，详见[分叉实现](implementation/runtime.zh-CN.md#从运行中的实例分叉)。
+单分支 Fork 的服务端中位耗时分为捕获 55、恢复 126、收尾 3 毫秒。分段分位数不能直接相加。另做 6 轮三分支测试，父实例有 32 MiB Python 数据，计时至三个子实例全部返回正确结果。v1.7 中位耗时 921.98 毫秒，v1.8 为 544.71 毫秒。测试逐一核对父子内存与文件，详见[分叉实现](implementation/runtime.zh-CN.md#从运行中的实例分叉)。
 
 为定位完整暂停退化，分别用 v1.6、v1.7 的发布包在首条命令后立即暂停 16 次，中位耗时为 74.49 和 106.23 毫秒。在 v1.7 上让实例先空闲 140 毫秒再开始计时，中位耗时降为 75.36 毫秒。另一组跟踪中 v1.7 的 8 次完整暂停都观察到 cgroup CPU 限流。可用 CPU 时间影响了检查点耗时。空闲对照只用于定位，正式样本没有这段等待。
 
@@ -32,16 +32,37 @@
 
 | 操作（毫秒） | v1.7 | v1.8 |
 | --- | ---: | ---: |
-| 预热创建，API 返回 | 45.50 | 13.30 |
-| 预热创建并执行 E2B 首命令 | 94.24 | 38.23 |
-| 冷启动，已缓存镜像 | 358.63 | 186.55 |
-| 在线分叉，单个子实例 | 694.46 | 268.76 |
-| 完整暂停 | 129.85 | 50.10 |
-| 完整恢复 | 356.88 | 202.43 |
-| 浅休眠 | 21.53 | 14.87 |
-| 浅休眠唤醒 | 90.85 | 32.27 |
+| 预热创建，API 返回 | 27.24 | 11.17 |
+| 预热创建并执行 E2B 首命令 | 88.01 | 43.23 |
+| 冷启动，已缓存镜像 | 310.70 | 155.07 |
+| 在线分叉，单个子实例 | 586.31 | 232.90 |
+| 完整暂停 | 112.98 | 63.93 |
+| 完整恢复 | 282.18 | 161.59 |
+| 浅休眠 | 16.20 | 6.93 |
+| 浅休眠唤醒 | 94.70 | 20.62 |
+
+### 并发命令
+
+在两个工作区分别测试 4 个和 26 个常驻沙箱，每种规模共发出 10、50、100 三批请求，下表列出最后一批。每个沙箱同时最多受理四条命令。429 表示请求被拒绝，延迟只统计输出正确的请求。
+
+| 实例数 | 请求 | 成功 | 429 | 其他错误 | 成功 P95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 100 | 17 | 83 | 0 | 138.11 |
+| 26 | 100 | 100 | 0 | 0 | 333.29 |
 
 ## 复现实测
+
+若从源码复现 v1.8，请在独立的 Ubuntu 24.04 amd64 测试目录里准备依赖，启动 PostgreSQL 和 Redis，再按下列方式构建。测试脚本固定从 `target/debug` 启动服务，这一步会将该目录中的可执行文件替换为发布构建。gVisor 控制程序需要 Go 1.26.3 或更高版本，预编译 Worker 已包含它。
+
+```bash
+export PYO3_PYTHON=/usr/bin/python3.12 CARGO_PROFILE_RELEASE_LTO=false CARGO_INCREMENTAL=0
+bash deploy/build-control.sh
+bash deploy/build-guest.sh --release
+export OPENSANDBOX_GUEST="$PWD/guest/target/release/opensandbox-guest"
+OPENSANDBOX_TOOLCHAINS=1 OPENSANDBOX_BROWSER=1 bash deploy/rootfs.sh
+cargo build --locked --release --bin opensandbox
+install -Dm755 target/release/opensandbox target/debug/opensandbox
+```
 
 在已准备好依赖的独立 Linux 验收环境，从仓库根目录执行下列专项。报告默认写入 `.cache/`。
 
@@ -49,8 +70,8 @@
 SAMPLES=100 bash tests/accept.sh startup-v16
 SAMPLES=100 bash tests/accept.sh inline-startup
 SAMPLES=6 bash tests/accept.sh fork-batch
-bash tests/accept.sh startup-burst
-BURST_PROVISION=1 bash tests/accept.sh startup-burst
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-4" bash tests/accept.sh startup-burst
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-26" BURST_PROVISION=1 bash tests/accept.sh startup-burst
 DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
 LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 ```
