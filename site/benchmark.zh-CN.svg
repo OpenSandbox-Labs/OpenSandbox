@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 374" width="960" height="374" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<title id="title">从请求到命令结果 · P50 (ms)</title>
+<desc id="desc">E2B SDK · v1.7 → v1.8 · 预热创建 141.90 → 33.99 ms · 缓存镜像冷启 388.98 → 181.07 ms · 在线分叉 707.96 → 274.08 ms · 完整恢复 363.94 → 220.76 ms</desc>
+<rect x="1" y="1" width="958" height="372" rx="18" fill="#f8fbff" stroke="#d7e2f1"/>
+<g font-family="Inter, Arial, PingFang SC, sans-serif" fill="#132944" font-size="17">
+<text x="32" y="43" font-size="23" font-weight="bold">从请求到命令结果</text>
+<text x="32" y="68" font-size="15" fill="#445b78">E2B SDK · P50 (ms) · 各 100 轮</text>
+<rect x="709" y="32" width="17" height="13" rx="3" fill="#93a7c5"/><text x="736" y="44">v1.7</text>
+<rect x="819" y="32" width="17" height="13" rx="3" fill="#1659e9"/><text x="846" y="44">v1.8</text>
+<path d="M221 84V335M393 84V335M565 84V335M737 84V335M909 84V335" fill="none" stroke="#dce6f4"/>
+<text x="32" y="117" font-weight="600">预热创建</text>
+<rect x="221" y="95" height="13" rx="3" width="122.03" fill="#93a7c5"/><text x="353.03" y="107" font-size="15">141.90</text>
+<rect x="221" y="116" height="13" rx="3" width="29.23" fill="#1659e9"/><text x="260.23" y="128" font-size="15">33.99</text>
+<text x="32" y="182" font-weight="600">缓存镜像冷启</text>
+<rect x="221" y="160" height="13" rx="3" width="334.52" fill="#93a7c5"/><text x="565.52" y="172" font-size="15">388.98</text>
+<rect x="221" y="181" height="13" rx="3" width="155.72" fill="#1659e9"/><text x="386.72" y="193" font-size="15">181.07</text>
+<text x="32" y="247" font-weight="600">在线分叉</text>
+<rect x="221" y="225" height="13" rx="3" width="608.85" fill="#93a7c5"/><text x="839.85" y="237" font-size="15">707.96</text>
+<rect x="221" y="246" height="13" rx="3" width="235.71" fill="#1659e9"/><text x="466.71" y="258" font-size="15">274.08</text>
+<text x="32" y="312" font-weight="600">完整恢复</text>
+<rect x="221" y="290" height="13" rx="3" width="312.99" fill="#93a7c5"/><text x="543.99" y="302" font-size="15">363.94</text>
+<rect x="221" y="311" height="13" rx="3" width="189.85" fill="#1659e9"/><text x="420.85" y="323" font-size="15">220.76</text>
+<g font-size="14" text-anchor="middle" fill="#445b78"><text x="221" y="355">0</text><text x="393" y="355">200</text><text x="565" y="355">400</text><text x="737" y="355">600</text><text x="909" y="355">800</text></g>
+</g>
+</svg>

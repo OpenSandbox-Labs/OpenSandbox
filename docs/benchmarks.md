@@ -2,19 +2,63 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
-## v1.7 performance regression
+## v1.8 runtime measurements
+
+We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (Intel(R) Xeon(R) 6982P-C) and 30.4 GiB RAM. Each release used its own locally cached image, a 0.5 vCPU template and gVisor systrap. The client used Node.js v22.22.0 and E2B Code Interpreter 2.8.3. Host load can vary. The P50 targets apply to this test profile.
+
+| Operation (ms) | v1.7 P50 | v1.8 P50 | P95 | P99 | Target | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Warm create, API return | 43.94 | 11.39 | 16.98 | 19.65 | &lt; 20 | Met |
+| Warm + native first command | 94.93 | 36.55 | 58.95 | 67.90 | &lt; 50 | Met |
+| Warm + E2B first command | 141.90 | 33.99 | 53.02 | 60.14 | &lt; 50 | Met |
+| Cold start, cached image | 388.98 | 181.07 | 238.27 | 272.26 | &lt; 200 | Met |
+| Live Fork, one child | 707.96 | 274.08 | 321.58 | 337.82 | &lt; 300 | Met |
+| Full pause | 126.43 | 49.03 | 77.51 | 81.60 | &lt; 80 | Met |
+| Full restore | 363.94 | 220.76 | 265.71 | 275.46 | &lt; 200 | Missed |
+| Light sleep | 21.23 | 14.49 | 21.25 | 23.11 | &lt; 10 | Missed |
+| Wake from light sleep | 97.12 | 30.93 | 50.10 | 59.62 | &lt; 50 | Met |
+
+Creation alone stops at API return. Both pause modes include a state read. All other rows include a verified first command. We time native and E2B first commands separately. Image transfer, pool preparation and 148.3 seconds of quota waits between rounds are outside individual requests. All 700 lifecycle checks and 100 native commands passed their functional assertions. During development, five groups hit rate limits in round 18. The [data file](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) preserves that run and its retest under `diagnostics.quota`.
+
+### Fork and pause
+
+Server-side medians for one live Fork were 49 ms to capture, 175 ms to restore and 3 ms to finalize. Percentiles are not additive. In a separate six-round test, a parent held 32 MiB of Python data. Median time until all three children returned verified command results changed from 1086.77 ms on v1.7 to 622.65 ms on v1.8. We checked memory and file writes independently in every branch and the parent. See [how Fork works](implementation/runtime.md#fork-from-a-running-session).
+
+To investigate the full-pause regression, we paused immediately after the first command 16 times per release. Medians were 74.49 ms on v1.6 and 106.23 ms on v1.7. Letting the v1.7 instance idle for 140 ms before starting the timer reduced the median to 75.36 ms. Separate tracing found cgroup CPU throttling in all eight full pauses on v1.7. Available CPU time contributed to checkpoint latency. The idle delay was confined to this diagnostic control.
+
+### Interleaved comparison
+
+The 100-round runs took place at different times. To compare under similar host conditions, we also ran v1.7, v1.8, v1.8 and v1.7 in that order twice, with six rounds per batch. The table shows P50 over 24 rounds per version. See `comparison` in the [v1.8 data](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and the [v1.7 historical baseline](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json).
+
+| Operation (ms) | v1.7 | v1.8 |
+| --- | ---: | ---: |
+| Warm create, API return | 45.50 | 13.30 |
+| Warm + E2B first command | 94.24 | 38.23 |
+| Cold start, cached image | 358.63 | 186.55 |
+| Live Fork, one child | 694.46 | 268.76 |
+| Full pause | 129.85 | 50.10 |
+| Full restore | 356.88 | 202.43 |
+| Light sleep | 21.53 | 14.87 |
+| Wake from light sleep | 90.85 | 32.27 |
+
+## Reproduce the measurements
 
 On an isolated Linux test installation with dependencies prepared, run these suites from the repository root. Reports default to `.cache/`.
 
 ```bash
 SAMPLES=100 bash tests/accept.sh startup-v16
+SAMPLES=100 bash tests/accept.sh inline-startup
+SAMPLES=6 bash tests/accept.sh fork-batch
 bash tests/accept.sh startup-burst
 BURST_PROVISION=1 bash tests/accept.sh startup-burst
 DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
 LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 ```
 
-- `startup-v16.json` retains the previous suite name. It reports P50, P95 and P99 separately for API return and verified result. Median goals in ms are warm creation 20, warm first command 80, local image 250, fork 300, pause 80, resume 250, freeze 15 and thaw 80. Failures and skips prevent a pass.
+- `startup-v16.json` keeps the existing suite name. Each round runs cached cold start, warm claim, one live fork, full pause and restore, then light sleep and wake. Creation and restore have two readings from the same start, at API return and after verifying the first command. Pause includes a confirming GET. Percentiles use nearest rank on successes. Report failures, cleanup errors and skips separately.
+- The default rolling window allows 60 new vCPUs per minute. Between rounds the harness checks headroom for up to eight 0.5 vCPU admissions. It records the wait in `admission.quotaWaitMs`. Timed requests run without interruption or retries.
+- `inline-startup.json` measures native `firstCommand` in one POST that claims a warm session and returns its output. The E2B path uses separate `create` and `commands.run` calls and has its own results.
+- `fork-batch.json` starts with a parent holding 32 MiB of Python data. Each round creates three children in parallel and times the last verified command result. It then writes and verifies distinct memory and files in the resulting four sessions.
 - `startup-burst.json` sends 10, 50 and 100 simultaneous commands across two workspaces and four live sandboxes. It separates successful latency, 429 responses and other errors, then verifies each instance.
 - With `BURST_PROVISION=1` the disposable workspaces request quota for 26 sandboxes (0.25 CPU, 192 MiB each). Each instance admits up to four requests at once. This profile requires every request to succeed.
 - `density.json` increases live instances in steps. The median drop in host MemAvailable during each hold estimates total physical memory growth. Divide the difference between adjacent levels by added instances to obtain `marginalPhysicalBytes`. Background work and caching introduce noise. Negative values are retained. The highest passing level is a lower bound for that hardware, workload and hold time. The run stops at host or node limits.

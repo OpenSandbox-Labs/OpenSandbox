@@ -47,7 +47,7 @@ cargo add opensandbox-sdk
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.7.0/deploy/install-release.sh | sudo bash -s -- install v1.7.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。
@@ -89,15 +89,23 @@ Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱�
 
 ## 启动性能
 
-![不同启动方式的延迟](site/benchmark.svg)
+![从发出请求到校验命令结果的中位耗时](site/benchmark.zh-CN.svg)
 
-| 启动方式 | 创建 P50 | 创建 P95 | 首次输出 P50 | 首次输出 P95 |
-| --- | ---: | ---: | ---: | ---: |
-| 预热池 | 42.9 ms | 74.7 ms | 100 ms | 156.6 ms |
-| 已缓存镜像 | 215.4 ms | 276.3 ms | 386.8 ms | 477 ms |
-| 文件系统快照 | 233.5 ms | 273.3 ms | 374.4 ms | 460.7 ms |
+同一台 8 核 Linux 主机，每项串行测 100 轮，单位为毫秒。除创建 API 和两种暂停外，均计时到首条命令执行完成并校验输出。原生 `firstCommand` 用一次请求，E2B 用两次。预热准备和镜像分发在计时前完成。
 
-[E2B 测试](tests/local-startup.mjs)在单台 Linux 主机上串行执行 12 轮，使用 gVisor 和两个 API 进程，宿主机同时运行其他负载。两项指标均从 SDK 发起创建时计时，分别到创建完成和首次收到非空标准输出为止，不含镜像分发和预热准备时间。[对比两个版本各 36 次采样](docs/benchmarks/local.json)。
+| 操作 | v1.7 P50 | v1.8 P50 | v1.8 P95 |
+| --- | ---: | ---: | ---: |
+| 预热创建，API 返回 | 43.94 | 11.39 | 16.98 |
+| 预热创建并执行原生首命令 | 94.93 | 36.55 | 58.95 |
+| 预热创建并执行 E2B 首命令 | 141.90 | 33.99 | 53.02 |
+| 冷启动，已缓存镜像 | 388.98 | 181.07 | 238.27 |
+| 在线分叉，单个子实例 | 707.96 | 274.08 | 321.58 |
+| 完整暂停 | 126.43 | 49.03 | 77.51 |
+| 完整恢复 | 363.94 | 220.76 | 265.71 |
+| 浅休眠 | 21.23 | 14.49 | 21.25 |
+| 浅休眠唤醒 | 97.12 | 30.93 | 50.10 |
+
+[测试方法、P99 与目标达成情况](docs/benchmarks.zh-CN.md) · [v1.8 原始样本](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 原始样本](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
 
 [资源密度与状态成本](docs/benchmarks.zh-CN.md)覆盖四种负载、浅休眠、完整检查点和 10 路分叉。Python 组最高实测 24 个实例同时运行 60 秒，下一档超过配置的内存预算。
 

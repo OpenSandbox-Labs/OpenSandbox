@@ -15,6 +15,8 @@ An agent can spend seconds compiling, minutes waiting for a tool and hours waiti
 
 The [scheduler](../../src/scheduler.rs) handles warm claims before normal placement. The [engine](../../src/engine.rs) selects a [seed](../../src/engine/seed.rs) only when eligible. Transparent networking takes the cold path. The worker starts gVisor with `--platform=systrap`. It checks guest readiness before handing the instance to the caller. A running worker alone does not prove that a particular template can start.
 
+On supported images, the [Worker](../../src/engine/first.rs) sends small requests over the anonymous pipes that runsc supplies at launch. An unprivileged [Guest thread](../../guest/src/kernel.rs) reads one frame at a time. Commands get separate standard streams and cannot inherit the channel across exec. Independent sandboxes run in parallel. A busy or absent channel can fall back to a separate exec before sending. After a send, a timeout closes the channel and leaves the command outcome unknown. [Diagnostics](../diagnostics.md) explains how to verify the result before retrying.
+
 See [template management](../templates.md), [layer distribution](../lazy.md) and [warm pool policy](../../src/prewarm.rs).
 
 ## What a pause preserves
@@ -46,7 +48,15 @@ For example, these are fields of the HTTP create request, not a complete SDK inv
 
 For an idle session with no protected activity, the worker can freeze after one minute and checkpoint after five minutes **from the last activity**. The second timer does not restart on freeze. Zero disables the light stage. The light threshold must be below the idle threshold. Active streams, busy code and protected background tasks can defer idle suspension. They do not override the lease or maximum lifetime. Paused retention starts at successful pause.
 
-The [light-sleep handler](../../src/shallow.rs) checks the runtime state after freezing or thawing. [Deep pause](../../src/lifecycle.rs) closes streams, records `pausing`, captures state and persists the checkpoint before marking the instance paused. The full path reserves temporary space for two copies of measured memory plus used work disk and 96 MiB. The disk-only path omits the memory term. Transparent networking does not support a full memory checkpoint.
+The [light-sleep handler](../../src/shallow.rs) waits for runsc to complete the transition and confirms the process group is populated. Retries and recovery also query the runtime state. [Deep pause](../../src/lifecycle.rs) closes streams, records `pausing`, captures state and persists the checkpoint before marking the instance paused. The full path reserves temporary space for two copies of measured memory plus used work disk and 96 MiB. The disk-only path omits the memory term. Transparent networking does not support a full memory checkpoint.
+
+## Fork from a running session
+
+The [snapshot handler](../../src/storage.rs) briefly freezes an ordinary running sandbox, saves memory with `runsc checkpoint --leave-running` and seals both memory and the work disk before thawing the parent. The outer freeze prevents background writers from changing files after memory capture. The parent keeps its processes and generation. Browser, desktop and proxy sessions keep the existing pause and restore path, subject to their snapshot restrictions. Transparent networking cannot capture memory.
+
+The [Worker](../../src/checkpoint/remote.rs) transfers the two encrypted parts concurrently when artifact storage is enabled. It uploads the manifest last. On a cache miss it verifies the manifest first and installs the replacement only after both parts pass their digest checks. A disk-only restore needs just the work archive. With `OPENSANDBOX_INCREMENTAL=1`, each part retains its own block index.
+
+Branches can pin immutable encrypted files locally with hard links. Overlapping restores of the same snapshot on a Worker share one verified, decrypted checkpoint for read-only use by runsc. The last reader drops the temporary directory. Each branch authenticates and unpacks the work disk separately. They restore private memory and separate writable tmpfs disks. Shared volumes remain references. The default Python context launches its interpreter on first execution, so command-only sessions avoid checkpointing an unused interpreter. For timings see [diagnostics](../diagnostics.md).
 
 ## Local resource decisions
 

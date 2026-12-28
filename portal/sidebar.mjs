@@ -283,6 +283,13 @@ export const sections = [
         '暂停后保留哪些状态',
       ],
       [
+        'Sandbox Fork',
+        '沙箱分叉',
+        'implementation/runtime#fork',
+        'Fork from a running session',
+        '从运行中的实例分叉',
+      ],
+      [
         'Network',
         '网络架构',
         'architecture/index#egress',
