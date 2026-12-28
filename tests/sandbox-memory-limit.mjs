@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { Sandbox } from '@e2b/code-interpreter'
 import { assert, client, save, until } from './runtime.mjs'
+import { waitForHealthyNode } from './cost-node.mjs'
 
 assert.match(process.env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 const user = await client(), admin = await client('admin')
@@ -23,13 +24,12 @@ setInterval(() => {
   if (acknowledged === allocated) return
   acknowledged = allocated
   fs.writeFileSync('ack.tmp', String(allocated))
-  fs.renameSync('ack.tmp', 'ack')
+  // 每次分配发布独立的确认文件，轮询时替换同一路径会触发 SDK 的文件版本冲突。
+  fs.renameSync('ack.tmp', 'ack-' + allocated)
 }, 100)`
 
 async function exercise(elastic) {
-  // 共享宿主的 PSI 有十秒均值。只在准入前等待节点正常，创建和变配本身不重试。
-  await until(async () => (await admin.ui('pools')).flatMap(p => p.nodes)
-    .some(n => n.schedulable && n.health.memoryPressure.stage === 'normal'), '实例上限演练需要健康节点', 60)
+  await waitForHealthyNode(admin)
   const {sandboxID: sid} = await user.api('/sandboxes', {
     ...(elastic ? {autoscaling: {min, max}} : min), diskSizeMB: 64, timeout: 300, idleSeconds: 300
   })
@@ -46,14 +46,19 @@ async function exercise(elastic) {
     await box.files.write('/home/user/load.cjs', load)
     const job = await box.commands.run('exec node load.cjs', {background: true, timeoutMs: 0})
     await job.disconnect()
-    await until(() => box.files.exists('/home/user/ack'), '启动内存负载')
+    async function confirmed(mb) {
+      const marker = '/home/user/ack-' + mb
+      await until(() => box.files.exists(marker), '等待分配 ' + mb + ' MiB')
+      assert.equal(await box.files.read(marker), String(mb))
+    }
+    await confirmed(0)
     let allocated = 0
     async function fill(mb) {
       assert.equal(limit(), mb)
       allocated += Math.floor(mb * .92 - current())
       assert.ok(allocated > 0)
       await write(allocated)
-      await until(async () => Number(await box.files.read('/home/user/ack')) === allocated, '分配内存')
+      await confirmed(allocated)
     }
     await fill(min.memoryMB)
     if (elastic) {

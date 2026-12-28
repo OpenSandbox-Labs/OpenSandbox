@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assert, client, save, until } from './runtime.mjs'
-import { reserveSlots } from './cost-node.mjs'
+import { reserveSlots, waitForHealthyNode } from './cost-node.mjs'
 
 const env = process.env
 assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
@@ -64,6 +64,7 @@ try {
   await admin.ui('artifacts',{name:'sharing-test',team,digest:hash})
   digest = hash
   cli('oci-import',team,digest,layout)
+  await waitForHealthyNode(admin)
   template = await owner.ui('templates',{name:'sharing-test',artifactDigest:digest,cpuCount:0.25,memoryMB:256,diskSizeMB:64})
   assert.equal(template.status,'ready',template.lastError)
   const init = `from opensandbox_memory import open_asset

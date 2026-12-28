@@ -1,4 +1,10 @@
-import { assert } from './runtime.mjs'
+import { assert, until } from './runtime.mjs'
+
+// 共享宿主的 PSI 有十秒均值。仅在测试开始前等心跳恢复，创建、扩容和 Fork 不重试。
+export async function waitForHealthyNode(admin) {
+  await until(async () => (await admin.ui('pools')).flatMap(p => p.nodes)
+    .some(n => n.schedulable && n.health.memoryPressure.stage === 'normal'), '内存验收需要健康节点', 60)
+}
 
 // 只调整独占测试空间的并发槽位，不改变节点的 CPU、内存、磁盘和超卖配置。
 export async function reserveSlots(admin, count) {
