@@ -18,6 +18,12 @@ export async function checkChannel(user) {
     const late = await box.commands.run('printf start; (sleep 0.2; printf end; printf err >&2) &')
     assert.equal(late.stdout,'startend')
     assert.equal(late.stderr,'err')
+    // 首帧恰好读满时还不能当作 EOF。两个流分别跨过读取边界，继续从各自游标读取。
+    for(const n of [8191,8192,8193]) {
+      const row = await box.commands.run(`printf '%0${n}d' 0; printf '%0${16384-n}d' 1 >&2`)
+      assert.equal(row.stdout,'0'.repeat(n))
+      assert.equal(row.stderr,'0'.repeat(16383-n)+'1')
+    }
     // 让输出超过管道容量和首块上限，确认切换至日志游标后没有缺字或重复。
     const long = await box.commands.run("head -c 196608 /dev/zero | tr '\\0' a; printf done >&2")
     assert.equal(long.stdout,'a'.repeat(196608))

@@ -294,6 +294,42 @@ fn log_window(buffer: &Arc<Mutex<StreamBuf>>, offset: u64) -> (Vec<u8>, u64, boo
     )
 }
 
+// 只在首帧已有的等待预算内等管道关闭。短命令可省掉两个读线程，输出较大或
+// 后代仍持有管道时则交给原来的后台读取逻辑，继续使用同一个日志游标。
+fn start_tail<R: Read + AsRawFd + Send + 'static>(
+    mut reader: R,
+    buffer: Arc<Mutex<StreamBuf>>,
+    first: Option<Instant>,
+) {
+    if let Some(until) = first {
+        let mut fd = libc::pollfd {
+            fd: reader.as_raw_fd(),
+            events: 0,
+            revents: 0,
+        };
+        let ms = until.saturating_duration_since(Instant::now()).as_millis() as i32;
+        if unsafe { libc::poll(&mut fd, 1, ms) } == 1
+            && fd.revents & libc::POLLHUP != 0
+            && unsafe { libc::fcntl(fd.fd, libc::F_SETFL, libc::O_NONBLOCK) } == 0
+        {
+            // 读者只处理新建的匿名管道。即便其他进程重新打开写端，也不能阻塞 PID 1。
+            let mut bytes = Vec::new();
+            let eof =
+                reader.by_ref().take(8192).read_to_end(&mut bytes).is_ok() && bytes.len() < 8192;
+            let mut state = buffer.lock().unwrap_or_else(|p| p.into_inner());
+            state.data.extend(bytes);
+            if eof {
+                state.done = true;
+                return;
+            }
+            unsafe {
+                libc::fcntl(fd.fd, libc::F_SETFL, 0);
+            }
+        }
+    }
+    thread::spawn(move || read_tail(reader, buffer));
+}
+
 fn watch(
     mut child: Child,
     exit: Arc<AtomicI32>,
@@ -308,22 +344,31 @@ fn watch(
         None
     };
     let deadline = limit.map(|seconds| Instant::now() + Duration::from_secs_f64(seconds));
-    // 非交互命令已有最多 10ms 的首帧等待预算。当前线程先收尾，短命令无需再
-    // 新建观察线程或等待两轮退避，长任务沿用原起点的执行期限。
-    if req["firstChunk"] == true && req["pty"].is_null() && req["stdin"] != true {
-        let end = Instant::now() + Duration::from_millis(10);
-        let until = deadline.map_or(end, |d| d.min(end));
-        while Instant::now() < until {
-            if is_done(&out) && is_done(&err) {
-                if let Ok(Some(status)) = child.try_wait() {
-                    *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(Finished {
-                        at: Instant::now(),
-                        signal: status.signal(),
-                        timed_out: false,
-                    });
-                    exit.store(exit_value(status), Ordering::Release);
-                    return;
-                }
+    // 标准输出、错误输出及退出码共用最多 10ms，长任务的原始执行期限不变。
+    let first =
+        (req["firstChunk"] == true && req["pty"].is_null() && req["stdin"] != true).then(|| {
+            let end = Instant::now() + Duration::from_millis(10);
+            deadline.map_or(end, |d| d.min(end))
+        });
+    if let Some(reader) = child.stdout.take() {
+        start_tail(reader, Arc::clone(&out), first);
+    }
+    if let Some(reader) = child.stderr.take() {
+        start_tail(reader, Arc::clone(&err), first);
+    }
+    if let Some(until) = first.filter(|_| is_done(&out) && is_done(&err)) {
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                *finished.lock().unwrap_or_else(|e| e.into_inner()) = Some(Finished {
+                    at: Instant::now(),
+                    signal: status.signal(),
+                    timed_out: false,
+                });
+                exit.store(exit_value(status), Ordering::Release);
+                return;
+            }
+            if Instant::now() >= until {
+                break;
             }
             thread::sleep(Duration::from_millis(1));
         }
@@ -611,14 +656,6 @@ impl Registry {
         let stdin = child.stdin.take().map(Input::Pipe);
         let out = Arc::new(Mutex::new(StreamBuf::default()));
         let err = Arc::new(Mutex::new(StreamBuf::default()));
-        if let Some(reader) = child.stdout.take() {
-            let buffer = Arc::clone(&out);
-            thread::spawn(move || read_tail(reader, buffer));
-        }
-        if let Some(reader) = child.stderr.take() {
-            let buffer = Arc::clone(&err);
-            thread::spawn(move || read_tail(reader, buffer));
-        }
         let exit = Arc::new(AtomicI32::new(RUNNING));
         let finished = Arc::new(Mutex::new(None));
         watch(
