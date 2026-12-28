@@ -39,6 +39,18 @@ try{
     assert(body.includes('10.00')&&body.includes('20.00')&&body.includes('1.00'))
   }
   assert(release.includes('10.00 | 20.00'))
+  // 官网的「测试方法」要能直接查到首页展示的中位数，同时保留与发布说明一致的 P95。
+  for(const suffix of ['', '.zh-CN']){
+    const table=readFileSync(join(root,'README'+suffix+'.md'),'utf8').split('\n')
+      .filter(line=>/^\| [^|]+ \| \d+\.\d+ \|/.test(line))
+    assert.equal(table.length,9)
+    const method=readFileSync(join(root,'docs/benchmarks'+suffix+'.md'),'utf8')
+    const published=suffix?run(true,'--release','zh'):release
+    for(const row of table) {
+      assert(method.includes(row),row)
+      assert(published.includes(row),row)
+    }
+  }
   put('a/startup-v16.json',{...batch,startedUTC:new Date().toISOString(),cleanupErrors:['failed']})
   run(false,'--import','v1.2.0','source','a')
   put('fake.json',{passed:true,simulatedHostId:true})

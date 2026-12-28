@@ -41,14 +41,19 @@ DENSITY_STEPS=4,8,16,24,32,40 DENSITY_HOLD_SECONDS=20 DENSITY_CPU=.5 DENSITY_MEM
 Idle Python emits output every ten seconds. Light Python performs 16 SHA-256 iterations over 64 KiB each second and emits output. Check Worker and instance liveness, cgroup usage and OOM events every five seconds. An output gap above 25 seconds for idle or six seconds for light fails a run. Each instance must deliver at least 80% of its expected ticks. Divide the median drop in host `MemAvailable` since the start of each level by its instance count, including control plane and background activity. First output P95 includes batched creation and process launch. A separate warm-start test measures a different path. Reproduce transfers using the [pressure guide](pressure-management.md).
 
 <!-- benchmarks -->
-| Startup path | v1.8.0 P95 (ms) | v1.9.0 P95 (ms) | Δ |
-|---|---:|---:|---:|
-| Warm create, API return | 22.09 | 19.67 | -11.0% |
-| Warm + native first command | 64.89 | 65.85 | 1.5% |
-| Warm + E2B first command | 89.38 | 81.35 | -9.0% |
-| Cold start, cached image | 251.99 | 240.21 | -4.7% |
+Both versions used the source build, with 100 serial trials per path. Times are in milliseconds. The homepage shows the warm E2B P50 to verified output. Δ P95 is the change relative to the earlier version.
 
-Both runs used the source build, with 100 serial trials per path. Δ is the P95 change relative to the earlier version.
+| Operation | v1.8.0 P50 | v1.8.0 P95 | v1.9.0 P50 | v1.9.0 P95 | Δ P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warm create, API return | 14.98 | 22.09 | 15.62 | 19.67 | -11.0% |
+| Warm + native first command | 43.95 | 64.89 | 45.50 | 65.85 | 1.5% |
+| Warm + E2B first command | 53.65 | 89.38 | 52.22 | 81.35 | -9.0% |
+| Cold start, cached image | 171.09 | 251.99 | 182.09 | 240.21 | -4.7% |
+| Live Fork, one child | 275.02 | 318.98 | 271.78 | 324.66 | 1.8% |
+| Full pause | 49.75 | 71.82 | 49.32 | 69.63 | -3.0% |
+| Full restore | 224.29 | 268.49 | 219.18 | 262.18 | -2.4% |
+| Light sleep | 18.36 | 23.41 | 18.49 | 24.38 | 4.1% |
+| Wake from light sleep | 33.78 | 44.79 | 33.29 | 42.94 | -4.1% |
 
 **Read-only sharing and reclamation.** Two instances and 10 forks read every page of two 8 MiB files. Each mapping saved about 91.67% of its physical footprint (1 − ΣPSS / ΣRSS). A separate fixed-size sandbox loaded 64 MiB of clean file cache. Its measured cgroup usage fell by 52.7 MiB after injecting a 73% pressure reading.
 

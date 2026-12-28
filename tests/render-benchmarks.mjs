@@ -173,16 +173,23 @@ function densityLines(zh,detail){
     return `| ${densityLabel(l,zh)} | ${shape} | ${l.cpu}× / ${l.memory}× | ${l.batchSize??"—"} | ${l.ready}/${l.verified}/${l.count} | ${seconds} | ${avg} | ${l.p95??'—'} | ${l.hostOomKills} | ${l.passed?(zh?'通过':'pass'):(zh?'未通过':'fail')+(reason?' · '+reason:'')} |`
   })
 }
+// 方法页与 README、Release 展示同一批次的分位数，只有方法页追加 P95 变化。
+function timingTable(zh,delta=false){
+  const lines=[`| ${zh?'操作':'Operation'} | ${old} P50 | ${old} P95 | ${v} P50 | ${v} P95 |${delta?' Δ P95 |':''}`,
+    '| --- | ---: | ---: | ---: | ---: |'+(delta?' ---: |':'')]
+  for(const [i,key] of groups.entries()){
+    const row=`| ${names[i][zh?1:0]} | ${prev[key][0]} | ${prev[key][1]} | ${now[key][0]} | ${now[key][1]} |`
+    const change=Number(prev[key][1])?((now[key][1]/prev[key][1]-1)*100).toFixed(1)+'%':'—'
+    lines.push(delta?`${row} ${change} |`:row)
+  }
+  return lines
+}
 function observations(zh,detail=false){
   const lines=[]
   if(detail&&baseline.kind===current.kind&&current.first.rounds===baseline.first.rounds){
-    const label=zh?'启动路径':'Startup path'
-    lines.push(`| ${label} | ${old} P95 (ms) | ${v} P95 (ms) | Δ |`,'|---|---:|---:|---:|')
-    for(const [i,key] of groups.slice(0,4).entries()){
-      const change=((now[key][1]/prev[key][1]-1)*100).toFixed(1)
-      lines.push(`| ${names[i][zh?1:0]} | ${prev[key][1]} | ${now[key][1]} | ${change}% |`)
-    }
-    lines.push('',zh?`两版均为${build(current,zh)}，各路径串行 ${n} 轮。Δ 表示 P95 相对旧版的变化。`:`Both runs used the ${build(current,zh)}, with ${n} serial trials per path. Δ is the P95 change relative to the earlier version.`,'')
+    lines.push(zh?`两版均为${build(current,zh)}，各路径串行 ${n} 轮。单位为毫秒。官网首页展示预热后 E2B 首命令输出校验通过的 P50。Δ P95 表示 P95 相对旧版的变化。`:
+      `Both versions used the ${build(current,zh)}, with ${n} serial trials per path. Times are in milliseconds. The homepage shows the warm E2B P50 to verified output. Δ P95 is the change relative to the earlier version.`,
+      '',...timingTable(zh,true),'')
   }
   if(memory){
     // 只计算被所有实例实际访问的同一文件映射，不能把只读页收益推广到堆或整机。
@@ -254,7 +261,6 @@ function observations(zh,detail=false){
   return lines.join('\n')
 }
 function markdown(zh,release=false){
-  const lang=zh?1:0
   const source=release?repo+'/blob/'+v+'/':''
   const intro=zh
     ? `${v} ${build(current,zh)}首轮每项串行 ${n} 次。计时单位为毫秒。除创建 API 和暂停状态确认外，均计至首条命令输出校验完成。原生接口一次请求，E2B 两次。预热准备和镜像传输不计入。对照为 ${old} ${build(baseline,zh)}。`
@@ -262,8 +268,7 @@ function markdown(zh,release=false){
   const host=current.first.host
   const machine=zh?`Linux 单机，${host.logicalCPUs} 个逻辑 CPU，${(host.memoryBytes/2**30).toFixed(1)} GiB 内存。`:
     `One Linux host with ${host.logicalCPUs} logical CPUs and ${(host.memoryBytes/2**30).toFixed(1)} GiB RAM.`
-  const lines=[intro+' '+machine,'',`| ${zh?'操作':'Operation'} | ${old} P50 | ${old} P95 | ${v} P50 | ${v} P95 |`,'| --- | ---: | ---: | ---: | ---: |' ,
-    ...groups.map((g,i)=>`| ${names[i][lang]} | ${prev[g][0]} | ${prev[g][1]} | ${now[g][0]} | ${now[g][1]} |`)]
+  const lines=[intro+' '+machine,'',...timingTable(zh)]
   for(const [i,s] of repeats.entries()){
     const note=current.repeat[i].mode
     const mode=note==='interleaved'?(zh?'交错对照':'interleaved'):note==='clean'?(zh?'全新安装':'clean install'):''
