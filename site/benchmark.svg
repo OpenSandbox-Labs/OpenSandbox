@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 374" width="960" height="374" role="img" aria-labelledby="title desc">
 <title id="title">Time to verified output · P50 (ms)</title>
-<desc id="desc">E2B SDK · v1.7 → v1.8 · Warm claim 141.90 → 41.43 ms · Cached cold start 388.98 → 140.03 ms · Live Fork 707.96 → 233.21 ms · Full restore 363.94 → 174.26 ms</desc>
+<desc id="desc">E2B SDK · v1.7 → v1.8 · Warm claim 141.90 → 42.94 ms · Cached cold start 388.98 → 167.59 ms · Live Fork 707.96 → 260.65 ms · Full restore 363.94 → 209.99 ms</desc>
 <rect x="1" y="1" width="958" height="372" rx="18" fill="#f8fbff" stroke="#d7e2f1"/>
 <g font-family="Inter, Arial, PingFang SC, sans-serif" fill="#132944" font-size="17">
 <text x="32" y="43" font-size="23" font-weight="bold">Time to verified output</text>
-<text x="32" y="68" font-size="15" fill="#445b78">E2B SDK · P50 (ms) · 100 rounds per release</text>
+<text x="32" y="68" font-size="15" fill="#445b78">E2B SDK · P50 (ms) · v1.8 package · 100 rounds per path</text>
 <rect x="709" y="32" width="17" height="13" rx="3" fill="#93a7c5"/><text x="736" y="44">v1.7</text>
 <rect x="819" y="32" width="17" height="13" rx="3" fill="#1659e9"/><text x="846" y="44">v1.8</text>
 <path d="M221 84V335M393 84V335M565 84V335M737 84V335M909 84V335" fill="none" stroke="#dce6f4"/>
 <text x="32" y="117" font-weight="600">Warm claim</text>
 <rect x="221" y="95" height="13" rx="3" width="122.03" fill="#93a7c5"/><text x="353.03" y="107" font-size="15">141.90</text>
-<rect x="221" y="116" height="13" rx="3" width="35.63" fill="#1659e9"/><text x="266.63" y="128" font-size="15">41.43</text>
+<rect x="221" y="116" height="13" rx="3" width="36.93" fill="#1659e9"/><text x="267.93" y="128" font-size="15">42.94</text>
 <text x="32" y="182" font-weight="600">Cached cold start</text>
 <rect x="221" y="160" height="13" rx="3" width="334.52" fill="#93a7c5"/><text x="565.52" y="172" font-size="15">388.98</text>
-<rect x="221" y="181" height="13" rx="3" width="120.43" fill="#1659e9"/><text x="351.43" y="193" font-size="15">140.03</text>
+<rect x="221" y="181" height="13" rx="3" width="144.13" fill="#1659e9"/><text x="375.13" y="193" font-size="15">167.59</text>
 <text x="32" y="247" font-weight="600">Live Fork</text>
 <rect x="221" y="225" height="13" rx="3" width="608.85" fill="#93a7c5"/><text x="839.85" y="237" font-size="15">707.96</text>
-<rect x="221" y="246" height="13" rx="3" width="200.56" fill="#1659e9"/><text x="431.56" y="258" font-size="15">233.21</text>
+<rect x="221" y="246" height="13" rx="3" width="224.16" fill="#1659e9"/><text x="455.16" y="258" font-size="15">260.65</text>
 <text x="32" y="312" font-weight="600">Full restore</text>
 <rect x="221" y="290" height="13" rx="3" width="312.99" fill="#93a7c5"/><text x="543.99" y="302" font-size="15">363.94</text>
-<rect x="221" y="311" height="13" rx="3" width="149.86" fill="#1659e9"/><text x="380.86" y="323" font-size="15">174.26</text>
+<rect x="221" y="311" height="13" rx="3" width="180.59" fill="#1659e9"/><text x="411.59" y="323" font-size="15">209.99</text>
 <g font-size="14" text-anchor="middle" fill="#445b78"><text x="221" y="355">0</text><text x="393" y="355">200</text><text x="565" y="355">400</text><text x="737" y="355">600</text><text x="909" y="355">800</text></g>
 </g>
 </svg>

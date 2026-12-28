@@ -43,16 +43,14 @@ Five starting templates are `python` (Python 3.12), `node` (Node.js 22), `java` 
 
 ## Run the SDK example
 
-Use the setup key or create a workspace key in **API Keys** with metadata, lifecycle, execution and file permissions. On your laptop, use Git, Bash and Node.js 22+ in a fresh directory.
+Use the setup key or create a workspace key in **API Keys** with metadata, lifecycle, execution and file permissions. On your laptop, use curl, Bash and Node.js 22.19 or later in a fresh directory.
 
 ```bash
-git clone --branch v1.8.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
-cd OpenSandbox
-npm ci --prefix tests --ignore-scripts
+npm install --prefix . --ignore-scripts --save-exact @e2b/code-interpreter@2.9.1 e2b@2.68.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/tests/quickstart.mjs -o quickstart.mjs
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 read -rsp 'Workspace API key: ' E2B_API_KEY && echo
-export E2B_API_KEY
-node tests/quickstart.mjs
+E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs
 unset E2B_API_KEY
 ```
 

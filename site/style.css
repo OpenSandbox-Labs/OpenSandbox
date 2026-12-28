@@ -45,6 +45,8 @@ footer{height:112px}
 .measure{display:flex;align-items:center;gap:40px;padding:24px 30px;background:#f2f6ff;border-radius:12px}
 .measure strong{font-size:clamp(36px,4vw,56px);letter-spacing:-.05em;white-space:nowrap;color:var(--blue)}
 .measure p{font-size:15px;max-width:none}.measure a{color:var(--blue);white-space:nowrap}
+/* 中等宽度保留全部文档入口，让链接平分导航的剩余空间。 */
+@media(740px < width <= 1040px){nav{justify-content:space-between;gap:8px;font-size:clamp(12px,1.5vw,14px)}nav .brand{font-size:18px;margin-right:0}nav .git{padding-inline:8px}}
 @media(max-width:920px){.measure,.measure b{display:block}}
 @media(max-width:920px){.hero{min-height:auto}.hero p{font-size:16px}.actions{gap:15px}#start{grid-template-columns:1fr;gap:32px}#start p{max-width:650px}article{padding:0 20px}}
 @media(max-width:740px){nav,footer{gap:16px;font-size:13px}.brand{font-size:18px}.hero,.features{grid-template-columns:1fr;gap:32px}section{padding:44px 0}.hero{padding:55px 0 30px}.hero h1{font-size:clamp(32px,9vw,60px)}figure{max-width:480px;margin:auto}nav>a:not(.brand,.git){display:none}article{padding:0;border:none}.tabs{gap:12px;padding:0 12px}button{font-size:12px}footer{flex-wrap:wrap;height:auto;padding:32px 0}footer .brand{width:100%}}
