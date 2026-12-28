@@ -18,6 +18,8 @@ pub type Result<T> = std::result::Result<T, Fault>;
 pub const MIB: u64 = 1024 * 1024;
 pub const MAX_BODY: usize = 1024 * 1024 + 32768;
 pub const MIN_FREE: u64 = 384 * MIB;
+pub const CAPTURE_OVERHEAD: u64 = 96 * MIB;
+pub const WORKER_IO_SLOTS: usize = 16;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Fault {

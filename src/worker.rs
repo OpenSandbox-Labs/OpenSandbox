@@ -1,6 +1,7 @@
 //! Worker 默认只监听回环。独立 API 通过管理员配置的私网服务地址调度，不需要持有工作盘。
 mod archive;
 pub(crate) mod mtls;
+pub(crate) mod pressure;
 mod routes;
 use crate::{disk, engine::Engine, lifecycle::due, model::*, observe, scheduler, store::*};
 use axum::{
@@ -162,6 +163,7 @@ impl Drop for Reserved<'_> {
 pub struct Worker {
     pub bridges: crate::outbound::Bridges,
     pending_bytes: AtomicU64,
+    pressure: tokio::sync::watch::Receiver<V>,
     pub st: Store,
     pub e: Engine,
     pub streams: crate::service::Streams,
@@ -171,6 +173,20 @@ pub struct Worker {
     samples: Mutex<HashMap<String, (f64, Stats)>>,
 }
 impl Worker {
+    // 弹性实例已按上限预留配额，但紧急水位时不可继续放大实际内存占用。
+    pub(crate) fn allows_memory_growth(&self, extra: u64) -> bool {
+        let p = self.pressure.borrow();
+        matches!(
+            p["stage"].as_str(),
+            Some("normal" | "reclaim" | "stop" | "migrate" | "pause")
+        ) && p["observedAt"]
+            .as_f64()
+            .is_some_and(|at| (now() - 15. ..=now() + 2.).contains(&at))
+            && p["headroomBytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes >= extra)
+    }
+
     pub fn reserve_space(&self, bytes: u64) -> Result<Reserved<'_>> {
         // 快照临时副本共享同一文件系统。并行操作不能把同一份剩余容量重复计入。
         let free = disk::space(&self.e.root)?.1.saturating_sub(MIN_FREE);
@@ -319,7 +335,7 @@ impl Worker {
 
     pub fn health(&self) -> Result<V> {
         let (total, free) = disk::space(&self.e.root)?;
-        let mem = fs::read_to_string("/proc/meminfo")?;
+        let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let kb = |key: &str| {
             mem.lines()
                 .find(|line| line.starts_with(key))
@@ -333,6 +349,9 @@ impl Worker {
             .and_then(|s| s.parse::<f64>().ok());
         Ok(
             json!({"imageBytes":self.e.image_bytes,"storageFree":free,"storageTotal":total,"memoryAvailable":kb("MemAvailable:"),
+            "memoryPressure":self.pressure.borrow().clone(),
+            "reclaim":crate::disk::reclaim::counters(),
+            "restoreProfile":crate::pressure::profile(),
             "memoryTotal":kb("MemTotal:"),"cores":std::thread::available_parallelism().map_or(1,usize::from),
             "load":load,"slots":self.slots.available_permits(),
             "runtime":"gVisor · systrap",
@@ -592,7 +611,9 @@ pub async fn serve() -> anyhow::Result<()> {
     }
     let listener = TcpListener::bind((routes::bind_address()?, worker_port())).await?;
     let st = Store::connect(true).await?;
+    let (pressure_tx, pressure) = tokio::sync::watch::channel(pressure::unknown("initializing"));
     let w = Arc::new(Worker {
+        pressure,
         bridges: Default::default(),
         e,
         st,
@@ -600,11 +621,15 @@ pub async fn serve() -> anyhow::Result<()> {
         pending_bytes: AtomicU64::new(0),
         storage: Mutex::default(),
         locks: (0..4096).map(|_| Mutex::new(())).collect(),
-        slots: Arc::new(Semaphore::new(16)),
+        slots: Arc::new(Semaphore::new(WORKER_IO_SLOTS)),
         samples: Mutex::new(HashMap::new()),
     });
     let mut owner = w.claim().await?;
+    // 注册后可读取实际池策略。两种心跳共用快照，续租连接绝不等待采集或查询。
+    tokio::spawn(pressure::monitor(w.st.clone(), pressure_tx));
     w.recover().await?;
+    let mut first = w.pressure.clone();
+    let _ = tokio::time::timeout(Duration::from_secs(2), first.changed()).await;
     let pool: String = sqlx::query_scalar("SELECT pool FROM nodes WHERE id=$1")
         .bind(&w.st.node)
         .fetch_one(&mut owner)
@@ -640,6 +665,7 @@ pub async fn serve() -> anyhow::Result<()> {
             }
         });
     }
+    let protector = tokio::spawn(crate::pressure::run(w.clone()));
     let serve = w.clone();
     let reaper = tokio::spawn(async move {
         let mut i = 0_u64;
@@ -663,6 +689,7 @@ pub async fn serve() -> anyhow::Result<()> {
         served=serving=>served?,
         result=w.supervise(&mut owner)=>return result
     }
+    protector.abort();
     distributor.abort();
     reaper.abort();
     w.drain().await?;

@@ -73,12 +73,6 @@ pub fn ready(health: &V) -> bool {
     actual["ready"] == true && actual["profile"] == profile()
 }
 
-pub fn enough_memory(health: &V, memory_mb: i64) -> bool {
-    health["memoryAvailable"]
-        .as_u64()
-        .is_some_and(|bytes| bytes >= memory_mb as u64 * MIB)
-}
-
 async fn limits(st: &Store, u: &User) -> Result<V> {
     let (account, team): (V, V) = sqlx::query_as(
         "SELECT a.limits,t.quota FROM accounts a JOIN teams t ON t.account=a.id

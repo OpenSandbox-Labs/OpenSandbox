@@ -8,7 +8,7 @@ use crate::{
 use serde_json::{Value as V, json};
 
 mod index;
-pub(crate) use index::adaptive;
+pub(crate) use index::{accepts_load, adaptive_node, available_memory};
 use std::sync::{LazyLock, RwLock};
 static INDEX: LazyLock<RwLock<index::Index>> = LazyLock::new(Default::default);
 
@@ -44,6 +44,15 @@ pub async fn reconcile(st: Store) {
     }
 }
 
+// 每个小规格实例保留一份完整密封副本，另按 Worker 实际并行度留出原始副本。
+// 原有大规格和迁入峰值预留不打折。捕获前 reserve_space 仍按实测净空原子预留两份。
+pub(crate) fn snapshot_budget(active: u64, saved_mb: u64) -> u64 {
+    let parallel = MIN_FREE * WORKER_IO_SLOTS as u64;
+    (MIN_FREE * active).saturating_sub((saved_mb * MIB).saturating_sub(parallel))
+}
+
+pub(crate) const PAYLOAD_MB: i64 = ((MIN_FREE - CAPTURE_OVERHEAD) / MIB) as i64;
+
 pub fn node_limits() -> V {
     if std::env::var("OPENSANDBOX_REMOTE_WORKER").as_deref() == Ok("1") {
         // 外接节点首次登记按可分配资源设上限，已有节点重启时保留管理员配置。
@@ -74,6 +83,7 @@ pub fn node_limits() -> V {
 pub enum Change {
     Create,
     Claim,
+    Migrate,
     Wake,
     Live,
     Paused,
@@ -98,6 +108,40 @@ pub(crate) async fn reserve(
     select(tx, owner, target, change, sid, pin, pool, request, None).await
 }
 
+// 迁移时目标需同时容纳工作盘和还原副本，并给恢复进程保留峰值内存。租户只承担原规格。
+fn restore_peak(mut shape: Shape) -> Shape {
+    shape.memory += 64.max((shape.memory + 3) / 4);
+    shape.disk *= 2;
+    shape
+}
+
+pub(crate) fn migration_shape(s: &Session) -> Shape {
+    restore_peak(s.cfg.reserved_shape())
+}
+
+pub(crate) async fn reserve_migration(
+    tx: &mut Tx<'_>,
+    s: &Session,
+    target: &str,
+    key: &str,
+) -> Result<Allocation> {
+    if s.node == target || s.cfg.pool.is_none() || key.is_empty() {
+        return Err(Fault::capacity());
+    }
+    select(
+        tx,
+        (&s.account, &s.team),
+        s.cfg.reserved_shape(),
+        Change::Migrate,
+        &s.id,
+        Some(target),
+        s.cfg.pool.as_deref(),
+        Some(&s.cfg),
+        Some(key),
+    )
+    .await
+}
+
 async fn select(
     tx: &mut Tx<'_>,
     owner: (&str, &str),
@@ -113,10 +157,17 @@ async fn select(
     let (account, team) = owner;
     let limits = account_lock(tx, account, true).await?;
     let live_request = change != Change::Paused;
-    let opening = matches!(change, Change::Create | Change::Wake);
+    // 恢复峰值只影响目标节点，不能拿它和工作区额度作比较。
+    let node_shape = if change == Change::Migrate {
+        restore_peak(target)
+    } else {
+        target
+    };
     // 创建、恢复按整机计入滚动窗口，运行中扩容只记新增核数，暂停时改规格推迟到恢复。
     let (growth, memory_growth, disk_growth) = match change {
         Change::Create | Change::Wake => (target.cpu, target.memory, target.disk),
+        // 已有沙箱迁入不会新增租户用量，也不消耗第二次创建速率。
+        Change::Migrate => (0., node_shape.memory, node_shape.disk),
         // 领取只接受已锁定且预留量完全相同的槽位，仍按目标规格复核账号和节点额度。
         Change::Claim | Change::Paused => (0., 0, 0),
         Change::Live => {
@@ -196,7 +247,9 @@ async fn select(
         "SELECT n.id {eligible}
         AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6)
         AND ($11::text[] IS NULL OR n.id=ANY($11))
-        ORDER BY hashtextextended($7::text||n.pool||coalesce(n.health#>>'{{placement,profile,region}}',''),coalesce((n.limits->>'shard')::bigint,0)) DESC,
+        ORDER BY CASE n.health#>>'{{memoryPressure,stage}}'
+            WHEN 'normal' THEN 0 WHEN 'reclaim' THEN 2 ELSE 1 END,
+            hashtextextended($7::text||n.pool||coalesce(n.health#>>'{{placement,profile,region}}',''),coalesce((n.limits->>'shard')::bigint,0)) DESC,
             EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
             WHERE e.node=n.id AND e.instance=n.instance AND e.team=$7 AND e.template=$8 AND e.build=$9
             AND e.revision=r.revision AND e.status='ready' AND e.touched>$10) DESC,
@@ -204,7 +257,8 @@ async fn select(
             EXISTS(SELECT 1 FROM sessions s WHERE s.node=n.id AND s.active AND s.team=$7
                 AND s.template=$8 AND s.doc->'cfg'->>'build'=$9 AND s.doc->'cfg'->>'image'=coalesce($12,n.image)) DESC,
             coalesce(n.image=$12 OR (n.health->'placement'->'images') ? $12,false) DESC,
-            (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active) DESC,n.id"
+            CASE WHEN n.health#>>'{{memoryPressure,stage}}'='reclaim' THEN 0
+                ELSE (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active) END DESC,n.id"
     ))
     .bind(now() - 15.)
     .bind(pin)
@@ -242,44 +296,56 @@ async fn select(
                 rejection.metric = Some("runtime".into());
                 continue;
             }
-            if memory_growth > 0 && !crate::placement::enough_memory(&health, memory_growth) {
+            if live_request && !accepts_load(&health, change == Change::Migrate, now()) {
+                rejection.metric = Some("memoryPressure".into());
+                continue;
+            }
+            // 取锁后另开语句读取已提交的占用。切换窗口内同一目标可能同时有会话和预留，
+            // 按 sid 取各项较大值，源端仍计实际占用；过期预留和当前会话不重复计入。
+            let (running,c,m,d,held_memory,held_disk,savings):(i64,f64,i64,i64,i64,i64,i64)=sqlx::query_as(
+            "WITH held AS (
+                SELECT sid,cpu,memory_mb,disk_mb FROM pressure_reservations
+                WHERE target=$1 AND sid<>$2 AND expires>extract(epoch FROM statement_timestamp())
+            ), occupied AS (
+                SELECT id,active,cpu,memory_mb,CASE WHEN active THEN disk_mb ELSE 0 END AS disk_mb
+                FROM sessions WHERE node=$1 AND id<>$2 AND state<>'deleted' AND (active OR doc->'cfg' ? 'autoscaling')
+            )
+            SELECT count(*) FILTER (WHERE s.active OR r.sid IS NOT NULL),
+                coalesce(sum(greatest(s.cpu,r.cpu)),0),
+                coalesce(sum(greatest(s.memory_mb,r.memory_mb)),0)::bigint,
+                coalesce(sum(greatest(s.disk_mb,r.disk_mb)),0)::bigint,
+                coalesce(sum(r.memory_mb),0)::bigint,coalesce(sum(r.disk_mb),0)::bigint,
+                coalesce(sum(greatest($3::bigint-s.memory_mb-s.disk_mb,0)) FILTER(WHERE s.active AND r.sid IS NULL),0)::bigint
+            FROM occupied s FULL JOIN held r ON r.sid=s.id")
+            .bind(&node).bind(sid).bind(PAYLOAD_MB).fetch_one(&mut **tx).await?;
+            let memory = held_memory + memory_growth;
+            if memory > 0 && available_memory(&health) < memory as u64 * MIB {
                 rejection.metric = Some("memoryMB".into());
                 continue;
             }
-            // 获得节点锁之后再取新快照，同时读取节点占用和池内压力，避免等待锁期间漏算已提交的预留。
-            let (running,c,m,d,pressure):(i64,f64,i64,i64,f64)=sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE active),coalesce(sum(cpu),0),coalesce(sum(memory_mb),0)::bigint,
-            coalesce(sum(disk_mb) FILTER (WHERE active),0)::bigint,
-            (SELECT coalesce(max(greatest(
-                (health#>>'{placement,pressurePercent10s,cpu}')::float8,
-                (health#>>'{placement,pressurePercent10s,memory}')::float8,
-                (health#>>'{placement,pressurePercent10s,io}')::float8)),0)
-                FROM nodes WHERE pool=$3 AND heartbeat>$4)
-            FROM sessions WHERE node=$1 AND id<>$2 AND state<>'deleted' AND (active OR doc->'cfg' ? 'autoscaling')")
-            .bind(&node).bind(sid).bind(&pool_id).bind(now()-15.).fetch_one(&mut **tx).await?;
             let free = health["storageFree"].as_u64().unwrap_or_default();
             if live_request && running as f64 >= allowed(&cap, "active") {
                 rejection.metric = Some("active".into());
                 continue;
             }
             // 真实存储余量不按超卖比放大，磁盘扩容也须保留每个在运行实例的恢复空间。
-            if (opening || disk_growth > 0)
-                && free < MIN_FREE * (running + 1) as u64 + disk_growth as u64 * MIB
-            {
+            let disk = held_disk + disk_growth;
+            let budget = snapshot_budget(running as u64, savings as u64) + MIN_FREE;
+            if disk > 0 && free < budget + disk as u64 * MIB {
                 rejection.metric = Some("storageFree".into());
                 continue;
             }
             // 预留比例应用于超卖后的额度，真实资源下界和租户配额始终独立执行。
-            let cap = crate::pools::effective_limits(&cap, &adaptive(&ratios, pressure));
+            let cap = crate::pools::effective_limits(&cap, &adaptive_node(&ratios, &health));
             let factor = if change == Change::Create {
                 (100. - allowed(&cap, "reservePercent")) / 100.
             } else {
                 1.
             };
             if let Some((key, _, _)) = [
-                ("cpuCount", c, target.cpu),
-                ("memoryMB", m as f64, target.memory as f64),
-                ("diskSizeMB", d as f64, target.disk as f64),
+                ("cpuCount", c, node_shape.cpu),
+                ("memoryMB", m as f64, node_shape.memory as f64),
+                ("diskSizeMB", d as f64, node_shape.disk as f64),
             ]
             .iter()
             .find(|(key, used, add)| {
@@ -506,7 +572,7 @@ pub async fn change(
             s.finish_resize("deferred", None);
             ("paused", "resize_paused")
         }
-        Change::Create | Change::Claim => unreachable!(),
+        Change::Create | Change::Claim | Change::Migrate => unreachable!(),
     };
     Store::transition(&mut tx, s, state, event, rid, 0).await?;
     tx.commit().await?;
@@ -626,4 +692,25 @@ pub async fn relocate(
     .await?;
     tx.commit().await?;
     Ok(alloc.worker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserve_retains_parallel_peak_and_each_sealed_copy() {
+        assert_eq!(snapshot_budget(0, 0), 0);
+        assert_eq!(snapshot_budget(16, 16 * 128), MIN_FREE * 16);
+        // 128 MiB 内存、32 MiB 工作盘和 96 MiB 元数据；另留 16 路捕获窗口。
+        assert_eq!(
+            snapshot_budget(200, 200 * 128),
+            (200 * 256 + 16 * 384) * MIB
+        );
+        assert_eq!(
+            snapshot_budget(201, 200 * 128),
+            (200 * 256 + 17 * 384) * MIB
+        );
+        assert_eq!(snapshot_budget(200, 0), 200 * MIN_FREE);
+    }
 }

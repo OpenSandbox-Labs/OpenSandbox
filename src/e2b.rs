@@ -832,12 +832,11 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
         None
     };
     // Start 必须先发 PID，等待命令退出期间其他请求仍能输入和终止进程。
-    // 短命令的输出和退出状态常分两次抵达；仅首个读取者快速追踪，长任务仍按原频率轮询。
-    let mut poll_ms = if op == "Start" && !pty && b["stdin"] != true {
-        5
-    } else {
-        120
-    };
+    // PTY、标准输入和重连读者维持交互频率。普通命令收到首次输出后才允许退避，
+    // 避免大量空闲流每秒反复跨控制面、数据库和 runsc 查询同一游标。
+    let ordinary = op == "Start" && !pty && b["stdin"] != true;
+    let mut poll_ms = if ordinary { 5 } else { 120 };
+    let mut last_output = None;
     let (completed, terminal) = tokio::sync::watch::channel(None);
     tokio::spawn(crate::trace::scope(crate::trace::current(), async move {
         if tx
@@ -885,6 +884,9 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
             task.args["stderrOffset"] = reply["nextStderr"].clone();
             for name in ["stdout", "stderr"] {
                 if let Some(s) = reply[name].as_str().filter(|s| !s.is_empty()) {
+                    if ordinary {
+                        last_output = Some(std::time::Instant::now());
+                    }
                     let name = if pty && name == "stdout" { "pty" } else { name };
                     let frame = frame(json!({"event":{"data":{(name):s}}}), 0);
                     if tx.send(Ok(frame)).await.is_err() {
@@ -903,7 +905,9 @@ async fn process(c: &Call, op: &str) -> Result<Response> {
                 break code;
             }
             if !initial {
-                tokio::time::sleep(Duration::from_millis(poll_ms)).await;
+                let quiet = last_output.is_some_and(|at| at.elapsed() >= Duration::from_secs(2));
+                let wait = if quiet { 480 } else { poll_ms };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
                 poll_ms = (poll_ms * 4).min(120);
             }
         };

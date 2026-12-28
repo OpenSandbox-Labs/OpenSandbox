@@ -459,16 +459,20 @@ pub async fn allocations<'e>(
     exclude: &str,
 ) -> Result<Vec<(String, String, V, V)>> {
     let rows=sqlx::query_as(
-        "WITH reserved AS (
+        // 源端密封到目标接管期间，租户仍持有原名额。有效预留只补齐暂停窗口，不重复计活跃资源。
+        "WITH moving AS (
+          SELECT sid FROM pressure_reservations WHERE expires>extract(epoch FROM statement_timestamp())
+         ), reserved AS (
           SELECT t.id,greatest((t.quota->>'reservedActive')::float8 -
-            (SELECT count(*) FROM sessions WHERE team=t.id AND active),0) AS free
+            (SELECT count(*) FROM sessions WHERE team=t.id AND
+              (active OR (state='paused' AND id IN (SELECT sid FROM moving)))),0) AS free
           FROM teams t WHERE t.account=$1 AND t.quota ? 'reservedActive' AND ($2::text IS NULL OR t.id<>$2)
          )
          SELECT q.id,q.name,q.quota,jsonb_build_object(
          'heldActive',(SELECT coalesce(sum(free),0) FROM reserved WHERE id<>q.id),
-         'sessions',count(s.id),'active',count(*) FILTER (WHERE s.active),
-         'cpuCount',coalesce(sum(s.cpu) FILTER (WHERE s.active OR s.doc->'cfg' ? 'autoscaling'),0),
-         'memoryMB',coalesce(sum(s.memory_mb) FILTER (WHERE s.active OR s.doc->'cfg' ? 'autoscaling'),0),
+         'sessions',count(s.id),'active',count(*) FILTER (WHERE s.active OR moving.sid IS NOT NULL),
+         'cpuCount',coalesce(sum(s.cpu) FILTER (WHERE s.active OR moving.sid IS NOT NULL OR s.doc->'cfg' ? 'autoscaling'),0),
+         'memoryMB',coalesce(sum(s.memory_mb) FILTER (WHERE s.active OR moving.sid IS NOT NULL OR s.doc->'cfg' ? 'autoscaling'),0),
          'diskSizeMB',coalesce(sum(s.disk_mb),0),
          'coresPerMinute',(SELECT coalesce(sum(cores),0) FROM admissions
              WHERE account=$1 AND ts > extract(epoch FROM statement_timestamp())-60
@@ -476,6 +480,7 @@ pub async fn allocations<'e>(
          FROM (SELECT '' AS id,'' AS name,'{}'::jsonb AS quota UNION ALL
                SELECT id,name,quota FROM teams WHERE account=$1 AND ($2::text IS NULL OR id=$2)) q
          LEFT JOIN sessions s ON s.account=$1 AND (q.id='' OR s.team=q.id) AND s.id<>$3 AND s.state<>'deleted'
+         LEFT JOIN moving ON moving.sid=s.id AND s.state='paused'
          GROUP BY q.id,q.name,q.quota ORDER BY q.id='',q.name"
     ).bind(aid).bind(only).bind(exclude).fetch_all(db).await?;
     Ok(rows)

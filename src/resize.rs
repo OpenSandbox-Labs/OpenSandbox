@@ -52,7 +52,69 @@ fn setting(name: &str, default: f64, min: f64, max: f64) -> f64 {
         .unwrap_or(default)
 }
 
+// 对齐 memory.high 的 90% 水位。实例的硬限制与节点剩余内存是两套独立信号。
+pub(crate) fn near_memory_limit(bytes: u64, memory_mb: i64) -> bool {
+    bytes >= memory_mb as u64 * MIB * 9 / 10
+}
+
 impl Worker {
+    // 采样批次预筛后在执行前再次核实策略。未启用、过期、跨租约的观测都不能触发回收。
+    pub(crate) async fn reclaim_pressure(&self) -> Option<bool> {
+        let stage: String = sqlx::query_scalar(
+            "SELECT n.health#>>'{memoryPressure,stage}' FROM nodes n JOIN pools p ON n.pool=p.id
+             WHERE n.id=$1 AND n.instance=$2 AND n.heartbeat>$3::float8-15
+             AND coalesce(p.pressure_policy->>'mode','auto')='auto'
+             AND (n.health#>>'{memoryPressure,observedAt}')::float8 BETWEEN $3-15 AND $3+2",
+        )
+        .bind(&self.st.node)
+        .bind(&self.st.instance)
+        .bind(now())
+        .fetch_optional(&self.st.db)
+        .await
+        .ok()??;
+        match stage.as_str() {
+            "normal" => Some(false),
+            "reclaim" | "stop" | "migrate" | "pause" | "emergency" => Some(true),
+            _ => None,
+        }
+    }
+
+    // 固定规格也可在宿主受压时回收。与业务操作共用实例锁，跳过忙碌或已换代的实例。
+    pub(crate) async fn reclaim_idle(&self, s: &Session, urgent: bool) -> Result<Option<i64>> {
+        if !disk::reclaim::eligible(&s.id, urgent) {
+            return Ok(None);
+        }
+        let Ok(_guard) = self.guard(&s.id).try_lock() else {
+            return Ok(None);
+        };
+        let live = self.st.get(&s.team, &s.id).await?;
+        if live.revision != s.revision
+            || live.light_sleep
+            || live
+                .last_resize
+                .as_ref()
+                .and_then(|r| r.burst_until)
+                .is_some_and(|until| until > now())
+            || disk::pressure(&s.id, "cpu.pressure")
+                .is_some_and(|v| v >= setting("CPU_PSI", 5., 0.01, 100.))
+            || disk::pressure(&s.id, "memory.pressure")
+                .is_some_and(|v| v >= setting("MEMORY_PSI", 1., 0.01, 100.))
+            || !self.idle_for_pressure(&live).await?
+            || self.reclaim_pressure().await != Some(urgent)
+        {
+            return Ok(None);
+        }
+        let sid = s.id.clone();
+        self.io(move |e| {
+            Ok(disk::reclaim::cold_pages(
+                &disk::group(&sid),
+                &e.bundle(&sid),
+                urgent,
+            )?)
+        })
+        .await
+    }
+
     async fn scale_local(&self, s: &mut Session, bounds: Autoscaling, regular: bool) -> Result<()> {
         // 只用本次运行且规格一致的近期样本，避免恢复、变配前的高低负载触发反向调整。
         let current = s.cfg.shape;
@@ -67,7 +129,13 @@ impl Worker {
         }
         let memory_pressure = disk::pressure(&s.id, "memory.pressure")
             .is_some_and(|v| v >= setting("MEMORY_PSI", 1., 0.01, 100.));
-        if memory_pressure {
+        // PSI 的十秒均值可能还未升高，逼近硬限制时不等待下一轮常规采样。
+        let near_limit = current.memory < bounds.max.memory
+            && std::fs::read_to_string(disk::group(&s.id).join("memory.current"))
+                .ok()
+                .and_then(|v| v.trim().parse().ok())
+                .is_some_and(|bytes| near_memory_limit(bytes, current.memory));
+        if memory_pressure || near_limit {
             burst.memory = bounds.max.memory;
         }
         if burst != current {
@@ -114,28 +182,6 @@ impl Worker {
             target.memory = (current.memory * 2).min(bounds.max.memory);
         } else if hold.is_none() && samples.len() == 3 && samples.iter().all(|v| v.1 <= low) {
             target.memory = ((current.memory + 1) / 2).max(bounds.min.memory);
-        }
-        // 宿主内存紧张时提前回收空闲实例的干净冷页，实例自身受压时仍优先扩容。
-        let urgent = crate::placement::pressure("memory")
-            .is_some_and(|p| p >= setting("HOST_MEMORY_PSI", 5., 0.01, 100.));
-        if hold.is_none()
-            && !cpu_pressure
-            && !memory_pressure
-            && (urgent || samples.len() == 3)
-            && samples
-                .iter()
-                .all(|v| v.0.is_some_and(|x| x <= low) && v.1 < memory_high)
-        {
-            let sid = s.id.clone();
-            self.io(move |e| {
-                if let Err(err) =
-                    disk::reclaim::cold_pages(&disk::group(&sid), &e.bundle(&sid), urgent)
-                {
-                    tracing::debug!(%err, %sid, "跳过主动回收");
-                }
-                Ok(())
-            })
-            .await?;
         }
         // 常规扩容同样保留冷却期，避免短突发刚结束便触发反向变配。
         let hold = if target.memory > current.memory || target.cpu > current.cpu {
@@ -261,6 +307,13 @@ impl Worker {
         };
         let revision = s.revision;
         let admission = async {
+            if mode == Change::Live
+                && s.cfg.autoscaling.is_some()
+                && target.memory > before.memory
+                && !self.allows_memory_growth((target.memory - before.memory) as u64 * MIB)
+            {
+                return Err(Fault::capacity());
+            }
             if s.cfg.browser && target.memory < 512 {
                 return Err(Fault::conflict("浏览器模板至少需要 512 MiB 内存"));
             }

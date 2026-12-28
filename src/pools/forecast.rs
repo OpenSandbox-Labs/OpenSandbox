@@ -108,6 +108,7 @@ pub async fn dispatch(st: &Store, row: &V) -> Result<()> {
 // 仅管理员查询时汇总已结算计算段，避免把全量账单扫描引入调度和心跳。
 pub async fn admin_overview(st: &Store) -> Result<Vec<V>> {
     let mut rows = overview(st).await?;
+    pressure::events(st, &mut rows).await?;
     let details:Vec<(String,Option<V>,Option<V>)>=sqlx::query_as(
         "WITH savings AS (
            SELECT scale_pool,jsonb_build_object('since',min(since),'until',max(until),'intervals',count(*),
