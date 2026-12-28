@@ -20,9 +20,9 @@ Replace example revisions with current values. Pool changes and limits require i
 
 ![Architecture](./diagrams/placement.svg)
 
-1. PostgreSQL checks account and workspace quotas. Explicit poolID restricts placement to that authorized pool even at capacity. Otherwise any available authorized pool is eligible. The instance records the selected pool. Volume, snapshot and local artifact affinity still apply.
-2. Node shard is an integer from 0 to 255, default 0. PostgreSQL hashes workspace ID and shard number to rank shards consistently across API replicas, highest first. Failure, lock contention or insufficient capacity can shift placement to another eligible shard. Authorization and quotas enforce tenant isolation.
-3. Within a shard, prefer nodes caching the current image version, then pack by descending active instance count with node ID as tiebreaker. This leaves idle nodes available for draining. Existing processes stay in place.
+1. PostgreSQL checks account and workspace quotas. With an explicit `poolID`, every API replica reads current membership from PostgreSQL. A newly joined worker is eligible immediately, even before the next index refresh. A full pool cannot borrow capacity from another pool. Otherwise any available authorized pool is eligible. The instance records the selected pool. Volume, snapshot and local artifact affinity still apply.
+2. Nodes under normal memory pressure take priority. Within each pressure level, the scheduler ranks shards. The node shard is an integer from 0 to 255, default 0. PostgreSQL hashes workspace ID and shard number to rank shards consistently across API replicas, highest first. Failure, lock contention or insufficient capacity can shift placement to another eligible shard. Authorization and quotas enforce tenant isolation.
+3. Within a shard, prefer nodes caching the current version, then consider running instances of the same template version in the workspace and local image availability. Pack by descending active instance count with node ID as the final tiebreaker. Reclaiming nodes skip the active count preference. This leaves idle nodes available for draining. Existing processes stay in place.
 4. reservePercent reserves 0–90% for growth and recovery, default 0. Creation and prewarming apply the remaining fraction to each pool-adjusted CPU, memory and disk capacity. Wake and live expansion can use reserves. Concurrent slots, free physical memory and storage checks still apply independently.
 5. Accounts schedule concurrently. Account row locks serialize total quota changes. The first pass skips locked candidates, waiting and rechecking only when alternatives fail. Rolling back a savepoint releases an unsuitable candidate's lock. The selected node remains locked until the instance and admission record commit together. Locks are released before guest startup. All API replicas share database state.
 
@@ -39,7 +39,7 @@ bash tests/fleet.sh
 bash tests/fleet.sh failover
 ```
 
-The first group checks packing, reserves, shard changes, drain fallback, cross-account concurrency and dual-replica idempotency. The second checks pool authorization, in-flight operations and maintenance. The third distinguishes heartbeat loss from ownership termination with SIGSTOP and SIGKILL. These single-host process tests cannot establish cross-host performance or production capacity.
+The first group starts an API replica before the second worker joins the pool, then checks packing, reserves, shard changes, drain fallback, cross-account concurrency and dual-replica idempotency. The second checks pool authorization, in-flight operations and maintenance. The third distinguishes heartbeat loss from ownership termination with SIGSTOP and SIGKILL. These single-host process tests cannot establish cross-host performance or production capacity.
 
 ## Configure pool overcommit
 
@@ -55,3 +55,5 @@ Content-Type: application/json
 For a node with 8 cores, 32 GiB RAM and 200 GiB disk, these settings permit commitments of 16 cores, 40 GiB and 300 GiB. Reserving 20% leaves 12.8 cores, 32 GiB and 240 GiB for new admissions. Slots and tenant quotas stay unchanged. Lowering ratios preserves sessions and blocks excess admissions until capacity returns. Explicit poolID restricts placement to that pool.
 
 Physical capacity stays fixed. Separate workloads with correlated peaks. Start at 1× and monitor memory pressure, free disk and allocation levels before gradually increasing ratios. Avoid synchronous bursts that could exhaust the host.
+
+Configured ratios are ceilings. CPU, memory and disk headroom respond separately to local pressure. The scheduler favors occupied healthy workers and stops packing a worker when it enters reclamation. See [Memory pressure and stateful migration](pressure-management.md).

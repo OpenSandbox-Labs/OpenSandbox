@@ -49,5 +49,8 @@ fi
 
 "$bin" worker-up 8>&-
 "$bin" api-up 8>&-
-OPENSANDBOX_PORT="$OPENSANDBOX_SECOND_PORT" "$bin" api-up 8>&-
+# 调度用例在第二个节点入池前启动副本，验证尚未刷新的索引不会漏掉新成员。
+if [[ $suite != scheduling ]]; then
+  OPENSANDBOX_PORT="$OPENSANDBOX_SECOND_PORT" "$bin" api-up 8>&-
+fi
 node "tests/$suite.mjs" 8>&-

@@ -17,12 +17,57 @@ openssl rand -hex 32 > "$tmp/shared.key"
 openssl rand -hex 32 > "$tmp/other.key"
 a(){ OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/shared.key" "$bin" "$@"; }
 b(){ (cd "$tmp"; OPENSANDBOX_STATE="$tmp/.state" OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT=43163 OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/$1.key" "$bin" "$2"); }
+# 压力演练只约束独占的 Worker 子组，不改宿主和其他测试的内存上限。
+groups=()
 cleanup(){
+  if [[ -n ${proxy:-} ]]; then
+    kill "$proxy" 2>/dev/null || :
+    wait "$proxy" || :
+  fi
   "$bin" api-down && a worker-down && b shared worker-down && "$bin" clean-test && rm -rf -- "$tmp"
+  for cg in "${groups[@]}"; do rmdir "$cg"; done
 }
 trap cleanup EXIT
+if [[ ${1:-} == pressure-live ]]; then
+  [[ $EUID == 0 && -w /sys/fs/cgroup && -f /sys/fs/cgroup/cgroup.controllers ]]
+  # 先让两端通过真实对象存储装载镜像，避免一次性解包的文件缓存占满压力演练的 1 GiB 父组。
+  a worker-up
+  a worker-down
+  b shared worker-up
+  b shared worker-down
+  for which in node-a node-b; do
+    cg="/sys/fs/cgroup/$OPENSANDBOX_NAMESPACE-$which"
+    mkdir "$cg"
+    groups+=("$cg")
+    echo $((1536*1024*1024)) > "$cg/memory.max"
+    echo $((1024*1024*1024)) > "$cg/memory.high"
+    echo 0 > "$cg/memory.swap.max"
+  done
+  (echo "$BASHPID" > "${groups[0]}/cgroup.procs"; a worker-up)
+  "$bin" api-up
+  (echo "$BASHPID" > "${groups[1]}/cgroup.procs"; b shared worker-up)
+  node tests/pressure-live.mjs "$tmp"
+  exit 0
+fi
+if [[ ${1:-} == pressure ]]; then
+  node tests/pressure-store.mjs "$tmp" &
+  proxy=$!
+  for ((retry=0;retry<100;retry++)); do
+    if [[ -s "$tmp/port" ]]; then break; fi
+    sleep 0.05
+  done
+  port=$(cat "$tmp/port")
+  export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:$port
+  export OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT=$OPENSANDBOX_ARTIFACT_ENDPOINT
+fi
 a worker-up
 "$bin" api-up
+if [[ ${1:-} == pressure ]]; then
+  b shared worker-up
+  node tests/pressure-migration.mjs "$tmp"
+  node tests/pressure-faults.mjs "$tmp"
+  exit 0
+fi
 node tests/worker-takeover.mjs create "$tmp"
 a worker-down
 b other worker-up

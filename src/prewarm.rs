@@ -386,6 +386,26 @@ pub async fn reclaim(st: &Store, template: Option<&str>, node: Option<&str>) -> 
 }
 
 pub async fn maintain(st: &Store) -> Result<()> {
+    // 只让当前租约持有者按新鲜观测回收本机空位。与领取竞争同一行锁，
+    // 先退出匹配集合，再交给常规回收流程；已被领取和启动中的会话不受影响。
+    sqlx::query(
+        "WITH excess AS (
+            SELECT s.id FROM sessions s JOIN nodes n ON n.id=s.node JOIN pools p ON p.id=n.pool
+            WHERE n.id=$1 AND n.instance=$2 AND n.heartbeat>$3::float8-15
+              AND coalesce(p.pressure_policy->>'mode','auto')='auto'
+              AND n.health#>>'{memoryPressure,stage}' IN ('stop','migrate','pause','emergency')
+              AND (n.health#>>'{memoryPressure,observedAt}')::float8 BETWEEN $3-15 AND $3+2
+              AND s.state='warm' AND s.doc->'cfg'->>'warm' LIKE 'warm-%'
+            FOR UPDATE OF s SKIP LOCKED
+        ) UPDATE sessions s SET doc=jsonb_set(s.doc,'{cfg,warm}',to_jsonb($4::text))
+            FROM excess WHERE s.id=excess.id",
+    )
+    .bind(&st.node)
+    .bind(&st.instance)
+    .bind(now())
+    .bind(id("pressure"))
+    .execute(&st.db)
+    .await?;
     // 按本版本窗口内真实创建数估计空闲需求。排除构建与补池自身，避免正反馈。
     // k=0 响应近期峰值，k<0 以此前连续窗口的下中位数跨过短暂空档，低谷占多数后自然缩池。
     // k>0 仍独立预测前三周期同一时段的需求，空窗口也计入中位数。
@@ -434,6 +454,19 @@ pub async fn maintain(st: &Store) -> Result<()> {
     }
     tx.commit().await?;
     reclaim(st, None, Some(&st.node)).await?;
+    // 处于停调阶段的 Worker 不反复发起补池。健康节点仍可补齐同池目标，
+    // 调度器在节点锁内再次核对压力，覆盖其他副本与显式预热请求。
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM nodes WHERE id=$1 AND instance=$2
+            AND health#>>'{memoryPressure,stage}' IN ('stop','migrate','pause','emergency','unknown'))",
+    )
+    .bind(&st.node)
+    .bind(&st.instance)
+    .fetch_one(&st.db)
+    .await?;
+    if blocked {
+        return Ok(());
+    }
     let rules:Vec<V>=sqlx::query_scalar("SELECT o.data FROM objects o JOIN teams t ON t.id=o.team JOIN accounts a ON a.id=t.account
         WHERE o.kind='template' AND o.data ? 'prewarm' AND o.data->>'status'='ready' AND t.enabled AND a.enabled AND NOT a.blocked
         AND COALESCE(o.data->'prewarm'->>'replicas',o.data->'prewarm'->>'minIdle')::int>(SELECT count(*) FROM sessions s WHERE s.template=o.id AND s.team=o.team

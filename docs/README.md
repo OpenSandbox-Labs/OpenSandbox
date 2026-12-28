@@ -32,12 +32,13 @@ Start with the [Docker Compose quickstart](quickstart.md). See [Compose configur
 | --- | --- |
 | How do I run a command or connect an editor? | [SDK examples](../sdk/README.md) · [Rust client](sdk.md) · [VS Code](vscode.md) · [Protocol coverage](../protocol-support.json) |
 | How do I prepare and distribute a template? | [Import Docker images](docker-images.md) · [Build from a Dockerfile](templates.md) · [Build and verification](template-builds.md) · [Layer reuse and lazy mounting](lazy.md) |
-| Where does a sandbox run? | [Fleet management and worker identity](platform.md) · [Scheduling and overcommit](scheduling.md) |
+| Where does a sandbox run? | [Fleet management and worker identity](platform.md) · [Scheduling and overcommit](scheduling.md) · [Memory pressure and stateful migration](pressure-management.md) |
 | What happens between agent calls? | [Session runtime and pause modes](implementation/runtime.md) · [Memory reclamation](memory-reclaim.md) |
 | Where are credentials injected? | [Network modes, egress and credentials](networking.md) |
 | How do I investigate a running sandbox? | [Live diagnostics](diagnostics.md) · [Incident checks](troubleshooting/README.md) |
 | What survives a failure? | [Incremental checkpoints and garbage collection](incremental.md) · [API replicas and database failover](ha.md) |
-| How do I verify a release? | [Acceptance checklist](../tests/release/README.md) · [Endurance workload](endurance.md) |
+| How do I verify a release? | [Acceptance checklist](../tests/release/README.md) |
+| How do I test concurrent requests? | [Workload and thresholds](endurance.md) |
 
 ## Reproduce a result
 

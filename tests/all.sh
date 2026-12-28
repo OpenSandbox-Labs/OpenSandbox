@@ -15,6 +15,8 @@ flock 9
 run="$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 3)"
 report="$PWD/.cache/runs/$run"
 mkdir -m 0700 "$report"
+# 与验收结果一并保留构建版本，重新生成历史报告时不读取当前分支的版本。
+awk -F'"' '/^version = "/ {print $2; exit}' Cargo.toml > "$report/version"
 export OPENSANDBOX_REPORT_DIR="$report"
 revision="${OPENSANDBOX_TEST_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo archive)}"
 start=$SECONDS
@@ -48,6 +50,8 @@ if [[ -x .cache/runsc-control ]]; then
   stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
 fi
 stage scheduler-index cargo test --locked --test scheduler_index
+stage benchmarks node tests/release/benchmarks.test.mjs
+stage benchmark-docs node tests/render-benchmarks.mjs --check
 stage incremental-image node tests/incremental-image.mjs
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
@@ -74,6 +78,9 @@ stage fork-batch bash tests/accept.sh fork-batch
 stage local-startup bash tests/accept.sh local-startup
 stage checkpoint-keys bash tests/checkpoint-keys.sh
 stage minio-checkpoint bash tests/gc-live.sh minio-data
+stage pressure-migration bash tests/registry-minio.sh pressure
+stage pressure-live env PRESSURE_ROUNDS=2 bash tests/registry-minio.sh pressure-live
+stage memory-reclaim bash tests/memory-reclaim.sh
 suites=$(bash tests/accept.sh list)
 for suite in $suites; do
   # 契约测试会调用一次原版 SDK 全套用例，同时运行文档示例并核对实际使用的方法和路径。
@@ -109,6 +116,7 @@ stage s3 bash tests/s3.sh
 stage fleet bash tests/fleet.sh
 stage pool-overcommit bash tests/accept.sh pool-overcommit
 stage pool-policy-web bash tests/accept.sh pool-policy-web
+for suite in pool-pressure pressure-admission sleep-policy pressure-guard sandbox-memory-limit share-v19; do stage "$suite" bash tests/accept.sh "$suite"; done
 stage scheduling bash tests/fleet.sh scheduling
 stage isolation bash tests/isolation.sh web
 stage recovery bash tests/recovery.sh

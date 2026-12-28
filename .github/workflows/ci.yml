@@ -56,6 +56,8 @@ jobs:
           node tests/protocol.mjs
           node tests/release/report.test.mjs
           node tests/release/startup.test.mjs
+          node tests/release/benchmarks.test.mjs
+          node tests/render-benchmarks.mjs --check
           git ls-files -z '*.sh' opensandbox | xargs -0 -n1 bash -n
       - name: Run Rust tests with PostgreSQL and Redis
         env:
@@ -127,7 +129,7 @@ jobs:
           docker load -i dist/image.tar.gz
           sudo mkdir -p /etc/opensandbox
           echo COMPOSE_PROJECT_NAME=osci | sudo tee /etc/opensandbox/opensandbox.env
-          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.8.0}"
+          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.9.0}"
           COMPOSE_PROJECT_NAME=osci bash tests/compose.sh
       - name: Fetch previous stable startup report
         env:

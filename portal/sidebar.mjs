@@ -222,6 +222,7 @@ export const sections = [
         'Configure pool overcommit',
         '设置节点池超卖比',
       ],
+      ['Memory pressure', '内存压力与迁移', 'pressure-management'],
       ['Quotas', '配额', 'manual/quota'],
       ['Usage & Billing', '用量与计费', 'manual/cost'],
     ],

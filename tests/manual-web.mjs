@@ -43,7 +43,16 @@ try {
     await help.waitForURL(docs+target)
     assert.equal(await help.evaluate(()=>document.referrer),'')
   }
+  // 从新标签返回同源控制台也不应继承会话，原标签的历史导航应保留工作区。
+  await help.goto(root+'/sandbox/instances')
+  await help.getByRole('button',{name:'发送验证码'}).waitFor()
+  assert.equal(await help.evaluate(()=>sessionStorage.getItem('opensandbox.tenant')),null)
+  await page.goto(root+'/help')
+  await page.waitForURL(docs+'zh/')
+  await page.goBack()
+  await page.waitForURL(original)
+  await chooser.getByText(team.name,{exact:true}).waitFor()
   await help.close()
   assert.deepEqual(errors,[])
-  console.log('PASS 官网新标签页、原工作区和登录态、旧书签迁移及敏感参数过滤')
+  console.log('PASS 同标签返回控制台保留原工作区和登录态、新标签隔离、旧书签迁移及敏感参数过滤')
 } finally {await browser.close();await owner.logout()}

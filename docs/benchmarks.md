@@ -2,6 +2,161 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
+## Generating release measurements
+
+Both READMEs, the charts, the website and release notes use the same [timing index](benchmarks/measurements.json). Each series retains observed milliseconds. P50 and P95 use nearest rank. Native single-request and E2B two-request paths stay separate. The first complete run supplies the main table. Repeats appear separately in chronological order. The importer rejects failed, missing or unclean startup trials. Keep failure evidence with the acceptance report. Density reports retain failed levels.
+
+From the repository root, group `startup-v16.json` and `inline-startup.json` from each batch in one directory. Supply the initial and optional repeat directories in time order. Use `package` for installed artifacts or `source` for source builds. Import all density reports for the batch together. The variables below identify the measured version, initial and repeat directories, and density report.
+
+```bash
+node tests/render-benchmarks.mjs --import "$VERSION" package "$FIRST" "$REPEAT"
+node tests/render-benchmarks.mjs --baseline "$OLD_VERSION" package "$BASELINE"
+node tests/render-benchmarks.mjs --memory "$VERSION" "$MEMORY_REPORT_DIR"
+node tests/render-benchmarks.mjs --migration "$VERSION" "$MIGRATION_REPORT"
+node tests/render-benchmarks.mjs --density "$VERSION" "$DENSITY_REPORT"
+node tests/render-benchmarks.mjs --check
+node tests/render-benchmarks.mjs --verify-v19
+node tests/render-benchmarks.mjs --release
+node tests/render-benchmarks.mjs --release zh
+```
+
+Optionally use `--baseline` to supply a previous build of the same kind on the same host. `--migration` accepts a passing two-host `pressure-physical.json` only. A same-host drill cannot supply cross-host results.
+
+The directory passed to `--memory` must contain `share-v19.json`, `pressure-reclaim.json` and `state-cost.json`. Run `bash tests/accept.sh` with `share-v19`, `pressure-guard` and `state-cost` in turn.
+
+## v1.9 density and migration
+
+Run the first two commands on separate 8 vCPU, 32 GiB Linux hosts for one hour each. Run the last two sequentially for 20 seconds per level with two different configurations. Overcommit settings are experimental ceilings. Keep the safety thresholds and select a fresh `OPENSANDBOX_REPORT_DIR` per run. For short runs, increase one workload at a time in a clean namespace. Each level checks cleanup and quota release. The highest passing level establishes a lower bound for that configuration. `node.cpuCount` and `node.memoryMB` indicate insufficient CPU and memory admission headroom, respectively. On incomplete levels, first output latency covers only the instances that started.
+
+```sh
+DENSITY_TARGET=idle DENSITY_CPU_OVERCOMMIT=8 DENSITY_BATCH=2 bash tests/accept.sh density-v19
+DENSITY_TARGET=light DENSITY_MEMORY_OVERCOMMIT=2 bash tests/accept.sh density-v19
+DENSITY_STEPS=8,16,32,64,96,128,160,200 DENSITY_HOLD_SECONDS=20 DENSITY_MEMORY_OVERCOMMIT=2 \
+  OPENSANDBOX_REPORT_DIR="$PWD/.cache/density-small" bash tests/accept.sh density-v19
+DENSITY_STEPS=4,8,16,24,32,40 DENSITY_HOLD_SECONDS=20 DENSITY_CPU=.5 DENSITY_MEMORY_MB=256 \
+  DENSITY_CPU_OVERCOMMIT=2 DENSITY_MEMORY_OVERCOMMIT=1.5 \
+  OPENSANDBOX_REPORT_DIR="$PWD/.cache/density-medium" bash tests/accept.sh density-v19
+```
+
+Idle Python emits output every ten seconds. Light Python performs 16 SHA-256 iterations over 64 KiB each second and emits output. Check Worker and instance liveness, cgroup usage and OOM events every five seconds. An output gap above 25 seconds for idle or six seconds for light fails a run. Each instance must deliver at least 80% of its expected ticks. Divide the median drop in host `MemAvailable` since the start of each level by its instance count, including control plane and background activity. First output P95 includes batched creation and process launch. A separate warm-start test measures a different path. Reproduce transfers using the [pressure guide](pressure-management.md).
+
+<!-- benchmarks -->
+Both versions used the source build, with 100 serial trials per path. Times are in milliseconds. The homepage shows the warm E2B P50 to verified output. Δ P95 is the change relative to the earlier version.
+
+| Operation | v1.8.0 P50 | v1.8.0 P95 | v1.9.0 P50 | v1.9.0 P95 | Δ P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warm create, API return | 14.98 | 22.09 | 15.62 | 19.67 | -11.0% |
+| Warm + native first command | 43.95 | 64.89 | 45.50 | 65.85 | 1.5% |
+| Warm + E2B first command | 53.65 | 89.38 | 52.22 | 81.35 | -9.0% |
+| Cold start, cached image | 171.09 | 251.99 | 182.09 | 240.21 | -4.7% |
+| Live Fork, one child | 275.02 | 318.98 | 271.78 | 324.66 | 1.8% |
+| Full pause | 49.75 | 71.82 | 49.32 | 69.63 | -3.0% |
+| Full restore | 224.29 | 268.49 | 219.18 | 262.18 | -2.4% |
+| Light sleep | 18.36 | 23.41 | 18.49 | 24.38 | 4.1% |
+| Wake from light sleep | 33.78 | 44.79 | 33.29 | 42.94 | -4.1% |
+
+**Read-only sharing and reclamation.** Two instances and 10 forks read every page of two 8 MiB files. Each mapping saved about 91.67% of its physical footprint (1 − ΣPSS / ΣRSS). A separate fixed-size sandbox loaded 64 MiB of clean file cache. Its measured cgroup usage fell by 52.7 MiB after injecting a 73% pressure reading.
+
+**Pause and wake.** One trial per payload at 0.25 vCPU and 256 MiB. The sandbox cgroup's memory.current includes cache and is counted as zero after group removal. The first result includes reconnect and Python state verification. Light sleep retains the working set.
+
+| Mode | Python payload MiB | Running MiB | Paused MiB | Snapshot MiB | Pause ms | Wake to result ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Light | 1 | 29.52 | 29.52 | 0.00 | 18 | 34 |
+| Full | 1 | 29.53 | 0.00 | 12.17 | 79 | 449 |
+| Full | 16 | 44.32 | 0.00 | 27.17 | 222 | 567 |
+| Full | 64 | 92.47 | 0.00 | 75.16 | 488 | 720 |
+
+**v1.9.0 single-host density.** Separate trials. Per-instance estimates use the median change in host available memory. Short trials do not establish sustained capacity.
+
+| Workload and start (UTC) | vCPU / MiB | CPU / RAM cap | Batch | Ready / verified / planned | Hold (s) | MiB / instance | First output P95 (ms) | OOM kills | Result |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Light Python · 12-28 10:49 | 0.25/128 | 3.13× / 1.38× | — | 100/100/100 | 35 | 20.11 | 1066 | 0 | pass |
+| Light Python · 12-28 10:51 | 0.25/128 | 3.13× / 1.4× | — | 68/0/100 | 0 | — | 1078 | 0 | fail · node.memoryMB |
+| Light Python · 12-28 10:52 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 23.55 | 1018 | 0 | pass |
+| Light Python · 12-28 12:45 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 21.01 | 859 | 0 | pass |
+| Idle Python · 12-28 11:18 | 0.25/128 | 6.25× / 1× | — | 0/0/200 | 0 | — | — | 0 | fail · create 409 |
+| Idle Python · 12-28 11:19 | 0.25/128 | 6.25× / 1× | — | 164/0/200 | 0 | — | 1099 | 0 | fail · node.cpuCount |
+| Idle Python · 12-28 11:21 | 0.25/128 | 6.25× / 1× | 2 | 160/0/200 | 0 | — | 948 | 0 | fail · node.cpuCount |
+| Idle Python · 12-28 11:22 | 0.25/128 | 8× / 1× | 4 | 188/0/200 | 0 | — | 1544 | 0 | fail · node.cpuCount |
+| Idle Python · 12-28 11:24 | 0.25/128 | 12× / 1× | 4 | 200/200/200 | 45 | 24.04 | 2143 | 0 | pass |
+| Idle Python · 12-28 11:27 | 0.25/128 | 6.25× / 1× | 4 | 190/0/200 | 0 | — | 979 | 0 | fail · create 503 |
+| Idle Python · 12-28 11:31 | 0.25/128 | 8× / 1× | 2 | 200/200/200 | 3600 | 24.25 | 954 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 4/4/4 | 20 | 28.43 | 329 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 8/8/8 | 20 | 19.77 | 225 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 16/16/16 | 20 | 19.46 | 220 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 24/24/24 | 20 | 19.13 | 232 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 32/32/32 | 20 | 19.68 | 235 | 0 | pass |
+| Shell · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 0/0/40 | 0 | — | — | 0 | fail · node.cpuCount |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 4/4/4 | 20 | 22.86 | 324 | 0 | pass |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 8/8/8 | 20 | 20.06 | 327 | 0 | pass |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 16/16/16 | 20 | 20.32 | 273 | 0 | pass |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 24/24/24 | 20 | 21.66 | 279 | 0 | pass |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 32/32/32 | 20 | 20.95 | 357 | 0 | pass |
+| Python · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 0/0/40 | 0 | — | — | 0 | fail · node.cpuCount |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 4/4/4 | 20 | 23.09 | 324 | 0 | pass |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 8/8/8 | 20 | 25.27 | 357 | 0 | pass |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 16/16/16 | 20 | 25.35 | 338 | 0 | pass |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 24/24/24 | 20 | 25.22 | 342 | 0 | pass |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 32/32/32 | 20 | 25.13 | 366 | 0 | pass |
+| Node.js · 12-28 13:09 | 0.5/256 | 2× / 1.5× | 4 | 0/0/40 | 0 | — | — | 0 | fail · node.cpuCount |
+| Chromium · 12-28 13:09 | 1/768 | 2× / 1.5× | 4 | 4/4/4 | 20 | 60.02 | 575 | 0 | pass |
+| Chromium · 12-28 13:09 | 1/768 | 2× / 1.5× | 4 | 8/8/8 | 20 | 55.08 | 669 | 0 | pass |
+| Chromium · 12-28 13:09 | 1/768 | 2× / 1.5× | 4 | 16/16/16 | 20 | 54.89 | 666 | 0 | pass |
+| Chromium · 12-28 13:09 | 1/768 | 2× / 1.5× | 4 | 0/0/24 | 0 | — | — | 0 | fail · node.cpuCount |
+| Mixed · 12-28 13:09 | 0.5/256* | 2× / 1.5× | 4 | 4/4/4 | 20 | 35.85 | 544 | 0 | pass |
+| Mixed · 12-28 13:09 | 0.5/256* | 2× / 1.5× | 4 | 8/8/8 | 20 | 30.66 | 523 | 0 | pass |
+| Mixed · 12-28 13:09 | 0.5/256* | 2× / 1.5× | 4 | 16/16/16 | 20 | 31.85 | 561 | 0 | pass |
+| Mixed · 12-28 13:09 | 0.5/256* | 2× / 1.5× | 4 | 24/24/24 | 20 | 31.45 | 568 | 0 | pass |
+| Mixed · 12-28 13:09 | 0.5/256* | 2× / 1.5× | 4 | 0/0/32 | 0 | — | — | 0 | fail · node.cpuCount |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 8/8/8 | 20 | 22.10 | 521 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 16/16/16 | 20 | 20.38 | 408 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 32/32/32 | 20 | 19.38 | 449 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 64/64/64 | 20 | 19.84 | 458 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 96/96/96 | 20 | 19.65 | 539 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 128/128/128 | 20 | 19.85 | 581 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 160/160/160 | 20 | 20.75 | 1138 | 0 | pass |
+| Shell · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 200/200/200 | 20 | 21.34 | 2067 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 8/8/8 | 20 | 22.33 | 547 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 16/16/16 | 20 | 21.89 | 635 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 32/32/32 | 20 | 20.97 | 596 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 64/64/64 | 20 | 21.59 | 614 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 96/96/96 | 20 | 21.24 | 703 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 128/128/128 | 20 | 21.76 | 751 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 160/160/160 | 20 | 23.02 | 1092 | 0 | pass |
+| Python · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 200/200/200 | 20 | 23.36 | 1752 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 8/8/8 | 20 | 26.84 | 665 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 16/16/16 | 20 | 24.53 | 633 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 32/32/32 | 20 | 25.09 | 665 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 64/64/64 | 20 | 25.11 | 776 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 96/96/96 | 20 | 24.91 | 792 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 128/128/128 | 20 | 25.44 | 861 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 160/160/160 | 20 | 26.37 | 1175 | 0 | pass |
+| Node.js · 12-28 12:44 | 0.25/128 | 16× / 2× | 4 | 200/200/200 | 20 | 27.04 | 1827 | 0 | pass |
+| Chromium · 12-28 12:44 | 1/768 | 16× / 2× | 4 | 8/8/8 | 20 | 58.48 | 2324 | 0 | pass |
+| Chromium · 12-28 12:44 | 1/768 | 16× / 2× | 4 | 16/16/16 | 20 | 52.41 | 669 | 0 | pass |
+| Chromium · 12-28 12:44 | 1/768 | 16× / 2× | 4 | 32/32/32 | 20 | 53.55 | 969 | 0 | pass |
+| Chromium · 12-28 12:44 | 1/768 | 16× / 2× | 4 | 64/64/64 | 20 | 52.85 | 1759 | 0 | pass |
+| Chromium · 12-28 12:44 | 1/768 | 16× / 2× | 4 | 0/0/96 | 0 | — | — | 0 | fail · node.cpuCount, node.memoryMB |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 8/8/8 | 20 | 33.41 | 527 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 16/16/16 | 20 | 30.95 | 731 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 32/32/32 | 20 | 29.77 | 751 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 64/64/64 | 20 | 30.85 | 771 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 96/96/96 | 20 | 30.07 | 906 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 128/128/128 | 20 | 30.36 | 1239 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 160/160/160 | 20 | 30.21 | 1522 | 0 | pass |
+| Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 0/0/200 | 0 | — | — | 0 | fail · node.memoryMB |
+
+Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Light Python · 12-28 12:45 44.29% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
+
+Mixed runs cycle through shell, Python, Node.js and Chromium. The asterisk denotes the normal template for the first three and 1 vCPU with 768 MiB for Chromium.
+
+**Pressure migration across two cloud hosts.** Anonymous memory load in Worker cgroups, 10 transfers. P50 / P95 gaps between successful client responses were 4402 / 4903 ms. End-to-end transfers took 5332 / 5682 ms. Probes ran every 50 ms. Gaps include network and sampling overhead. Explicit SDK reconnects numbered 0.
+
+Of 970 activity probes, 249 did not confirm a runnable session, including 6 request errors. External connections may need to reconnect.
+
+Median drop in the source sandbox cgroup was 34.9 MiB. The largest destination sandbox cgroup peak was 36.9 MiB.
+<!-- /benchmarks -->
+
 ## v1.8 runtime measurements
 
 We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (Intel(R) Xeon(R) 6982P-C) and 30.4 GiB RAM. Each release used its own locally cached image, a 0.5 vCPU template and gVisor systrap. The client used Node.js v22.22.0 and E2B Code Interpreter 2.8.3. Host load can vary. The P50 targets apply to this test profile.
@@ -22,7 +177,7 @@ We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (In
 
 Warm creation ends at API return. Both pause modes include a state read. All other timings include verifying the first command output. Each run includes 700 lifecycle checks and 100 native first commands. Image transfer, warm pool preparation and quota waits between rounds are excluded. Quota waits totaled 175.8 seconds for the [source build](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and 157.4 seconds for the [package](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/installed-v1.8.0.json). The source report also preserves five groups that hit rate limits in round 18 during development and their retest under `diagnostics.quota`.
 
-This release used the runtime performance criteria. The full checklist has 1,267 verified items out of 1,325. The [58 outstanding checks](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.md) include 72-hour availability and physical host failover.
+This release used the runtime performance criteria. The full checklist has 1,267 verified items out of 1,325. The [58 outstanding checks](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.md) include physical host failover.
 
 ### Repeating the package test
 

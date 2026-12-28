@@ -26,6 +26,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 - **Shared template data.** Map read-only assets across local sandboxes and Fork branches. Use a private window for edits. [Python example and memory measurements](docs/benchmarks.md#sharing-template-memory-on-one-worker).
 - **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or [import Docker images](docs/docker-images.md). Imports are enabled by default. Subject to workspace policy, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
 - **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
+- **Memory pressure protection.** Set CPU, memory and disk overcommit per pool. [Move idle sandboxes](docs/pressure-management.md) to a compatible worker before a node runs out of memory. Checkpoint and restore keep the sandbox ID, process state and work disk, with a brief interruption.
 - **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.
 - **SDKs and operations.** Use supported [E2B operations](docs/guides/e2b.md) or [native SDKs](sdk/README.md) for Python, TypeScript, Go and Rust. Manage workspace quotas in the console and track capacity in Grafana.
 
@@ -47,7 +48,7 @@ The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.
@@ -89,29 +90,41 @@ The Rust control plane schedules sessions across workers. Each worker runs gViso
 
 ## Startup benchmarks
 
+<!-- benchmarks -->
 ![Median time to verified command output](site/benchmark.svg)
 
-The v1.8 results use the published Worker and its matching image. Each version ran 100 serial trials per path at different times on the same shared Linux host with eight logical CPUs. Times are in milliseconds. Except for creation alone and both pause modes, the clock stops after verifying the first command's output. Native `firstCommand` takes one request, E2B takes two. Pool preparation and image transfer are excluded.
+First v1.9.0 source build run, 100 serial trials per path in milliseconds. Timings end at verified output except for API return and pause confirmation. Native execution takes one request and E2B takes two. Pool preparation and image transfer are excluded. Baseline from the v1.8.0 source build. One Linux host with 8 logical CPUs and 30.4 GiB RAM.
 
-| Operation | v1.7 P50 | v1.8 P50 | v1.8 P95 |
-| --- | ---: | ---: | ---: |
-| Warm create, API return | 43.94 | 11.87 | 21.05 |
-| Warm + native first command | 94.93 | 28.82 | 55.96 |
-| Warm + E2B first command | 141.90 | 42.94 | 63.61 |
-| Cold start, cached image | 388.98 | 167.59 | 231.29 |
-| Live Fork, one child | 707.96 | 260.65 | 343.20 |
-| Full pause | 126.43 | 56.16 | 82.05 |
-| Full restore | 363.94 | 209.99 | 275.25 |
-| Light sleep | 21.23 | 8.27 | 19.51 |
-| Wake from light sleep | 97.12 | 32.74 | 60.14 |
+| Operation | v1.8.0 P50 | v1.8.0 P95 | v1.9.0 P50 | v1.9.0 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| Warm create, API return | 14.98 | 22.09 | 15.62 | 19.67 |
+| Warm + native first command | 43.95 | 64.89 | 45.50 | 65.85 |
+| Warm + E2B first command | 53.65 | 89.38 | 52.22 | 81.35 |
+| Cold start, cached image | 171.09 | 251.99 | 182.09 | 240.21 |
+| Live Fork, one child | 275.02 | 318.98 | 271.78 | 324.66 |
+| Full pause | 49.75 | 71.82 | 49.32 | 69.63 |
+| Full restore | 224.29 | 268.49 | 219.18 | 262.18 |
+| Light sleep | 18.36 | 23.41 | 18.49 | 24.38 |
+| Wake from light sleep | 33.78 | 44.79 | 33.29 | 42.94 |
 
-The first package run met 7/8 P50 goals. Full restore took 209.99 ms against a goal below 200 ms. The [interleaved and clean-install runs](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/comparison-v1.8.0.json) met 6/8 and 8/8 goals, with restore times of 233.25 and 192.73 ms respectively.
+**Read-only sharing and reclamation.** Two instances and 10 forks read every page of two 8 MiB files. Each mapping saved about 91.67% of its physical footprint (1 − ΣPSS / ΣRSS). A separate fixed-size sandbox loaded 64 MiB of clean file cache. Its measured cgroup usage fell by 52.7 MiB after injecting a 73% pressure reading.
 
-This release used the runtime performance criteria. The full checklist has 1,267 verified items out of 1,325. The [58 outstanding checks](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.md) include 72-hour availability and physical host failover.
+**v1.9.0 single-host density.** Separate trials. Per-instance estimates use the median change in host available memory. Short trials do not establish sustained capacity.
 
-[Method, P99 and targets](docs/benchmarks.md) · [Package samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/installed-v1.8.0.json) · [Source build samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
+| Workload and start (UTC) | vCPU / MiB | CPU / RAM cap | Batch | Ready / verified / planned | Hold (s) | MiB / instance | First output P95 (ms) | OOM kills | Result |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Light Python · 12-28 10:52 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 23.55 | 1018 | 0 | pass |
+| Light Python · 12-28 12:45 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 21.01 | 859 | 0 | pass |
+| Idle Python · 12-28 11:31 | 0.25/128 | 8× / 1× | 2 | 200/200/200 | 3600 | 24.25 | 954 | 0 | pass |
 
-[Density and state costs](docs/benchmarks.md) cover four workloads, light sleep, full checkpoints and a ten-way fork. The largest tested Python group held 24 sessions for 60 seconds. The next tier exceeded the configured memory budget.
+Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Light Python · 12-28 12:45 44.29% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
+
+**Pressure migration across two cloud hosts.** Anonymous memory load in Worker cgroups, 10 transfers. P50 / P95 gaps between successful client responses were 4402 / 4903 ms. End-to-end transfers took 5332 / 5682 ms. Probes ran every 50 ms. Gaps include network and sampling overhead. Explicit SDK reconnects numbered 0.
+
+Of 970 activity probes, 249 did not confirm a runnable session, including 6 request errors. External connections may need to reconnect.
+
+[Method and previous results](docs/benchmarks.md) · [Timing samples](docs/benchmarks/measurements.json)
+<!-- /benchmarks -->
 
 **Control-plane concurrency.** In a separate earlier run, eight clients alternated between `/readyz` and `/v2/sandboxes` for 120 seconds. All 7,655 requests succeeded, with 16 ms P95 and 28 ms P99 latency. This [load test](docs/endurance.md) covers readiness and list requests only.
 

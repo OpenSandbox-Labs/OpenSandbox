@@ -74,6 +74,8 @@ cp "$guest" "$root/bin/opensandbox-guest"
 cp "$interpreter" "$root/bin/opensandbox-interpreter"
 # 随镜像一起寻址，旧 Guest 不支持连续帧时仍使用一次性 exec。
 touch "$root/.opensandbox-channel-v1"
+# 挂载选项跟随不可变镜像，升级 Worker 时旧检查点仍使用原始配置。
+touch "$root/.opensandbox-asset-cache-v1"
 for t in sh cat cp mv rm mkdir ls head tail wc cut sort uniq id stat env printf echo pwd sed grep awk find xargs tr du df ps sleep date uname touch base64 sha256sum tar gzip tee dirname basename ln chmod diff seq timeout whoami top which true false yes readlink dd od free vi wget nc httpd kill xxd realpath tty stty setsid; do
   ln -s busybox "$root/bin/$t"
 done

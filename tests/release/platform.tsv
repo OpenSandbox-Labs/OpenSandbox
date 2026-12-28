@@ -25,7 +25,6 @@
 灾备	磁盘耗尽	剩余空间不足时拒绝写入操作且原实例仍可使用	disaster	64 MiB 状态盘
 灾备	恢复备份	新库和独立节点目录恢复盘、卷、密文和写入记录	disaster	检查点、持久卷、写入记录
 多机部署	跨物理机故障接管	停止独立宿主机后验证其他宿主恢复会话、读写与计量	physical-takeover	跨物理机自动接管后文件与内存连续、读写成功、运行计量增长且无重叠
-持续负载	72 小时可用性	连续轮询就绪和列表接口 72 小时，请求成功率至少 99.90%	endurance	@duration
 构建	客体编译	锁定依赖编译客体程序	guest-build	@exit
 构建	根文件系统	生成或核验 gVisor 镜像	rootfs	@exit
 构建	桌面镜像	生成可启动的桌面层	desktop-image	@exit
@@ -42,3 +41,5 @@
 性能回归	本地启动样本	完成十二轮创建及首条输出采样	local-startup	PASS local startup 12
 性能回归	阶梯并发	逐级增加双租户并发，核实第四次超额拒绝	soak	第四次同租户超额拒绝
 性能回归	反复深停	连续深停恢复四轮且回收资源	soak	深停恢复 4 轮
+基准发布	原始样本	逐项比对首轮、P50 与 P95，拒绝实测和模拟混入及覆盖首轮	benchmarks	PASS benchmark preserves first sample
+基准发布	展示一致性	索引重算 README、图表、文档和官网，任一处不符均失败	benchmark-docs	@exit

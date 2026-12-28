@@ -12,7 +12,7 @@ const connection=r=><Status value={!r.fresh?"offline":r.probe?.connected?"connec
 const modeView=r=><Status value={r.mode}>{mode[r.mode]}</Status>
 const readiness={ready:"可接单",offline:"无在线执行进程",disconnected:"探测失败",stale:"探测过期",paused:"停调",saturated:"容量耗尽",
   probe_only:"仅探测",unavailable:"运行环境未就绪"}
-const blockers={...resources,memoryAvailable:"主机内存",runtime:"运行环境",storageFree:"主机存储"}
+const blockers={...resources,memoryPressure:"内存压力",memoryAvailable:"主机内存",runtime:"运行环境",storageFree:"主机存储"}
 const execution=p=>p.execution==="probe_only"?"仅探测":p.profile?p.profile.os+" · "+p.profile.architecture:"无就绪环境"
 const pressure=v=>v==null?"—":fmt(v,2)+"%"
 function ExecutionInfo({profile:p}){
@@ -67,15 +67,68 @@ export function Operations(){
 }
 
 const ratios=[["cpu","CPU",16],["memory","内存",4],["disk","磁盘",4]]
+const modes={auto:"自动执行",observe:"仅观察",off:"停用保护"}
+const stages={normal:"正常",reclaim:"内存回收阶段",stop:"停止准入",migrate:"达到迁移条件",pause:"完整暂停阶段",emergency:"紧急",unknown:"未知"}
+const reasonText=code=>({healthy:"可用内存充足",headroom:"可用余量下降",reserve:"保留区告急",insufficient_time:"检查点时间不足",
+  psi:"内存压力阻塞",threshold:"迁移水位",forecast:"内存持续增长",hysteresis:"尚未降到解除水位",critical:"达到暂停水位",
+  no_target:"没有可用目标",ownership:"归属已切换",stale:"节点或实例已变化",initializing:"启用策略中",
+  sampling_failed:"压力采样失败",policy_unavailable:"无法读取策略",oom:"OOM",memory_high:"memory.high",memory_max:"memory.max"})[code]||code||"—"
+const defaults={mode:"auto",triggerPercent:85,stopPercent:75,maxConcurrent:1,cooldownSeconds:300,pauseOnNoTarget:true}
+const settings=[["triggerPercent","触发水位（%）",70,90],["stopPercent","解除水位（%）",50,89],
+  ["maxConcurrent","并发迁移上限",1,16],["cooldownSeconds","冷却期（秒）",0,86400]]
+function PressureForm({value:p,onChange}){
+  const field=k=>({value:p[k],onChange:value=>onChange({...p,[k]:value})})
+  return <div className={section}>
+    <Select wide label="内存压力保护" options={modes} {...field("mode")}/>
+    {p.mode!=="off"&&<>
+      {settings.map(([k,label,min,max])=><Text key={k} label={label} type="number" required min={min}
+        max={k==="stopPercent"?p.triggerPercent-1:max} {...field(k)}/>)}
+      <div className="sm:col-span-2"><Toggle {...field("pauseOnNoTarget")}>无迁移目标时暂停空闲实例</Toggle></div>
+    </>}
+  </div>
+}
+
+const overcommitText=v=>ratios.map(([k,label])=>label+" "+(v?.[k]==null?"—":fmt(v[k],2)+"×")).join(" · ")
+const stage=r=><Status value={!r.online?"offline":({normal:"ready",emergency:"failed",unknown:"offline"})[r.health?.memoryPressure?.stage]||"warning"}>
+  {!r.online?"数据过期":stages[r.health?.memoryPressure?.stage]||stages.unknown}
+</Status>
+const net=v=>v<0?"−"+bytes(-v):bytes(v)
+function Density({row:r}){
+  const p=r.health?.memoryPressure
+  const capacity=v=>[v?.cpuCount==null?"—":fmt(v.cpuCount,2)+" 核",mb(v?.memoryMB),mb(v?.diskSizeMB)].join(" / ")
+  // 缺少物理页和回收样本时保留未知值，不用承诺量推算收益。
+  return <>
+    <h3 className="font-medium">内存压力保护</h3>
+    <Facts entries={{压力阶段:stage(r),压力原因:reasonText(p?.reason),宿主机:p?.hostId||"—",采样时间:date(p?.observedAt),
+      "可用 / 总内存":bytes(p?.availableBytes)+" / "+bytes(p?.totalBytes),内存使用率:pressure(p?.usedPercent),
+      可分配物理内存:bytes(p?.headroomBytes),快照空间预留:bytes(r.snapshotReserveBytes),
+      迁移保护生效:p?.migrating==null?"—":p.migrating?"是":"否"}}/>
+    <h3 className="font-medium">资源与成本</h3>
+    <Facts entries={{生效超卖比:overcommitText(r.effectiveOvercommit),
+      已承诺量:capacity(r.allocated),迁入预留:capacity(r.reserved),剩余资源:capacity(r.remaining),
+      预计可新增实例:fmt(r.estimatedSlots)+" · 0.25 CPU / 128 MiB / 16 MiB",
+      共享节省:bytes(r.sharedBytes),"近 24 小时净回收":net(r.reclaimedBytes)}}/>
+    <h3 className="font-medium">压力处置记录</h3>
+    <Table rows={r.pressureEvents||[]} empty="暂无压力处置记录" columns={[
+      ["时间",e=>date(e.ts,true)],["实例","sid"],["操作",e=>({migrate:"迁移",pause:"暂停",reclaim:"回收",observe:"仅观察",handoff:"转交归属",pressure:"重新采样"})[e.action]||e.action],
+      ["结果",e=>stages[e.result]||({ok:"成功",success:"成功",failed:"失败",skipped:"已跳过",pending:"处理中"})[e.result]||e.result],
+      ["原因",e=>reasonText(e.reason)],["目标节点","target"],["耗时",e=>e.durationMs==null?"—":fmt(e.durationMs)+" ms"],["净回收",e=>net(e.reclaimedBytes)]
+    ]}/>
+  </>
+}
+
 function PoolForm({row:r,close}){
   const {root,notify}=useApp()
   const accounts=useData(r&&root?"accounts":null)
-  const initial=r?{...r,threshold:Math.round(100*r.threshold)}:{kind:"gvisor"}
+  const initial={...(r?{...r,threshold:Math.round(100*r.threshold)}:{kind:"gvisor"}),pressurePolicy:r?.pressurePolicy||defaults}
   async function save(v){
     // 只读探测池不参与调度，运维角色保存水位时也不回写管理员的超卖策略。
-    const {overcommit,...fields}=v
+    const {overcommit,pressurePolicy:p=defaults,...fields}=v
+    // 关闭自动处置时仅更新模式，保留池中已有的阈值和冷却时间。
+    const pressurePolicy=p.mode==="off"?{mode:p.mode}:{...p,...Object.fromEntries(settings.map(([k])=>[k,Number(p[k])]))}
     const policy=root&&(r?r.execution!=="probe_only":v.kind==="gvisor")
-      ?{overcommit:Object.fromEntries(ratios.map(([k])=>[k,Number(overcommit?.[k]??1)]))}:{}
+      ?{overcommit:Object.fromEntries(ratios.map(([k])=>[k,Number(overcommit?.[k]??1)])),
+        pressurePolicy}:{}
     if(!r)return api("pools",{...fields,...policy})
     return api("pools/"+r.id,{name:v.name,mode:v.mode,threshold:+v.threshold/100,reason:v.reason,
       ...policy,...(root&&{accounts:v.accounts})},"PATCH")
@@ -85,10 +138,14 @@ function PoolForm({row:r,close}){
     {(v,f,patch)=><>
       <Text required label="资源池名称" maxLength={52} {...f("name")}/>
       {v.kind==="gvisor"?<Facts entries={{执行环境:"gVisor Worker",注册池标识:r?.id}}/>:<Facts entries={{连接地址:"unix:///var/run/docker.sock",用途:"仅探测"}}/>}
-      {root&&(r?r.execution!=="probe_only":v.kind==="gvisor")&&<div className="grid sm:grid-cols-3 gap-3">
-        {ratios.map(([k,label,max])=><Text key={k} label={label+" 超卖比"} type="number" min={1} max={max} step="any" required
-          value={v.overcommit?.[k]??1} onChange={x=>patch({overcommit:{...v.overcommit,[k]:x}})}/>)}
-      </div>}
+      {root&&(r?r.execution!=="probe_only":v.kind==="gvisor")&&<>
+        <div className="grid sm:grid-cols-3 gap-3">
+          {ratios.map(([k,label,max])=><Text key={k} label={label+" 超卖比"} type="number" min={1} max={max} step="any" required
+            value={v.overcommit?.[k]??1} onChange={x=>patch({overcommit:{...v.overcommit,[k]:x}})}/>)}
+        </div>
+        <Link onClick={()=>patch({overcommit:{cpu:2,memory:1.5,disk:1.2}})}>使用建议超卖比 · 2 / 1.5 / 1.2</Link>
+        <PressureForm {...f("pressurePolicy")}/>
+      </>}
       {r&&<>
         <div className={section}>
           <Select label="调度策略" {...f("mode")} options={mode}/>
@@ -213,6 +270,7 @@ function NodeTable({rows,pools}){
       缺样实例:r.missing,剩余槽位:r.remaining?.active,运行环境:r.health?.runtime,镜像:<CopyText text={r.image} code/>,主机负载:fmt(r.health?.load),
       主机可用内存:bytes(r.health?.memoryAvailable),剩余存储:bytes(r.health?.storageFree),最近心跳:date(r.heartbeat),
       实际用量:[fmt(r.actual?.cpuCount,2)+" 核",bytes(r.actual?.memoryBytes),bytes(r.actual?.diskBytes)].join(" / ")}}/>
+    <Density row={r}/>
     <ExecutionInfo profile={r.health?.placement?.profile}/>
     <Facts entries={{宿主内核:r.health?.placement?.hostKernel,镜像缓存:r.health?.placement?.imageCached?bytes(r.health.imageBytes):"未就绪",
       缓存镜像数:r.health?.placement?.images?.length,运行时就绪:r.health?.placement?.runnerReady?"是":"否",可用执行槽位:r.health?.slots}}/>
@@ -223,7 +281,7 @@ function NodeTable({rows,pools}){
   </Modal>)
   return <Table fixedLast rows={rows} empty="暂无注册执行进程" columns={[
     ["执行进程",r=><div className="grid gap-1"><Link onClick={()=>inspect(r)}>{r.id}</Link>{r.sshAddress&&<span>{r.sshAddress}</span>}<span className={desc}>{pools.find(p=>p.id===r.pool)?.name}</span></div>],
-    ["心跳",r=><Status value={r.online?"online":"offline"}/>],["调度状态",modeView],["准入",admission],["缺样实例","missing"],
+    ["心跳",r=><Status value={r.online?"online":"offline"}/>],["调度状态",modeView],["准入",admission],["内存压力",stage],["预计可新增实例",r=>fmt(r.estimatedSlots)],["缺样实例","missing"],
     ["运行实例",r=>r.allocated.active+" / "+r.limits.active],["可用内存",r=>bytes(r.health?.memoryAvailable)],
     ["可用存储",r=>bytes(r.health?.storageFree)],["最近心跳",r=>date(r.heartbeat,true),r=>r.heartbeat],
     ["操作",r=><div className={line}><Link onClick={()=>go("sandboxes",{q:r.id})}>查实例</Link>
@@ -258,8 +316,12 @@ function PoolInfo({row:r,close}){
       准入:admission(r),缺样实例:r.missing,执行进程:r.execution==="probe_only"?undefined:r.readyNodes+" 可调度 / "+r.onlineNodes+" 在线 / "+r.nodes.length+" 已注册",
       实际消耗:r.actual?[fmt(r.actual.cpuCount,2)+" 核",bytes(r.actual.memoryBytes),bytes(r.actual.diskBytes)].join(" / "):"无采样"}}/>
     <ExecutionInfo profile={r.profile}/>
-    {r.execution!=="probe_only"&&r.overcommit&&<Facts entries={{超卖比:ratios.map(([k,label])=>label+" "+r.overcommit[k]+"×").join(" · "),
-      生效超卖比:r.effectiveOvercommit&&ratios.map(([k,label])=>label+" "+fmt(r.effectiveOvercommit[k],2)+"×").join(" · "),
+    {r.pressurePolicy&&<Facts entries={{内存压力保护:modes[r.pressurePolicy.mode],
+      "触发 / 解除":pressure(r.pressurePolicy.triggerPercent)+" / "+pressure(r.pressurePolicy.stopPercent),
+      并发迁移上限:r.pressurePolicy.maxConcurrent,"冷却期（秒）":r.pressurePolicy.cooldownSeconds,
+      无迁移目标时暂停空闲实例:r.pressurePolicy.pauseOnNoTarget?"是":"否"}}/>}
+    {r.execution!=="probe_only"&&r.overcommit&&<Facts entries={{超卖比:overcommitText(r.overcommit),
+      生效超卖比:r.effectiveOvercommit&&overcommitText(r.effectiveOvercommit),
       原始容量:r.baseCapacity&&[fmt(r.baseCapacity.cpuCount,2)+" 核",mb(r.baseCapacity.memoryMB),mb(r.baseCapacity.diskSizeMB)].join(" / ")}}/>}
     <h3 className="font-medium">已分配 / 调度容量</h3><Capacity row={r} threshold={r.threshold}/>
     {r.execution!=="probe_only"&&<Elasticity row={r}/>}

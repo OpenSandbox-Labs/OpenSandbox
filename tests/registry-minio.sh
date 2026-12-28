@@ -22,6 +22,11 @@ docker compose run --rm -T --no-deps -e BUCKET="$OPENSANDBOX_ARTIFACT_BUCKET" in
 for key in artifact-access artifact-secret; do
   docker compose run --rm -T --no-deps --entrypoint cat init-artifacts "/keys/$key" > "$OPENSANDBOX_STATE/$key"
 done
+# 压力迁移共享同一临时桶，但不要求开放外部镜像仓库导入。
+if [[ ${1:-} == pressure || ${1:-} == pressure-live ]]; then
+  bash tests/worker-takeover.sh "$1"
+  exit
+fi
 if [[ ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then
   export OPENSANDBOX_LAZY_DIR="$OPENSANDBOX_STATE/share"
   bash tests/accept.sh lazy-sdk

@@ -14,14 +14,37 @@ pub async fn sample(
     let active: Vec<usize> = (0..sessions.len())
         .filter(|&i| sessions[i].state == "running")
         .collect();
+    let reclaim = if active.is_empty() {
+        None
+    } else {
+        w.reclaim_pressure().await
+    };
     let mut samples = stream::iter(active)
-        .map(|i: usize| async move { (&sessions[i], w.usage(&sessions[i].id).await, now()) })
+        .map(|i: usize| async move {
+            let s = &sessions[i];
+            let sid = s.id.clone();
+            let stats = w
+                .io(move |e| {
+                    let usage = crate::disk::usage(&sid, &e.work(&sid))?;
+                    let private = crate::disk::reclaim::private_bytes(&sid);
+                    let sharing = crate::builds::seed::sample(&sid).ok();
+                    Ok((usage, private, sharing))
+                })
+                .await;
+            (s, stats, now())
+        })
         .buffer_unordered(4);
     while let Some((s, result, ts)) = samples.next().await {
-        let Ok(v) = result else {
+        let Ok((v, private, sharing)) = result else {
             continue;
         };
         let mut row = json!(&v);
+        // RSS 是独占副本基线，只记录只读文件的比例分摊差额，不改变 cgroup 计费。
+        row["privateBytes"] = json!(private);
+        if let Some(view) = sharing {
+            row["sharedBytes"] = view["sharedBytes"].clone();
+            row["filePssBytes"] = view["pssBytes"].clone();
+        }
         if let Some((last, prior)) = prev.get(&s.id) {
             let cores =
                 v.cpu_usec.saturating_sub(prior.cpu_usec) as f64 / ((ts - last).max(0.01) * 1e6);
@@ -43,6 +66,58 @@ pub async fn sample(
         row["memoryPercent"] =
             json!(v.memory_bytes as f64 * 100. / (v.shape.memory as u64 * MIB) as f64);
         row["diskPercent"] = json!(v.disk_bytes as f64 * 100. / (v.shape.disk as u64 * MIB) as f64);
+        let near_limit = crate::resize::near_memory_limit(v.memory_bytes, v.shape.memory);
+        let can_grow = s
+            .cfg
+            .autoscaling
+            .is_some_and(|b| v.shape.memory < b.max.memory);
+        // 有授权余量时先让本机伸缩器执行。连续两次同规格采样仍接近上限，扩容可能受阻。
+        if near_limit
+            && (!can_grow
+                || prev.get(&s.id).is_some_and(|(_, prior)| {
+                    prior.shape.memory == v.shape.memory
+                        && crate::resize::near_memory_limit(prior.memory_bytes, prior.shape.memory)
+                }))
+        {
+            let action = if can_grow {
+                "扩容尚未生效，请检查变配记录"
+            } else {
+                "已达授权上限，请降低用量或调整规格"
+            };
+            let msg = format!(
+                "沙箱内存使用 {} MiB，硬限制 {} MiB，{action}",
+                v.memory_bytes.div_ceil(MIB),
+                v.shape.memory
+            );
+            incident(
+                st,
+                &s.team,
+                &s.id,
+                "sandbox_memory_limit",
+                "warning",
+                &msg,
+                "",
+            )
+            .await?;
+        }
+        let started = std::time::Instant::now();
+        if let Some(urgent) = reclaim
+            && !(near_limit && can_grow)
+            && (urgent || s.cfg.autoscaling.is_some())
+            && v.memory_cache >= 12 * MIB
+            && !s.inflight
+            && !s.light_sleep
+            && ts - s.last >= if urgent { 5. } else { 15. }
+            && row["cpuPercent"].as_f64().is_some_and(|cpu| cpu <= 5.)
+            && let Ok(Some(net)) = w.reclaim_idle(s, urgent).await
+        {
+            row["reclaimNetBytes"] = json!(net);
+            sqlx::query("INSERT INTO pressure_events(node,ts,sid,action,result,reason,duration_ms,reclaimed_bytes)
+                VALUES($1,$2,$3,'reclaim','success',$4,$5,$6)")
+                .bind(&st.node).bind(now()).bind(&s.id)
+                .bind(if urgent {"host_pressure"} else {"idle_cache"})
+                .bind(started.elapsed().as_millis() as i64).bind(net).execute(&st.db).await?;
+        }
         sqlx::query("INSERT INTO samples VALUES($1,$2,$3,$4,$5)")
             .bind(ts)
             .bind(&st.node)
@@ -298,6 +373,27 @@ pub async fn evaluate(st: &Store) -> Result<()> {
                 .bind(rule_id).bind(now()).execute(&st.db).await?;
         }
     }
+    // 仅凭告警后的最新实测回落或实例停止运行关闭预警，采样中断不能当成恢复。
+    sqlx::query(
+        "UPDATE incidents i SET state='resolved',resolved_at=$1
+        WHERE i.reason='sandbox_memory_limit' AND i.resolved_at IS NULL AND (
+        EXISTS (SELECT 1 FROM sessions s WHERE s.id=i.sid AND s.team=i.team AND NOT s.active)
+        OR (SELECT (a.values_json->>'memoryPercent')::float8 FROM samples a
+            WHERE a.sid=i.sid AND a.team=i.team AND a.ts>i.last_at ORDER BY a.ts DESC LIMIT 1)<80)",
+    )
+    .bind(now())
+    .execute(&st.db)
+    .await?;
+    // 只按同一节点的、比告警更新的正常观测解除压力告警，失联不算恢复。
+    sqlx::query(
+        "UPDATE incidents i SET state='resolved',resolved_at=$1 FROM nodes n
+       WHERE i.team='' AND i.sid=n.id AND i.reason='node_memory_pressure' AND i.resolved_at IS NULL
+       AND n.heartbeat>$1-15 AND n.health#>>'{memoryPressure,stage}'='normal'
+       AND (n.health#>>'{memoryPressure,observedAt}')::float8>greatest(i.last_at,$1-15)",
+    )
+    .bind(now())
+    .execute(&st.db)
+    .await?;
     // Redis 或节点故障会停止产生采样，不能仅凭“没有新告警”宣告恢复。
     sqlx::query("UPDATE incidents i SET state='resolved',resolved_at=$1 WHERE resolved_at IS NULL AND
         reason IN ('quota','team_quota','queue','capacity','deadline','runtime') AND EXISTS(SELECT 1 FROM requests r
@@ -475,6 +571,14 @@ pub async fn maintenance(st: &Store) -> Result<()> {
     // 临时密钥也占用工作区名额。到期即时拒绝，后台再清除过期摘要。
     sqlx::query("DELETE FROM objects WHERE kind='key' AND data->'debug'='true' AND (data->>'expiresAt')::float8<=$1")
         .bind(ts).execute(&st.db).await?;
+    sqlx::query("DELETE FROM pressure_reservations WHERE expires<=$1")
+        .bind(ts)
+        .execute(&st.db)
+        .await?;
+    sqlx::query("DELETE FROM pressure_events WHERE ts<$1")
+        .bind(ts - 7. * 86400.)
+        .execute(&st.db)
+        .await?;
     sqlx::query("DELETE FROM admissions WHERE ts<$1")
         .bind(ts - 60.)
         .execute(&st.db)

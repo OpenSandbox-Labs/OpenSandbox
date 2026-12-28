@@ -145,6 +145,20 @@ INSERT INTO pools(id,name,kind,config,created) VALUES('pool-local','本机 gViso
  '{}',extract(epoch FROM now())) ON CONFLICT DO NOTHING;
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS pool text NOT NULL DEFAULT 'pool-local' REFERENCES pools(id);
 CREATE INDEX IF NOT EXISTS pool_by_node ON nodes(pool);
+-- 老池保留已配置的三项比例，新增策略逐字段填默认值。预留只扣目标容量，不创建第二个租户实例。
+ALTER TABLE pools ADD COLUMN IF NOT EXISTS pressure_policy jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS pressure_reservations (
+ sid text PRIMARY KEY, rid text NOT NULL, source text NOT NULL, target text NOT NULL,
+ cpu float8 NOT NULL, memory_mb bigint NOT NULL, disk_mb bigint NOT NULL, expires float8 NOT NULL,
+ CHECK (source <> target)
+);
+CREATE INDEX IF NOT EXISTS pressure_holds ON pressure_reservations(target,expires);
+CREATE TABLE IF NOT EXISTS pressure_events (
+ node text NOT NULL, ts float8 NOT NULL, sid text, action text NOT NULL, result text NOT NULL,
+ reason text NOT NULL, target text, duration_ms bigint, reclaimed_bytes bigint
+);
+CREATE INDEX IF NOT EXISTS pressure_by_node ON pressure_events(node,ts DESC);
+CREATE INDEX IF NOT EXISTS pressure_by_session ON pressure_events(sid,ts DESC) WHERE sid IS NOT NULL;
 CREATE TABLE IF NOT EXISTS watermarks (
  ts float8 NOT NULL, pool text NOT NULL, allocated jsonb NOT NULL, capacity jsonb NOT NULL, actual jsonb NOT NULL
 );

@@ -1,25 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 374" width="960" height="374" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 374" width="960" height="374" role="img" aria-labelledby="title desc">
 <title id="title">从请求到命令结果 · P50 (ms)</title>
-<desc id="desc">E2B SDK · v1.7 → v1.8 · 预热创建 141.90 → 42.94 ms · 缓存镜像冷启 388.98 → 167.59 ms · 在线分叉 707.96 → 260.65 ms · 完整恢复 363.94 → 209.99 ms</desc>
+<desc id="desc">E2B SDK · v1.8.0 → v1.9.0 · 预热至首命令 53.65 → 52.22 ms · 缓存镜像冷启 171.09 → 182.09 ms · 在线分叉 275.02 → 271.78 ms · 完整恢复 224.29 → 219.18 ms</desc>
 <rect x="1" y="1" width="958" height="372" rx="18" fill="#f8fbff" stroke="#d7e2f1"/>
 <g font-family="Inter, Arial, PingFang SC, sans-serif" fill="#132944" font-size="17">
 <text x="32" y="43" font-size="23" font-weight="bold">从请求到命令结果</text>
-<text x="32" y="68" font-size="15" fill="#445b78">E2B SDK · P50 (ms) · v1.8 发布包 · 每项 100 轮</text>
-<rect x="709" y="32" width="17" height="13" rx="3" fill="#93a7c5"/><text x="736" y="44">v1.7</text>
-<rect x="819" y="32" width="17" height="13" rx="3" fill="#1659e9"/><text x="846" y="44">v1.8</text>
-<path d="M221 84V335M393 84V335M565 84V335M737 84V335M909 84V335" fill="none" stroke="#dce6f4"/>
-<text x="32" y="117" font-weight="600">预热创建</text>
-<rect x="221" y="95" height="13" rx="3" width="122.03" fill="#93a7c5"/><text x="353.03" y="107" font-size="15">141.90</text>
-<rect x="221" y="116" height="13" rx="3" width="36.93" fill="#1659e9"/><text x="267.93" y="128" font-size="15">42.94</text>
+<text x="32" y="68" font-size="15" fill="#445b78">E2B SDK · P50 (ms) · v1.9.0 源码构建 · 首轮每项 100 次</text>
+<rect x="690" y="32" width="17" height="13" rx="3" fill="#93a7c5"/><text x="717" y="44">v1.8.0</text>
+<rect x="815" y="32" width="17" height="13" rx="3" fill="#1659e9"/><text x="842" y="44">v1.9.0</text>
+<path d="M221 84V335" stroke="#dce6f4"/><text x="221" y="355" font-size="14" text-anchor="middle">0</text>
+<path d="M383 84V335" stroke="#dce6f4"/><text x="383" y="355" font-size="14" text-anchor="middle">100</text>
+<path d="M545 84V335" stroke="#dce6f4"/><text x="545" y="355" font-size="14" text-anchor="middle">200</text>
+<path d="M707 84V335" stroke="#dce6f4"/><text x="707" y="355" font-size="14" text-anchor="middle">300</text>
+<path d="M869 84V335" stroke="#dce6f4"/><text x="869" y="355" font-size="14" text-anchor="middle">400</text>
+<text x="32" y="117" font-weight="600">预热至首命令</text>
+<rect x="221" y="95" height="13" rx="3" width="86.91" fill="#93a7c5"/><text x="317.91" y="107" font-size="15">53.65</text>
+<rect x="221" y="116" height="13" rx="3" width="84.60" fill="#1659e9"/><text x="315.60" y="128" font-size="15">52.22</text>
 <text x="32" y="182" font-weight="600">缓存镜像冷启</text>
-<rect x="221" y="160" height="13" rx="3" width="334.52" fill="#93a7c5"/><text x="565.52" y="172" font-size="15">388.98</text>
-<rect x="221" y="181" height="13" rx="3" width="144.13" fill="#1659e9"/><text x="375.13" y="193" font-size="15">167.59</text>
+<rect x="221" y="160" height="13" rx="3" width="277.17" fill="#93a7c5"/><text x="508.17" y="172" font-size="15">171.09</text>
+<rect x="221" y="181" height="13" rx="3" width="294.99" fill="#1659e9"/><text x="525.99" y="193" font-size="15">182.09</text>
 <text x="32" y="247" font-weight="600">在线分叉</text>
-<rect x="221" y="225" height="13" rx="3" width="608.85" fill="#93a7c5"/><text x="839.85" y="237" font-size="15">707.96</text>
-<rect x="221" y="246" height="13" rx="3" width="224.16" fill="#1659e9"/><text x="455.16" y="258" font-size="15">260.65</text>
+<rect x="221" y="225" height="13" rx="3" width="445.53" fill="#93a7c5"/><text x="676.53" y="237" font-size="15">275.02</text>
+<rect x="221" y="246" height="13" rx="3" width="440.28" fill="#1659e9"/><text x="671.28" y="258" font-size="15">271.78</text>
 <text x="32" y="312" font-weight="600">完整恢复</text>
-<rect x="221" y="290" height="13" rx="3" width="312.99" fill="#93a7c5"/><text x="543.99" y="302" font-size="15">363.94</text>
-<rect x="221" y="311" height="13" rx="3" width="180.59" fill="#1659e9"/><text x="411.59" y="323" font-size="15">209.99</text>
-<g font-size="14" text-anchor="middle" fill="#445b78"><text x="221" y="355">0</text><text x="393" y="355">200</text><text x="565" y="355">400</text><text x="737" y="355">600</text><text x="909" y="355">800</text></g>
+<rect x="221" y="290" height="13" rx="3" width="363.35" fill="#93a7c5"/><text x="594.35" y="302" font-size="15">224.29</text>
+<rect x="221" y="311" height="13" rx="3" width="355.07" fill="#1659e9"/><text x="586.07" y="323" font-size="15">219.18</text>
 </g>
 </svg>

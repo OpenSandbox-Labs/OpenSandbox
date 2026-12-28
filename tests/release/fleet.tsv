@@ -41,7 +41,7 @@ SSH 纳管	隧道重连	重建后自动重连并恢复原检查点和文件	ssh-
 节点维护	失联避让	失联后仅选择健康节点	fleet	失联后只向健康节点分配
 节点维护	过期续租	旧进程恢复后不能继续续租	fleet	失联后只向健康节点分配
 节点维护	节点重注册	原节点重新注册后可用且清理后额度归零	fleet	失联后只向健康节点分配
-调度	同池压实	新单优先选择已有负载的节点	scheduling	同池优先压实已有节点
+调度	同池压实	第二个 API 在新节点入池前启动，入池后新单优先选择已有负载的新节点	scheduling	同池优先压实已有节点
 调度	CPU 预留	保留一半 CPU 后新单改选空节点	scheduling	同池优先压实已有节点
 调度	分片一致性	互换分片后另一副本仍选择同一分片	scheduling	分片互换后另一 API
 调度	跨片回退	目标分片排空后新单落到其他分片	scheduling	分片互换后另一 API
@@ -124,4 +124,40 @@ SSH 纳管	隧道重连	重建后自动重连并恢复原检查点和文件	ssh-
 缩零唤醒	到期处理	空闲或租约到期后按策略深停或释放	shallow	浅休眠的空闲与租期
 缩零唤醒	冻结释放	直接释放后回收工作盘和额度	shallow	直接释放浅休眠实例
 索引	心跳变化	单测验证节点迁移、过期与重建	scheduler-index	heartbeat_move_expire_and_rebuild ... ok
-索引	压力计算	单测验证只减少超卖余量	scheduler-index	pressure_reduces_only_headroom ... ok
+索引	压力计算	单测验证只减少超卖余量	scheduler-index	pressure_reduces_only_local_resource_headroom ... ok
+压力策略	分池配置	验证默认阈值、部分更新、错误参数和普通用户权限	pool-pressure	节点池策略默认值、校验、部分更新、权限
+压力策略	运营台	管理端更改独立 CPU、内存、磁盘倍率和迁移策略并查看节点开销	pool-policy-web	内存压力策略与节点成本
+压力策略	观测缺失	拒绝缺失或过期的新格式观测，优先保护宿主	pressure-admission	缺失或陈旧观测拒绝
+压力策略	安全底线	观察和关闭模式下仍保护新增、扩容与唤醒	pressure-admission	观察与关闭模式安全线
+压力策略	预测耗尽	连续下降才触发预测并结合检查点交接尾时延	rust-test	predict_only_sustained_growth_and_account_for_tail_latency ... ok
+压力策略	回落迟滞	升压后降到解除线以下才允许恢复正常调度	rust-test	stages_and_recovery_latch ... ok
+压力策略	层级压力	核对父级余量、内存事件、PSI 和计数器重置	rust-test	ancestor_headroom_psi_events_and_counter_reset ... ok
+压力策略	物理保留	超卖不放大紧急保留量或 cgroup 边界	scheduler-index	emergency_reserve_and_cgroup_limit_survive_overcommit ... ok
+压力策略	迁入保护	禁止陈旧、未知和压力节点接收迁入	scheduler-index	stale_unknown_or_stressed_nodes_cannot_receive_migrations ... ok
+压力策略	磁盘预算	密封副本与并发捕获空间独立预留	rust-test	reserve_retains_parallel_peak_and_each_sealed_copy ... ok
+内存保护	观察和关闭	用户实例和预热空位不主动暂停或移除	pressure-guard	观察和关闭模式保留空闲用户会话和预热空位
+内存保护	预热疏散	回收预热空位，不重新补池或影响已交付任务	pressure-guard	停调回收预热空位并抑制下一轮补池
+内存保护	紧急水位	紧急事件告警，禁止新增检查点	pressure-guard	96% 紧急压力产生新告警
+内存保护	单机降级	无目标只暂停授权且空闲的会话，保留受保护任务	pressure-guard	单节点无迁移目标时完整暂停并恢复文件和内存
+内存保护	实例硬限制	授权范围内扩容，到顶和固定规格告警，回落自动解除	sandbox-memory-limit	单沙箱内存扩容、到顶告警、固定规格保护和恢复
+压力迁移	同机拒绝	相同宿主身份的两个 Worker 不互迁	pressure-migration	同宿主真实身份
+压力迁移	预留失败	预留写入失败时源端仍可用	pressure-migration	预留写入故障
+压力迁移	峰值占用	预留耗尽拒绝迁入，过期后同 ID 交接保持 Python 状态和工作盘	pressure-migration	预留占满时保护源端
+压力迁移	防止回迁	冷却期禁止回迁，运行配额和区间不重复	pressure-migration	冷却期无回迁
+压力迁移	过期	暂停后撤销目标预留，源端可恢复	pressure-migration	完整暂停后预留过期
+压力迁移	事务失败	模拟路由交接事务回滚后无双写、内存文件延续	pressure-migration	目标路由交接事务回滚
+压力迁移	对象存储故障	拒绝清单上传后使用本地密封副本恢复	pressure-migration	MinIO 拒绝发布完整快照清单
+压力迁移	并发写入	预检期间用户写入保留且中止本次迁移	pressure-migration	存储探测中用户抢先写入
+压力迁移	并发删除	预检期间允许删除，旧任务不得复活会话	pressure-migration	存储探测中用户抢先删除
+压力迁移	策略变更	预检期间切换观察模式，撤销未执行的交接	pressure-migration	存储探测中管理员关闭自动迁移
+压力迁移	真实水位	父级 cgroup 逐步施压，观察模式无自动迁移	pressure-live	真实内存占用进入回收、停调、迁移区间
+压力迁移	双向恢复	同机双 Worker 真实压力下双向交接，检验内存文件与计量	pressure-live	单机双 Worker，客户端探测停顿及迁移总耗时
+压力迁移	突发与危急暂停	突增告警且冷却中实例仍可在危急水位完整暂停后恢复	pressure-live	真实突增保留紧急余量且告警
+压力迁移	双机验收	两台独立宿主施加真实压力，逐轮校验交接、占用、时延和状态	pressure-physical	跨机压力迁移，客户端探测停顿及迁移总耗时
+智能休眠	重复唤醒	近期快速唤醒推迟再次冻结，保留原闲置时钟	sleep-policy	两次真实快速唤醒后避免立即重复冻结
+智能休眠	后台作业	保持受保护的后台任务直到租期截止	sleep-policy	受保护后台任务跳过空闲回收
+同模板共享	只读映射	验证只读资产至少节省九成重复映射，同模板与 Fork 分离匿名堆和私有写入	share-v19	PASS share-v19
+密度	空闲一小时	8 核 32 GiB 上 200 个空闲 Python 实例完整一小时未丢心跳无 OOM，增量低于 30 MiB	resource-density	PASS density idle 200 60 min
+密度	轻载一小时	8 核 32 GiB 上 100 个固定轻载 Python 实例完整一小时未丢心跳无 OOM	resource-density	PASS density light 100 60 min
+压力迁移	提交后恢复失败	注入目标运行时拒绝恢复，核对唯一归属已转移、无运行副本且重连状态完整	pressure-migration	交接提交后目标恢复失败
+内存保护	固定规格回收	在单节点注入回收水位，真实回收至少 32 MiB 干净页并在管理端核对	pressure-guard	73% 固定规格空闲实例自动回收干净缓存

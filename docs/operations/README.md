@@ -34,6 +34,8 @@ Compare peak CPU, memory, disk and slots with pool thresholds. Allow for one wor
 
 Investigate available memory below 10%, root free space below 5% or node space below 768 MiB. Check volume and checkpoint mounts separately. Reduce prewarming, add workers or expand storage. Preserve active checkpoint chains.
 
+When a node reports memory pressure, use [Memory pressure and stateful migration](../pressure-management.md) to check thresholds, idle candidates, destination reservations and final ownership. A connection may drop during restore. Check command results before retrying.
+
 ## Safe maintenance
 
 1. Follow the [scheduling API examples](../scheduling.md) as administrator. Probe the pool, verify spare capacity, inventory volumes and snapshots and read the current revision.

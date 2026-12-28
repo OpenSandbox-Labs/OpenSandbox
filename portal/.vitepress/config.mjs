@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitepress'
+import { readFileSync } from 'node:fs'
 import sidebar from './navigation.json'
 
+// 文档和发布物共用运行时版本，避免导航跨版本后仍显示旧标签。
+const version = 'v' + readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8')
+  .match(/^version = "([0-9.]+)"/m)[1]
 const repo = 'https://github.com/OpenSandbox-Labs/OpenSandbox'
 function locale(zh) {
   const root = zh ? '/zh/' : '/'
@@ -17,9 +21,13 @@ function locale(zh) {
         { text: zh ? '技术文档' : 'Architecture', link: root + 'architecture/' },
         { text: zh ? '运维' : 'Operations', link: root + 'operations/' },
         {
-          text: 'v1.2',
+          text: version,
           items: [
-            { text: zh ? 'v1.2 · 当前版本' : 'v1.2 · Current', link: root },
+            { text: version + (zh ? ' · 当前版本' : ' · Current'), link: root },
+            {
+              text: zh ? 'v1.8.0 · 归档' : 'v1.8.0 · Archive',
+              link: repo + '/tree/v1.8.0/docs' + (zh ? '/README.zh-CN.md' : ''),
+            },
             {
               text: zh ? 'v1.1 · 归档' : 'v1.1 · Archive',
               link: repo + '/tree/v1.1/docs' + (zh ? '/README.zh-CN.md' : ''),

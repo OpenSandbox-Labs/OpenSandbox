@@ -43,6 +43,7 @@ mod outbound;
 mod placement;
 mod pools;
 mod port_grants;
+mod pressure;
 mod prewarm;
 mod quota;
 mod recovery;

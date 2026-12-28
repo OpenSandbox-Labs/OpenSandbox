@@ -13,6 +13,7 @@ use std::{
 
 #[path = "shallow.rs"]
 mod shallow;
+mod sleep;
 
 pub fn elapsed(start: Instant) -> i32 {
     start.elapsed().as_millis().min(i32::MAX as u128) as i32
@@ -54,6 +55,10 @@ impl Worker {
         };
         let queue_ms = elapsed(queued);
         let mut s = self.st.get(&j.team, &j.sid).await?;
+        // 迁入的会话此时仍属于源端。仅允许持内部签名和未过期目标预留的指定操作。
+        if j.admin && matches!(j.op.as_str(), "pressure_prepare" | "pressure_accept") {
+            return self.receive_pressure(s, j).await;
+        }
         if s.node != self.st.node {
             return Err(Fault::absent());
         }
@@ -77,19 +82,24 @@ impl Worker {
                 return Err(Fault::conflict("排空策略已变化"));
             }
             // 异步命令、代码单元和终端作业在首次响应后仍可运行。批量排空只能暂停真正空闲的实例。
-            if j.op == "pause" && s.state == "running" && !s.light_sleep {
-                let id = s.id.clone();
-                let activity =
-                    Self::guest_result(self.io(move |e| e.rpc(&id, &json!({"op":"busy"}))).await?)?;
-                if activity["busy"] == true {
-                    return Ok(s.detail(true));
-                }
+            if j.op == "pause" && s.state == "running" && self.sleep_blocked(&s, true).await? {
+                return Ok(s.detail(true));
             }
         }
         // 预热任务从未签发租户令牌。清理请求迟到时必须再次确认，不能删除已交付的会话。
         if j.op == "discard_warm" {
             if s.cfg.warm.is_some() && s.state == "warm" {
-                self.kill(&mut s, "prewarm_discard", rid).await?;
+                let action = if s
+                    .cfg
+                    .warm
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("pressure-"))
+                {
+                    "prewarm_pressure"
+                } else {
+                    "prewarm_discard"
+                };
+                self.kill(&mut s, action, rid).await?;
             }
             return Ok(V::Null);
         }
@@ -529,7 +539,10 @@ impl Worker {
         s.disk_paused = false;
         s.light_sleep = false;
         // 后台检查点与分叉快照都只临时暂停源实例，恢复耗时不能延长租约。
-        if !matches!(action, "checkpoint_resume" | "snapshot_resume") {
+        if !matches!(
+            action,
+            "checkpoint_resume" | "snapshot_resume" | "pressure_resume"
+        ) {
             s.last = now();
             s.deadline = s.last + timeout.unwrap_or(s.cfg.timeout) as f64;
         }
@@ -599,7 +612,7 @@ impl Worker {
         } else {
             stats.memory_bytes * 2
         };
-        let _space = self.reserve_space(memory + stats.disk_bytes + 96 * MIB)?;
+        let _space = self.reserve_space(memory + stats.disk_bytes + CAPTURE_OVERHEAD)?;
         // 快照只保存应用状态。外部连接和宿主管道不得进入检查点。
         self.streams.close(&s.id, None).await;
         s.captured = Some(stats);
@@ -873,24 +886,21 @@ impl Worker {
         } else if matches!(&*s.state, "failed" | "paused" | "interrupted") && now() >= s.expires {
             self.kill(s, "expired", rid).await
         } else if s.state == "running" && s.cfg.auto_pause {
-            // 仅空闲回收检查后台任务。手动暂停、截止时间和资源回收始终优先，不允许无限续租。
-            if !s.light_sleep && now() < s.deadline && self.streams.active(&s.id).await {
-                s.last = now();
-                return self.st.save(s, "running", "", rid, 0).await;
-            }
+            // 活动只更新空闲起点，不延长租期。后台探测与历史查询均可能跨过硬截止。
             if !s.light_sleep && now() < s.deadline {
-                let id = s.id.clone();
-                let status = self.io(move |e| e.rpc(&id, &json!({"op":"busy"}))).await?;
-                if (status["code"] == true || s.cfg.protect_background && status["busy"] == true)
-                    && now() < s.deadline
-                {
+                if self.sleep_blocked(s, s.cfg.protect_background).await? && now() < s.deadline {
                     s.last = now();
                     return self.st.save(s, "running", "", rid, 0).await;
                 }
-                // 后台与流量保护在两段策略中一致。慢探测已经越过长阈值或租期时直接深停。
-                let t = now();
-                if s.cfg.light_idle > 0 && t < s.deadline && t < s.last + s.cfg.idle as f64 {
-                    return self.switch_light(s, true, None, rid).await;
+                let deep = s.deadline.min(s.last + s.cfg.idle as f64);
+                if s.cfg.light_idle > 0 && now() < deep {
+                    let defer = self.defer_light(s).await?;
+                    if now() < deep {
+                        if defer {
+                            return Ok(());
+                        }
+                        return self.switch_light(s, true, None, rid).await;
+                    }
                 }
             }
             self.pause(

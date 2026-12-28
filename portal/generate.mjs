@@ -162,6 +162,14 @@ for (const zh of [false, true]) {
       .join('')
       .replace(/^!\[([^\]]+)\]\((\/[\w.-]+\.svg)\)$/gm, '[![$1]($2)]($2)')
     fs.mkdirSync('generated' + path.dirname(route), { recursive: true })
+    // 全文复制保留所有 SDK 标签内的源代码，去掉阅读器语法，链接在站外也可打开。
+    if (route.startsWith(prefix + 'manual/')) {
+      const copy = body.replace(/^::: *(?:code-group)? *\n/gm, '')
+        .replace(/^(```\w+) \[[^\n]*\]$/gm, '$1')
+        .replace(/(\]\()\/(?!\/)/g, '$1https://opensandbox-labs.github.io/OpenSandbox/docs/')
+      fs.mkdirSync('generated/public/markdown' + path.dirname(route), { recursive: true })
+      fs.writeFileSync('generated/public/markdown' + route + '.txt', copy)
+    }
     const meta = '---\nsource: ' + JSON.stringify(file) + '\n'
     fs.writeFileSync(
       'generated' + route,

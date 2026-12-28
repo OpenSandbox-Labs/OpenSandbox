@@ -22,6 +22,34 @@ mod prefetch;
 mod seed;
 mod transparent;
 
+// 只有平台校验过的只读应用层可以保留目录项，工作盘、热挂载和用户卷必须及时释放句柄。
+fn bind_cache(mount: &V, assets: bool) -> &'static str {
+    if assets
+        && matches!(mount["destination"].as_str(), Some("/app" | "/deps"))
+        && mount["options"]
+            .as_array()
+            .is_some_and(|opts| opts.iter().any(|v| v == "ro") && !opts.iter().any(|v| v == "rw"))
+    {
+        "dcache=64"
+    } else {
+        "dcache=0"
+    }
+}
+
+#[test]
+fn only_immutable_template_binds_keep_entries() {
+    let mut m = json!({"destination":"/app","options":["rbind","ro"]});
+    assert_eq!(bind_cache(&m, false), "dcache=0");
+    assert_eq!(bind_cache(&m, true), "dcache=64");
+    m["destination"] = json!("/deps");
+    assert_eq!(bind_cache(&m, true), "dcache=64");
+    m["options"] = json!(["rbind", "rw"]);
+    assert_eq!(bind_cache(&m, true), "dcache=0");
+    m["destination"] = json!("/mnt/live");
+    m["options"] = json!(["rbind", "ro"]);
+    assert_eq!(bind_cache(&m, true), "dcache=0");
+}
+
 // 首次动态启用时给新命令传递与启动时相同的代理参数。
 pub(crate) const PROXY_ENV: [&str; 13] = [
     "OPENSANDBOX_OUTBOUND=1",
@@ -504,19 +532,22 @@ impl Engine {
             process["capabilities"] = json!({"bounding":["CAP_SETUID"],"permitted":["CAP_SETUID"],"effective":["CAP_SETUID"],"inheritable":["CAP_SETUID"],"ambient":["CAP_SETUID"]});
         }
         transparent::attach(&bundle, &c.network, &mut spec)?;
-        // runsc 默认按挂载维护缓存。只读镜像可以缓存解释器和库的目录项；
-        // 工作盘和所有绑定挂载仍须在关掉最后一个业务句柄后立即释放引用。
+        // 同模板与 Fork 已复用只读文件页。小型目录缓存减少重复查找，不缓存客体写入。
+        // 旧镜像没有标记，恢复检查点时必须沿用当时的挂载参数。
         if channel {
+            let cache_assets = c.artifact.is_some()
+                && image
+                    .join(".opensandbox-asset-cache-v1")
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file());
             spec["process"]["args"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!("channel-v1"));
             for mount in spec["mounts"].as_array_mut().unwrap() {
                 if mount["type"] == "bind" {
-                    mount["options"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(json!("dcache=0"));
+                    let cache = bind_cache(mount, cache_assets);
+                    mount["options"].as_array_mut().unwrap().push(json!(cache));
                 }
             }
         }
