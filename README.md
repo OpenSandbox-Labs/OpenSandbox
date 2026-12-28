@@ -54,10 +54,10 @@ Run `sudo opensandbox-release admin` on the server. Open the private link, creat
 
 ## Run a task with E2B
 
-In an empty directory with Bash and Node.js 22+, run the following. It writes a file, counts its lines and prints `count=3`, then releases the sandbox.
+In an empty directory with Bash and Node.js 22.19 or later, run the following. It writes a file, counts its lines and prints `count=3`, then releases the sandbox.
 
 ```bash
-npm install e2b@2.55.0
+npm install --prefix . --ignore-scripts --save-exact e2b@2.68.0
 read -rsp 'Workspace API key: ' E2B_API_KEY && echo
 E2B_API_KEY="$E2B_API_KEY" node --input-type=module <<'JS'
 import { Sandbox } from 'e2b'
@@ -91,21 +91,25 @@ The Rust control plane schedules sessions across workers. Each worker runs gViso
 
 ![Median time to verified command output](site/benchmark.svg)
 
-Each row covers 100 serial trials on the same eight-core Linux host. Times are in milliseconds. Except for creation alone and both pause modes, the clock stops after verifying the first command's output. Native `firstCommand` takes one request, E2B takes two. Pool preparation and image transfer are excluded.
+The v1.8 results use the published Worker and its matching image. Each version ran 100 serial trials per path at different times on the same shared Linux host with eight logical CPUs. Times are in milliseconds. Except for creation alone and both pause modes, the clock stops after verifying the first command's output. Native `firstCommand` takes one request, E2B takes two. Pool preparation and image transfer are excluded.
 
 | Operation | v1.7 P50 | v1.8 P50 | v1.8 P95 |
 | --- | ---: | ---: | ---: |
-| Warm create, API return | 43.94 | 9.91 | 14.31 |
-| Warm + native first command | 94.93 | 26.75 | 66.86 |
-| Warm + E2B first command | 141.90 | 41.43 | 65.17 |
-| Cold start, cached image | 388.98 | 140.03 | 172.40 |
-| Live Fork, one child | 707.96 | 233.21 | 297.61 |
-| Full pause | 126.43 | 64.94 | 76.06 |
-| Full restore | 363.94 | 174.26 | 235.76 |
-| Light sleep | 21.23 | 6.59 | 9.80 |
-| Wake from light sleep | 97.12 | 24.62 | 65.61 |
+| Warm create, API return | 43.94 | 11.87 | 21.05 |
+| Warm + native first command | 94.93 | 28.82 | 55.96 |
+| Warm + E2B first command | 141.90 | 42.94 | 63.61 |
+| Cold start, cached image | 388.98 | 167.59 | 231.29 |
+| Live Fork, one child | 707.96 | 260.65 | 343.20 |
+| Full pause | 126.43 | 56.16 | 82.05 |
+| Full restore | 363.94 | 209.99 | 275.25 |
+| Light sleep | 21.23 | 8.27 | 19.51 |
+| Wake from light sleep | 97.12 | 32.74 | 60.14 |
 
-[Method, P99 and targets](docs/benchmarks.md) · [v1.8 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
+The first package run met 7/8 P50 goals. Full restore took 209.99 ms against a goal below 200 ms. The [interleaved and clean-install runs](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/comparison-v1.8.0.json) met 6/8 and 8/8 goals, with restore times of 233.25 and 192.73 ms respectively.
+
+This release used the runtime performance criteria. The full checklist has 1,267 verified items out of 1,325. The [58 outstanding checks](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.md) include 72-hour availability and physical host failover.
+
+[Method, P99 and targets](docs/benchmarks.md) · [Package samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/installed-v1.8.0.json) · [Source build samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
 
 [Density and state costs](docs/benchmarks.md) cover four workloads, light sleep, full checkpoints and a ten-way fork. The largest tested Python group held 24 sessions for 60 seconds. The next tier exceeded the configured memory budget.
 

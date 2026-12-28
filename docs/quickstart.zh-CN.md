@@ -43,16 +43,14 @@ sudo opensandbox-release admin
 
 ## 运行 SDK 示例
 
-使用初始化时的工作区密钥，或在 **API Keys** 中创建具备元数据读取、生命周期管理、执行和文件读写权限的工作区密钥。在本机空目录中使用 Git、Bash 和 Node.js 22 或更高版本执行。
+使用初始化时的工作区密钥，或在 **API Keys** 中创建具备元数据读取、生命周期管理、执行和文件读写权限的工作区密钥。在本机空目录中使用 curl、Bash 和 Node.js 22.19 或更高版本执行。
 
 ```bash
-git clone --branch v1.8.0 --depth 1 https://github.com/OpenSandbox-Labs/OpenSandbox.git
-cd OpenSandbox
-npm ci --prefix tests --ignore-scripts
+npm install --prefix . --ignore-scripts --save-exact @e2b/code-interpreter@2.9.1 e2b@2.68.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/tests/quickstart.mjs -o quickstart.mjs
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 read -rsp '工作区 API Key：' E2B_API_KEY && echo
-export E2B_API_KEY
-node tests/quickstart.mjs
+E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs
 unset E2B_API_KEY
 ```
 

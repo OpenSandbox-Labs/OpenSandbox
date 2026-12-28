@@ -6,29 +6,52 @@
 
 We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (Intel(R) Xeon(R) 6982P-C) and 30.4 GiB RAM. Each release used its own locally cached image, a 0.5 vCPU template and gVisor systrap. The client used Node.js v22.22.0 and E2B Code Interpreter 2.8.3. Host load can vary. The P50 targets apply to this test profile.
 
-| Operation (ms) | v1.7 P50 | v1.8 P50 | P95 | P99 | Target | Result |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Warm create, API return | 43.94 | 9.91 | 14.31 | 16.31 | &lt; 20 | Met |
-| Warm + native first command | 94.93 | 26.75 | 66.86 | 72.49 | &lt; 50 | Met |
-| Warm + E2B first command | 141.90 | 41.43 | 65.17 | 89.38 | &lt; 50 | Met |
-| Cold start, cached image | 388.98 | 140.03 | 172.40 | 179.80 | &lt; 200 | Met |
-| Live Fork, one child | 707.96 | 233.21 | 297.61 | 333.86 | &lt; 300 | Met |
-| Full pause | 126.43 | 64.94 | 76.06 | 80.29 | &lt; 80 | Met |
-| Full restore | 363.94 | 174.26 | 235.76 | 255.82 | &lt; 200 | Met |
-| Light sleep | 21.23 | 6.59 | 9.80 | 15.39 | &lt; 10 | Met |
-| Wake from light sleep | 97.12 | 24.62 | 65.61 | 79.32 | &lt; 50 | Met |
+**The first run with the published Worker met 7/8 P50 targets.** Full restore took 209.99 ms from connect to verified output, above the 200 ms goal. The source build measured 174.26 ms at a different time and met all eight goals. All 800 functional checks passed in each run. The extra E2B warm command measurement shares trials with warm creation.
 
-Creation alone stops at API return. Both pause modes include a state read. All other rows include a verified first command. We time native and E2B first commands separately. Image transfer, pool preparation and 175.8 seconds of quota waits between rounds are outside individual requests. All 700 lifecycle checks and 100 native commands passed their functional assertions. During development, five groups hit rate limits in round 18. The [data file](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) preserves that run and its retest under `diagnostics.quota`.
+| Operation (ms) | v1.7 P50 | Source P50 | Package P50 | Package P95 | Package P99 | P50 goal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Warm create, API return | 43.94 | 9.91 | 11.87 | 21.05 | 25.38 | &lt; 20 |
+| Warm + native first command | 94.93 | 26.75 | 28.82 | 55.96 | 65.52 | &lt; 50 |
+| Warm + E2B first command | 141.90 | 41.43 | 42.94 | 63.61 | 68.76 | — |
+| Cold start, cached image | 388.98 | 140.03 | 167.59 | 231.29 | 244.79 | &lt; 200 |
+| Live Fork, one child | 707.96 | 233.21 | 260.65 | 343.20 | 364.37 | &lt; 300 |
+| Full pause | 126.43 | 64.94 | 56.16 | 82.05 | 96.56 | &lt; 80 |
+| Full restore | 363.94 | 174.26 | 209.99 | 275.25 | 297.51 | &lt; 200 |
+| Light sleep | 21.23 | 6.59 | 8.27 | 19.51 | 24.33 | &lt; 10 |
+| Wake from light sleep | 97.12 | 24.62 | 32.74 | 60.14 | 76.93 | &lt; 50 |
+
+Warm creation ends at API return. Both pause modes include a state read. All other timings include verifying the first command output. Each run includes 700 lifecycle checks and 100 native first commands. Image transfer, warm pool preparation and quota waits between rounds are excluded. Quota waits totaled 175.8 seconds for the [source build](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and 157.4 seconds for the [package](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/installed-v1.8.0.json). The source report also preserves five groups that hit rate limits in round 18 during development and their retest under `diagnostics.quota`.
+
+This release used the runtime performance criteria. The full checklist has 1,267 verified items out of 1,325. The [58 outstanding checks](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.md) include 72-hour availability and physical host failover.
+
+### Repeating the package test
+
+Times varied across runs on the same host. We alternated the source build and package in ten batches of ten rounds per build. Each used the same working directory, gVisor and control helper with its own Worker and cached image. We then followed the package instructions below in a clean checkout for another 100 rounds. All 800 functional checks passed in each of the three runs.
+
+| Operation (P50, ms) | Interleaved source | Interleaved package | Clean install |
+| --- | ---: | ---: | ---: |
+| Warm create, API return | 15.18 | 14.62 | 10.71 |
+| Warm + native first command | 35.83 | 34.71 | 43.46 |
+| Warm + E2B first command | 39.04 | 39.41 | 42.47 |
+| Cold start, cached image | 204.40 | 194.67 | 145.08 |
+| Live Fork, one child | 289.40 | 294.18 | 257.57 |
+| Full pause | 52.33 | 53.00 | 57.54 |
+| Full restore | 242.68 | 233.25 | 192.73 |
+| Light sleep | 10.47 | 10.01 | 7.01 |
+| Wake from light sleep | 27.63 | 28.40 | 37.94 |
+| P50 targets met | 5/8 | 6/8 | 8/8 |
+
+Full restore took 233.25 ms for the package and 242.68 ms for the source build in the interleaved run. The gap observed in the separate runs did not hold consistently. After a clean install, the same package measured 192.73 ms for full restore and 584.42 ms for a three-way Fork over six trials. Other workloads shared the host, so the timings cannot be attributed to packaging alone. [Interleaved and clean-install samples](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/comparison-v1.8.0.json) include timestamps, CPU pressure and the individual results.
 
 ### Fork and pause
 
-Server-side medians for one live Fork were 55 ms to capture, 126 ms to restore and 3 ms to finalize. Percentiles are not additive. In a separate six-round test, a parent held 32 MiB of Python data. Median time until all three children returned verified command results changed from 921.98 ms on v1.7 to 544.71 ms on v1.8. We checked memory and file writes independently in every branch and the parent. See [how Fork works](implementation/runtime.md#fork-from-a-running-session).
+For the source build, server-side medians for one live Fork were 55 ms to capture, 126 ms to restore and 3 ms to finalize. Percentiles are not additive. In a separate six-round test, a parent held 32 MiB of Python data. Median time until all three children returned verified command results changed from 921.98 ms on v1.7 to 544.71 ms for the v1.8 source build and 687.15 ms for the v1.8 package. We checked memory and file writes independently in every branch and the parent. See [how Fork works](implementation/runtime.md#fork-from-a-running-session).
 
 To investigate the full-pause regression, we paused immediately after the first command 16 times per release. Medians were 74.49 ms on v1.6 and 106.23 ms on v1.7. Letting the v1.7 instance idle for 140 ms before starting the timer reduced the median to 75.36 ms. Separate tracing found cgroup CPU throttling in all eight full pauses on v1.7. Available CPU time contributed to checkpoint latency. The idle delay was confined to this diagnostic control.
 
 ### Interleaved comparison
 
-The 100-round runs took place at different times. To compare under similar host conditions, we also ran v1.7, v1.8, v1.8 and v1.7 in that order twice, with six rounds per batch. The table shows P50 over 24 rounds per version. See `comparison` in the [v1.8 data](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and the [v1.7 historical baseline](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json).
+The v1.7 baseline and the v1.8 source build ran at different times. To compare under similar host conditions, we also ran v1.7, v1.8, v1.8 and v1.7 in that order twice, with six rounds per batch. The table shows P50 over 24 rounds per version. See `comparison` in the [v1.8 data](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) and the [v1.7 historical baseline](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json).
 
 | Operation (ms) | v1.7 | v1.8 |
 | --- | ---: | ---: |
@@ -51,6 +74,26 @@ We used 4 or 26 running sandboxes across two workspaces and sent batches of 10, 
 | 26 | 100 | 100 | 0 | 0 | 333.29 |
 
 ## Reproduce the measurements
+
+To test the published Worker, start with a clean `v1.8.0` checkout on a dedicated Ubuntu 24.04 amd64 host with Docker Compose, Node.js 22, curl, libpython3.12 and umoci. From the repository root, run the following as root to verify the Worker, unpack its OCI image and start test dependencies.
+
+```bash
+set -eu
+archive=opensandbox-worker-linux-amd64.tar.gz
+curl -fL --retry 3 -o "$archive" "https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/$archive"
+echo "855866ec0d9238737f3eea268a452269901126da54cb55a3b42178878c7c3bbe  $archive" | sha256sum -c -
+tar -xzf "$archive" --wildcards .cache/runsc .cache/runsc-control .cache/image '.cache/oci/*' target/debug/opensandbox
+image=$(cat .cache/image)
+mkdir -p .cache/images
+umoci unpack --image "$PWD/.cache/oci/$image:runtime" .cache/benchmark-bundle
+mv .cache/benchmark-bundle/rootfs ".cache/images/$image"
+npm ci --prefix tests --ignore-scripts
+bash deploy/deps.sh up
+```
+
+Keep the published permissions on `.cache/runsc` (0755) so the unprivileged runtime can execute it. This benchmark uses the v1.8.0 test lockfile for comparison. For a new client, follow the [quickstart](quickstart.md).
+
+Continue with the commands starting at `SAMPLES=100` below. The first three suites cover the lifecycle, the native first command and a three-way Fork.
 
 For a v1.8 source build, use a dedicated Ubuntu 24.04 amd64 test checkout. Prepare the dependencies and start PostgreSQL and Redis. The test harness launches `target/debug/opensandbox`, so the last command replaces that executable with the release build. Building the gVisor control program requires Go 1.26.3 or later. The prebuilt Worker already includes it.
 
