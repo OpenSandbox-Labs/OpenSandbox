@@ -90,4 +90,4 @@ Expect **count=3**. The [E2B test](../../tests/quickstart.mjs) checks files, she
 
 - Stop writes and back up PostgreSQL, state, artifact credentials and object data together. Test restoration before upgrading. Single-host volumes cannot survive host loss on their own.
 - Start with one pool. Reserve spare capacity and test drain and restore with compatible workers, shared storage and the same protected recovery key. External mounts and node-local inputs exclude sessions from migration. Work since the selected checkpoint can be lost.
-- Check metrics and alert delivery, then repeat the SDK test. Halt expansion on errors. Validate [failover](../ha.md) and [endurance](../endurance.md) separately before claiming cross-host availability.
+- Check metrics and alert delivery, then repeat the SDK test. Halt expansion on errors. Verify cross-host availability with a [failover drill](../ha.md). Run the [load test](../endurance.md) separately if you need concurrency measurements.

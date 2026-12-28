@@ -37,7 +37,8 @@ Start with the [Docker Compose quickstart](quickstart.md). See [Compose configur
 | Where are credentials injected? | [Network modes, egress and credentials](networking.md) |
 | How do I investigate a running sandbox? | [Live diagnostics](diagnostics.md) · [Incident checks](troubleshooting/README.md) |
 | What survives a failure? | [Incremental checkpoints and garbage collection](incremental.md) · [API replicas and database failover](ha.md) |
-| How do I verify a release? | [Acceptance checklist](../tests/release/README.md) · [Endurance workload](endurance.md) |
+| How do I verify a release? | [Acceptance checklist](../tests/release/README.md) |
+| How do I test concurrent requests? | [Workload and thresholds](endurance.md) |
 
 ## Reproduce a result
 

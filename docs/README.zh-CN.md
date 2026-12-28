@@ -37,7 +37,8 @@ OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境
 | 出站凭证在哪里注入？ | [网络模式、出站策略与凭证](networking.zh-CN.md) |
 | 如何排查运行中的沙箱？ | [实时诊断](diagnostics.zh-CN.md) · [故障排查步骤](troubleshooting/README.zh-CN.md) |
 | 发生故障后能恢复哪些数据？ | [增量检查点与垃圾回收](incremental.zh-CN.md) · [API 多副本与数据库切换](ha.zh-CN.md) |
-| 如何验证一个发布版本？ | [验收清单](../tests/release/README.zh-CN.md) · [长稳测试](endurance.zh-CN.md) |
+| 如何验证一个发布版本？ | [验收清单](../tests/release/README.zh-CN.md) |
+| 如何按需压测并发请求？ | [并发负载与阈值](endurance.zh-CN.md) |
 
 ## 复现与反馈
 

@@ -2,7 +2,7 @@
 
 [返回首页](../../README.zh-CN.md) · [English](README.md)
 
-[控制台和内置手册](../../docs/quickstart.zh-CN.md)在浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。
+[控制台](../../docs/quickstart.zh-CN.md)在浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。用户手册链接打开对应语言的官网文档。
 
 每行 TSV 定义一项验收条件，按文件名划分模块。五列以制表符分隔，依次为子模块、功能点、操作与预期结果、测试阶段和必需的日志文本。中文清单用于桌面验收。一个场景可验证多项条件。
 
@@ -35,7 +35,6 @@ node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 | 恢复 | tests/worker-takeover.sh、tests/auto-takeover.sh、tests/worker-artifacts.sh |
 | 高可用 | tests/ha.sh、tests/redis-sentinel.sh、tests/event-shards-fdw.sh |
 | 开发者工具 | tests/accept.sh manual、tests/vscode-host.cjs |
-| 长时间并发 | [负载与阈值](../../docs/endurance.zh-CN.md) |
 
 前置条件见[沙箱运维](../../docs/platform.zh-CN.md)。同机双 Worker 测试不能验证物理主机故障。在线垃圾回收测试使用真实 PostgreSQL 和 MinIO，将测试时钟快进 25 小时。生产 CLI 始终使用系统时钟。SMTP 回环测试无法证明公网邮件投递成功。
 

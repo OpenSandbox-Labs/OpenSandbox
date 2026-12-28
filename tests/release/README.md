@@ -2,7 +2,7 @@
 
 [Home](../../README.md) · [简体中文](README.zh-CN.md)
 
-The [console and built-in manual](../../docs/quickstart.md) default to Simplified Chinese for Chinese browser locales and English otherwise. A manual selection overrides this default.
+The [console](../../docs/quickstart.md) defaults to Simplified Chinese for Chinese browser locales and English otherwise. The user guide opens the documentation site in the selected language.
 
 Each TSV row defines one acceptance criterion. The filename groups criteria by module. The five tab-separated columns are submodule, feature, action and expected result, test stage, and required log text. The Chinese checklist is designed for desktop acceptance. A suite may exercise several criteria in one scenario.
 
@@ -35,7 +35,6 @@ Open the resulting HTML locally to filter by module, text, or unresolved results
 | Recovery | tests/worker-takeover.sh, tests/auto-takeover.sh, tests/worker-artifacts.sh |
 | High availability | tests/ha.sh, tests/redis-sentinel.sh, tests/event-shards-fdw.sh |
 | Developer tools | tests/accept.sh manual, tests/vscode-host.cjs |
-| Endurance | [Workload and thresholds](../../docs/endurance.md) |
 
 See [fleet operations](../../docs/platform.md) for prerequisites. A same-host two-worker test cannot certify a physical host outage. The online GC test uses real PostgreSQL and MinIO with a test clock advanced by 25 hours. The production CLI always uses the system clock. SMTP loopback tests do not certify public email delivery.
 
