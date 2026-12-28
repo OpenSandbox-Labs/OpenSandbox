@@ -72,6 +72,2568 @@
     "cacheBytes": 67108864,
     "before": 91582464,
     "after": 36372480,
-    "reported": 55218176
+    "reported": 55218176,
+    "shape": {
+      "cpuCount": 0.25,
+      "memoryMB": 256,
+      "diskSizeMB": 64
+    },
+    "cycles": [
+      {
+        "payloadMiB": 1,
+        "runningBytes": 30953472,
+        "pausedBytes": 30949376,
+        "snapshotBytes": 0,
+        "pauseMs": 18,
+        "firstResultMs": 34
+      },
+      {
+        "payloadMiB": 1,
+        "runningBytes": 30961664,
+        "pausedBytes": 0,
+        "snapshotBytes": 12759040,
+        "pauseMs": 79,
+        "firstResultMs": 449
+      },
+      {
+        "payloadMiB": 16,
+        "runningBytes": 46469120,
+        "pausedBytes": 0,
+        "snapshotBytes": 28487680,
+        "pauseMs": 222,
+        "firstResultMs": 567
+      },
+      {
+        "payloadMiB": 64,
+        "runningBytes": 96964608,
+        "pausedBytes": 0,
+        "snapshotBytes": 78815232,
+        "pauseMs": 488,
+        "firstResultMs": 720
+      }
+    ]
+  },
+  "density": {
+    "version": "v1.9.0",
+    "levels": [
+      {
+        "timeUTC": "2026-12-28T10:49:25.915Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32687374336,
+          "arch": "x64",
+          "kernel": "6.8.0-124-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "cpu": 3.13,
+        "memory": 1.38,
+        "workload": "light",
+        "count": 100,
+        "holdMs": 35042,
+        "passed": true,
+        "ready": 100,
+        "verified": 100,
+        "meanPhysicalBytesPerInstance": 21089116,
+        "maxMissed": 0,
+        "p95": 1066,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T10:51:08.022Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32687374336,
+          "arch": "x64",
+          "kernel": "6.8.0-124-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "cpu": 3.13,
+        "memory": 1.4,
+        "workload": "light",
+        "count": 100,
+        "passed": false,
+        "ready": 68,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": 1078,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.memoryMB"
+        ],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T10:52:09.133Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32687374336,
+          "arch": "x64",
+          "kernel": "6.8.0-124-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 3.13,
+        "memory": 2,
+        "hour": {
+          "samples": 716,
+          "bytesPerInstance": 24690115,
+          "firstOutputP95": 1018,
+          "batchSize": 4,
+          "maxGapMs": 1189,
+          "medianCpuPsi": 53.6
+        },
+        "workload": "light",
+        "count": 100,
+        "holdMs": 3600022,
+        "passed": true,
+        "ready": 100,
+        "verified": 100,
+        "meanPhysicalBytesPerInstance": 24690115,
+        "maxMissed": 0,
+        "p95": 1018,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:18:12.571Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "cpu": 6.25,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [],
+        "stage": "create",
+        "status": 409,
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:19:39.812Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "cpu": 6.25,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "passed": false,
+        "ready": 164,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": 1099,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:21:01.761Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 2,
+        "cpu": 6.25,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "passed": false,
+        "ready": 160,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": 948,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:22:51.835Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 8,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "passed": false,
+        "ready": 188,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": 1544,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:24:55.884Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 12,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "holdMs": 45059,
+        "passed": true,
+        "ready": 200,
+        "verified": 200,
+        "meanPhysicalBytesPerInstance": 25203835,
+        "maxMissed": 0,
+        "p95": 2143,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:27:30.216Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 6.25,
+        "memory": 1,
+        "workload": "idle",
+        "count": 200,
+        "passed": false,
+        "ready": 190,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": 979,
+        "hostOomKills": 0,
+        "boundary": [],
+        "stage": "create",
+        "status": 503,
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T11:31:28.012Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955772928,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 2,
+        "cpu": 8,
+        "memory": 1,
+        "hour": {
+          "samples": 713,
+          "bytesPerInstance": 25427845,
+          "firstOutputP95": 954,
+          "batchSize": 2,
+          "maxGapMs": 10540,
+          "medianCpuPsi": 68.39
+        },
+        "workload": "idle",
+        "count": 200,
+        "holdMs": 3600048,
+        "passed": true,
+        "ready": 200,
+        "verified": 200,
+        "meanPhysicalBytesPerInstance": 25427845,
+        "maxMissed": 0,
+        "p95": 954,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 4,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 4,
+        "verified": 4,
+        "meanPhysicalBytesPerInstance": 29811712,
+        "maxMissed": 0,
+        "p95": 329,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 8,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 20726272,
+        "maxMissed": 0,
+        "p95": 225,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 16,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 20405248,
+        "maxMissed": 0,
+        "p95": 220,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 24,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 24,
+        "verified": 24,
+        "meanPhysicalBytesPerInstance": 20057600,
+        "maxMissed": 0,
+        "p95": 232,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 32,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 20639104,
+        "maxMissed": 0,
+        "p95": 235,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "base",
+        "count": 40,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 4,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 4,
+        "verified": 4,
+        "meanPhysicalBytesPerInstance": 23969792,
+        "maxMissed": 0,
+        "p95": 324,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 8,
+        "holdMs": 20004,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 21031424,
+        "maxMissed": 0,
+        "p95": 327,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 16,
+        "holdMs": 20004,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 21308416,
+        "maxMissed": 0,
+        "p95": 273,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 24,
+        "holdMs": 20010,
+        "passed": true,
+        "ready": 24,
+        "verified": 24,
+        "meanPhysicalBytesPerInstance": 22715221,
+        "maxMissed": 0,
+        "p95": 279,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 32,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 21971840,
+        "maxMissed": 0,
+        "p95": 357,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "python",
+        "count": 40,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 4,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 4,
+        "verified": 4,
+        "meanPhysicalBytesPerInstance": 24212480,
+        "maxMissed": 0,
+        "p95": 324,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 8,
+        "holdMs": 20004,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 26493952,
+        "maxMissed": 0,
+        "p95": 357,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 16,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 26585856,
+        "maxMissed": 0,
+        "p95": 338,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 24,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 24,
+        "verified": 24,
+        "meanPhysicalBytesPerInstance": 26444459,
+        "maxMissed": 0,
+        "p95": 342,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 32,
+        "holdMs": 20011,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 26355328,
+        "maxMissed": 0,
+        "p95": 366,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "node",
+        "count": 40,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "browser",
+        "count": 4,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 4,
+        "verified": 4,
+        "meanPhysicalBytesPerInstance": 62937088,
+        "maxMissed": 0,
+        "p95": 575,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "browser",
+        "count": 8,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 57755136,
+        "maxMissed": 0,
+        "p95": 669,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "browser",
+        "count": 16,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 57554176,
+        "maxMissed": 0,
+        "p95": 666,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "browser",
+        "count": 24,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "mixed",
+        "count": 4,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 4,
+        "verified": 4,
+        "meanPhysicalBytesPerInstance": 37587968,
+        "maxMissed": 0,
+        "p95": 544,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "mixed",
+        "count": 8,
+        "holdMs": 20004,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 32144896,
+        "maxMissed": 0,
+        "p95": 523,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "mixed",
+        "count": 16,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 33396224,
+        "maxMissed": 0,
+        "p95": 561,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "mixed",
+        "count": 24,
+        "holdMs": 20008,
+        "passed": true,
+        "ready": 24,
+        "verified": 24,
+        "meanPhysicalBytesPerInstance": 32975360,
+        "maxMissed": 0,
+        "p95": 568,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T13:09:06.982Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 2,
+        "memory": 1.5,
+        "workload": "mixed",
+        "count": 32,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount"
+        ],
+        "shape": {
+          "cpuCount": 0.5,
+          "memoryMB": 256,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 8,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 23168512,
+        "maxMissed": 0,
+        "p95": 521,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 16,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 21371136,
+        "maxMissed": 0,
+        "p95": 408,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 32,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 20321152,
+        "maxMissed": 0,
+        "p95": 449,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 64,
+        "holdMs": 20007,
+        "passed": true,
+        "ready": 64,
+        "verified": 64,
+        "meanPhysicalBytesPerInstance": 20805568,
+        "maxMissed": 0,
+        "p95": 458,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 96,
+        "holdMs": 20028,
+        "passed": true,
+        "ready": 96,
+        "verified": 96,
+        "meanPhysicalBytesPerInstance": 20607701,
+        "maxMissed": 0,
+        "p95": 539,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 128,
+        "holdMs": 20011,
+        "passed": true,
+        "ready": 128,
+        "verified": 128,
+        "meanPhysicalBytesPerInstance": 20815520,
+        "maxMissed": 0,
+        "p95": 581,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 160,
+        "holdMs": 20151,
+        "passed": true,
+        "ready": 160,
+        "verified": 160,
+        "meanPhysicalBytesPerInstance": 21753037,
+        "maxMissed": 0,
+        "p95": 1138,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "base",
+        "count": 200,
+        "holdMs": 20080,
+        "passed": true,
+        "ready": 200,
+        "verified": 200,
+        "meanPhysicalBytesPerInstance": 22375096,
+        "maxMissed": 0,
+        "p95": 2067,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 8,
+        "holdMs": 20007,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 23417856,
+        "maxMissed": 0,
+        "p95": 547,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 16,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 22950656,
+        "maxMissed": 0,
+        "p95": 635,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 32,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 21984512,
+        "maxMissed": 0,
+        "p95": 596,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 64,
+        "holdMs": 20011,
+        "passed": true,
+        "ready": 64,
+        "verified": 64,
+        "meanPhysicalBytesPerInstance": 22638208,
+        "maxMissed": 0,
+        "p95": 614,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 96,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 96,
+        "verified": 96,
+        "meanPhysicalBytesPerInstance": 22269525,
+        "maxMissed": 0,
+        "p95": 703,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 128,
+        "holdMs": 20021,
+        "passed": true,
+        "ready": 128,
+        "verified": 128,
+        "meanPhysicalBytesPerInstance": 22818208,
+        "maxMissed": 0,
+        "p95": 751,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 160,
+        "holdMs": 20061,
+        "passed": true,
+        "ready": 160,
+        "verified": 160,
+        "meanPhysicalBytesPerInstance": 24138240,
+        "maxMissed": 0,
+        "p95": 1092,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "python",
+        "count": 200,
+        "holdMs": 20046,
+        "passed": true,
+        "ready": 200,
+        "verified": 200,
+        "meanPhysicalBytesPerInstance": 24499896,
+        "maxMissed": 0,
+        "p95": 1752,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 8,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 28141056,
+        "maxMissed": 0,
+        "p95": 665,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 16,
+        "holdMs": 20007,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 25720320,
+        "maxMissed": 0,
+        "p95": 633,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 32,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 26309120,
+        "maxMissed": 0,
+        "p95": 665,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 64,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 64,
+        "verified": 64,
+        "meanPhysicalBytesPerInstance": 26332864,
+        "maxMissed": 0,
+        "p95": 776,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 96,
+        "holdMs": 20008,
+        "passed": true,
+        "ready": 96,
+        "verified": 96,
+        "meanPhysicalBytesPerInstance": 26120661,
+        "maxMissed": 0,
+        "p95": 792,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 128,
+        "holdMs": 20025,
+        "passed": true,
+        "ready": 128,
+        "verified": 128,
+        "meanPhysicalBytesPerInstance": 26671744,
+        "maxMissed": 0,
+        "p95": 861,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 160,
+        "holdMs": 20038,
+        "passed": true,
+        "ready": 160,
+        "verified": 160,
+        "meanPhysicalBytesPerInstance": 27647309,
+        "maxMissed": 0,
+        "p95": 1175,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "node",
+        "count": 200,
+        "holdMs": 20052,
+        "passed": true,
+        "ready": 200,
+        "verified": 200,
+        "meanPhysicalBytesPerInstance": 28357878,
+        "maxMissed": 0,
+        "p95": 1827,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "browser",
+        "count": 8,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 61316096,
+        "maxMissed": 0,
+        "p95": 2324,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "browser",
+        "count": 16,
+        "holdMs": 20007,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 54960640,
+        "maxMissed": 0,
+        "p95": 669,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "browser",
+        "count": 32,
+        "holdMs": 20009,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 56155136,
+        "maxMissed": 0,
+        "p95": 969,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "browser",
+        "count": 64,
+        "holdMs": 20066,
+        "passed": true,
+        "ready": 64,
+        "verified": 64,
+        "meanPhysicalBytesPerInstance": 55415872,
+        "maxMissed": 0,
+        "p95": 1759,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "browser",
+        "count": 96,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.cpuCount",
+          "node.memoryMB"
+        ],
+        "shape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 8,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 8,
+        "verified": 8,
+        "meanPhysicalBytesPerInstance": 35033088,
+        "maxMissed": 0,
+        "p95": 527,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 16,
+        "holdMs": 20006,
+        "passed": true,
+        "ready": 16,
+        "verified": 16,
+        "meanPhysicalBytesPerInstance": 32456192,
+        "maxMissed": 0,
+        "p95": 731,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 32,
+        "holdMs": 20005,
+        "passed": true,
+        "ready": 32,
+        "verified": 32,
+        "meanPhysicalBytesPerInstance": 31219712,
+        "maxMissed": 0,
+        "p95": 751,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 64,
+        "holdMs": 20012,
+        "passed": true,
+        "ready": 64,
+        "verified": 64,
+        "meanPhysicalBytesPerInstance": 32344000,
+        "maxMissed": 0,
+        "p95": 771,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 96,
+        "holdMs": 20017,
+        "passed": true,
+        "ready": 96,
+        "verified": 96,
+        "meanPhysicalBytesPerInstance": 31525504,
+        "maxMissed": 0,
+        "p95": 906,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 128,
+        "holdMs": 20095,
+        "passed": true,
+        "ready": 128,
+        "verified": 128,
+        "meanPhysicalBytesPerInstance": 31830496,
+        "maxMissed": 0,
+        "p95": 1239,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 160,
+        "holdMs": 20031,
+        "passed": true,
+        "ready": 160,
+        "verified": 160,
+        "meanPhysicalBytesPerInstance": 31681664,
+        "maxMissed": 0,
+        "p95": 1522,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      },
+      {
+        "timeUTC": "2026-12-28T12:44:10.296Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32955781120,
+          "arch": "x64",
+          "kernel": "6.8.0-155-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 16,
+        "memory": 2,
+        "workload": "mixed",
+        "count": 200,
+        "passed": false,
+        "ready": 0,
+        "verified": 0,
+        "maxMissed": null,
+        "p95": null,
+        "hostOomKills": 0,
+        "boundary": [
+          "node.memoryMB"
+        ],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        },
+        "browserShape": {
+          "cpuCount": 1,
+          "memoryMB": 768,
+          "diskSizeMB": 128
+        }
+      }
+    ]
+  },
+  "migration": {
+    "version": "v1.9.0",
+    "startedUTC": "2026-12-28T12:36:03.953Z",
+    "control": {
+      "mode": "observe",
+      "stages": [
+        {
+          "pct": 72.20230102539062,
+          "stage": "reclaim"
+        },
+        {
+          "pct": 82.04078674316406,
+          "stage": "stop"
+        },
+        {
+          "pct": 87.03117370605469,
+          "stage": "migrate"
+        }
+      ]
+    },
+    "emergency": {
+      "usedPercent": 96.26045227050781,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      }
+    },
+    "pause": {
+      "usedPercent": 92.20390319824219,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      }
+    },
+    "explicitSdkReconnects": 0,
+    "samples": [
+      {
+        "totalMs": 5682,
+        "gapMs": 4180,
+        "sourceNetBytes": 29798400,
+        "peakTargetBytes": 37351424,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 1,
+        "running": 26
+      },
+      {
+        "totalMs": 5491,
+        "gapMs": 4763,
+        "sourceNetBytes": 36241408,
+        "peakTargetBytes": 38682624,
+        "probeErrors": 0,
+        "notRunning": 59,
+        "sequence": 2,
+        "running": 165
+      },
+      {
+        "totalMs": 5517,
+        "gapMs": 4402,
+        "sourceNetBytes": 37470208,
+        "peakTargetBytes": 38191104,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 3,
+        "running": 18
+      },
+      {
+        "totalMs": 5490,
+        "gapMs": 4903,
+        "sourceNetBytes": 36794368,
+        "peakTargetBytes": 38465536,
+        "probeErrors": 0,
+        "notRunning": 62,
+        "sequence": 4,
+        "running": 112
+      },
+      {
+        "totalMs": 5281,
+        "gapMs": 4490,
+        "sourceNetBytes": 36974592,
+        "peakTargetBytes": 37339136,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 5,
+        "running": 19
+      },
+      {
+        "totalMs": 5013,
+        "gapMs": 4366,
+        "sourceNetBytes": 36036608,
+        "peakTargetBytes": 38543360,
+        "probeErrors": 0,
+        "notRunning": 58,
+        "sequence": 6,
+        "running": 122
+      },
+      {
+        "totalMs": 5332,
+        "gapMs": 4278,
+        "sourceNetBytes": 37396480,
+        "peakTargetBytes": 38715392,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 7,
+        "running": 22
+      },
+      {
+        "totalMs": 5393,
+        "gapMs": 4802,
+        "sourceNetBytes": 37441536,
+        "peakTargetBytes": 37494784,
+        "probeErrors": 0,
+        "notRunning": 64,
+        "sequence": 8,
+        "running": 97
+      },
+      {
+        "totalMs": 4832,
+        "gapMs": 3974,
+        "sourceNetBytes": 36278272,
+        "peakTargetBytes": 37474304,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 9,
+        "running": 30
+      },
+      {
+        "totalMs": 4877,
+        "gapMs": 4513,
+        "sourceNetBytes": 36552704,
+        "peakTargetBytes": 38727680,
+        "probeErrors": 1,
+        "notRunning": 1,
+        "sequence": 10,
+        "running": 110
+      }
+    ]
   }
 }

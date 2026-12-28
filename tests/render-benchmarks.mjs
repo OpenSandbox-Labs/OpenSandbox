@@ -87,7 +87,12 @@ if(cmd==='--import'){
     const {pssKiB,rssKiB}=share[path]
     return {path,pssKiB,rssKiB}
   })
-  data.memory={version,assetBytes,forks,kernel,runsc,assets,injectedPercent,cacheBytes,before,after,reported}
+  const {light,deep,passed,cleaned,shape}=json(join(kind,'state-cost.json'))
+  assert(passed&&cleaned)
+  // 分开记录实例 cgroup 和检查点大小，不能把冻结时间折算成物理内存节约。
+  const cycles=[light,...deep].map(({payloadMiB,runningBytes,pausedBytes,snapshotBytes,pauseMs,firstResultMs})=>
+    ({payloadMiB,runningBytes,pausedBytes,snapshotBytes,pauseMs,firstResultMs}))
+  data.memory={version,assetBytes,forks,kernel,runsc,assets,injectedPercent,cacheBytes,before,after,reported,shape,cycles}
 } else if(cmd==='--migration'){
   assert.equal(version,data.current.version)
   assert(kind&&!dirs.length)
@@ -100,9 +105,10 @@ if(cmd==='--import'){
     assert.equal(s.sequence,i+1)
     assert(s.source!==s.target&&s.samples>2&&s.sourceNetBytes>0&&s.peakTargetBytes>0)
     for(const events of [s.sourceEvents,s.targetEvents])assert(events.oom===0&&events.oom_kill===0)
-    const {totalMs,gapMs,sourceNetBytes,peakTargetBytes,probeErrors,notRunning,sequence}=s
+    const {totalMs,gapMs,sourceNetBytes,peakTargetBytes,probeErrors,notRunning,sequence,samples:running}=s
+    assert(Number.isSafeInteger(probeErrors)&&Number.isSafeInteger(notRunning)&&notRunning>=probeErrors&&probeErrors>=0)
     assert(Number.isFinite(totalMs)&&totalMs>0&&Number.isFinite(gapMs)&&gapMs>0)
-    return {totalMs,gapMs,sourceNetBytes,peakTargetBytes,probeErrors,notRunning,sequence}
+    return {totalMs,gapMs,sourceNetBytes,peakTargetBytes,probeErrors,notRunning,sequence,running}
   })
   data.migration={version,startedUTC:d.startedUTC,control:d.control,emergency:d.emergency,pause:d.pause,
     explicitSdkReconnects:d.explicitSdkReconnects,samples}
@@ -113,7 +119,7 @@ if(cmd==='--import'){
   data.density={version,levels:[kind,...dirs].flatMap(file=>{
     const d=json(file)
     assert(d.cleaned&&d.levels.length&&Number.isSafeInteger(d.seconds))
-    // 进入官网的长稳数字须满足与发布验收完全相同的逐实例断言。
+    // 官网的一小时密度结果和专项验收共用逐实例断言。
     const hour=d.levels.some(l=>l.passed&&l.holdMs>=3600000)?readHour(file,d.target):undefined
     return d.levels.map(l=>{
       const {workload,count,holdMs,passed,verified,meanPhysicalBytesPerInstance,firstOutputMs,hostOomKills,boundary}=l
@@ -147,17 +153,24 @@ const names=[
   ['Light sleep','浅休眠'],['Wake from light sleep','浅唤醒']
 ]
 function build(run,zh){return run.kind==='package'?(zh?'安装包':'package'):(zh?'源码构建':'source build')}
+// 同负载的首轮和复测都保留时间，便于从表格反查对应的原始样本。
+function densityLabel(l,zh){
+  const names={base:'Shell',python:'Python',node:'Node.js',browser:'Chromium',
+    mixed:zh?'混合':'Mixed',idle:zh?'空闲 Python':'Idle Python',light:zh?'轻载 Python':'Light Python'}
+  const time=new Date(l.timeUTC).toISOString()
+  return `${names[l.workload]} · ${time.slice(5,10)} ${time.slice(11,16)}`
+}
 function densityLines(zh,detail){
   if(!density)return []
   checkVersion(density.version)
   assert.equal(density.version,v)
   return density.levels.filter(l=>detail||l.passed&&l.holdMs>=3600000).map(l=>{
     const seconds=Math.floor((l.holdMs||0)/1000)
-    const avg=l.passed&&Number.isFinite(l.meanPhysicalBytesPerInstance)?(l.meanPhysicalBytesPerInstance/1048576).toFixed(1):'—'
+    const avg=l.passed&&Number.isFinite(l.meanPhysicalBytesPerInstance)?(l.meanPhysicalBytesPerInstance/1048576).toFixed(2):'—'
     const reason=l.boundary?.join(', ')||[l.stage,l.status].filter(Boolean).join(' ')
     assert.match(reason,/^[a-zA-Z0-9._:, -]*$/)
-    const shape=l.workload==='mixed'?'*':l.shape.cpuCount+'/'+l.shape.memoryMB
-    return `| ${l.workload} | ${shape} | ${l.cpu}× / ${l.memory}× | ${l.batchSize??"—"} | ${l.ready}/${l.verified}/${l.count} | ${seconds} | ${avg} | ${l.p95??'—'} | ${l.hostOomKills} | ${l.passed?(zh?'通过':'pass'):(zh?'未通过':'fail')+(reason?' · '+reason:'')} |`
+    const shape=l.shape.cpuCount+'/'+l.shape.memoryMB+(l.workload==='mixed'?'*':'')
+    return `| ${densityLabel(l,zh)} | ${shape} | ${l.cpu}× / ${l.memory}× | ${l.batchSize??"—"} | ${l.ready}/${l.verified}/${l.count} | ${seconds} | ${avg} | ${l.p95??'—'} | ${l.hostOomKills} | ${l.passed?(zh?'通过':'pass'):(zh?'未通过':'fail')+(reason?' · '+reason:'')} |`
   })
 }
 function observations(zh,detail=false){
@@ -193,16 +206,32 @@ function observations(zh,detail=false){
     lines.push(zh?`**只读共享与回收**。同模板的两个实例和 ${forks} 个 Fork 逐页读取两个 8 MiB 文件。按 1 − ΣPSS / ΣRSS 计算，两份映射各节约约 ${percent}% 物理内存。另向固定规格实例加载 64 MiB 干净文件缓存，注入 ${injectedPercent}% 水位后，实测该实例 cgroup 内存净下降 ${released} MiB。`:
       `**Read-only sharing and reclamation.** Two instances and ${forks} forks read every page of two 8 MiB files. Each mapping saved about ${percent}% of its physical footprint (1 − ΣPSS / ΣRSS). A separate fixed-size sandbox loaded 64 MiB of clean file cache. Its measured cgroup usage fell by ${released} MiB after injecting a ${injectedPercent}% pressure reading.`,'')
   }
+  if(detail&&memory?.cycles){
+    const {shape,cycles}=memory
+    assert.deepEqual(cycles.map(x=>x.payloadMiB),[1,1,16,64])
+    const mib=n=>(n/2**20).toFixed(2)
+    lines.push(zh?`**暂停与唤醒**。${shape.cpuCount} 核、${shape.memoryMB} MiB，按 Python 写入量各测一次。内存取沙箱 cgroup 的 memory.current（含缓存），组已销毁时记 0。首结果计时从发起连接到校验变量。浅休眠保留工作集。`:
+      `**Pause and wake.** One trial per payload at ${shape.cpuCount} vCPU and ${shape.memoryMB} MiB. The sandbox cgroup's memory.current includes cache and is counted as zero after group removal. The first result includes reconnect and Python state verification. Light sleep retains the working set.`,'',
+      zh?'| 模式 | Python 写入 MiB | 运行 MiB | 暂停后 MiB | 快照 MiB | 暂停 ms | 唤醒至首结果 ms |':'| Mode | Python payload MiB | Running MiB | Paused MiB | Snapshot MiB | Pause ms | Wake to result ms |',
+      '|---|---:|---:|---:|---:|---:|---:|')
+    for(const [i,c] of cycles.entries()){
+      assert(Object.values(c).every(x=>Number.isSafeInteger(x)&&x>=0))
+      assert(c.runningBytes>0&&(i?c.snapshotBytes>0:c.snapshotBytes===0&&c.pausedBytes>0))
+      const mode=i?(zh?'完整暂停':'Full'):(zh?'浅休眠':'Light')
+      lines.push(`| ${mode} | ${c.payloadMiB} | ${mib(c.runningBytes)} | ${mib(c.pausedBytes)} | ${mib(c.snapshotBytes)} | ${c.pauseMs} | ${c.firstResultMs} |`)
+    }
+    lines.push('')
+  }
   const rows=densityLines(zh,detail)
   if(rows.length) {
     lines.push(zh?`**${v} 单机密度**。每档独立测试，按整机可用内存的中位变化估算单实例开销。短测不代表持续容量。`:`**${v} single-host density.** Separate trials. Per-instance estimates use the median change in host available memory. Short trials do not establish sustained capacity.`,'',
-      zh?'| 负载 | 核 / MiB | CPU / 内存上限倍率 | 创建批量 | 启动 / 通过 / 计划 | 保持秒数 | MiB / 实例 | 首输出 P95 (ms) | OOM Kill | 结果 |':'| Workload | vCPU / MiB | CPU / RAM cap | Batch | Ready / verified / planned | Hold (s) | MiB / instance | First output P95 (ms) | OOM kills | Result |',
+      zh?'| 负载与开测时间 (UTC) | 核 / MiB | CPU / 内存上限倍率 | 创建批量 | 启动 / 通过 / 计划 | 保持秒数 | MiB / 实例 | 首输出 P95 (ms) | OOM Kill | 结果 |':'| Workload and start (UTC) | vCPU / MiB | CPU / RAM cap | Batch | Ready / verified / planned | Hold (s) | MiB / instance | First output P95 (ms) | OOM kills | Result |',
       '|---|---:|---:|---:|---:|---:|---:|---:|---:|---|',...rows)
     const hours=density.levels.filter(l=>l.hour)
     if(hours.length){
-      const psi=hours.map(l=>l.workload+' '+l.hour.medianCpuPsi+'%').join(' / ')
-      lines.push('',zh?`一小时测试期间，主机 CPU PSI some（十秒均值的中位数）为 ${psi}。持续连接存在 CPU 排队，以上测量仅适用于对应负载。`:
-        `Median host CPU PSI some (10 s averages) during the hour-long tests was ${psi}. Persistent connections experienced CPU contention. Capacity depends on the workload.`)
+      const psi=hours.map(l=>densityLabel(l,zh)+' '+l.hour.medianCpuPsi+'%').join(' / ')
+      lines.push('',zh?`一小时测试期间，主机 CPU PSI some（十秒均值的中位数）为 ${psi}。测试时出现 CPU 排队，以上容量仅适用于对应负载。`:
+        `Median host CPU PSI some (10 s averages) during the hour-long tests was ${psi}. The hosts experienced CPU contention. Capacity depends on the workload.`)
     }
     if(detail&&density.levels.some(l=>l.workload==='mixed'))lines.push('',zh?'混合负载按 Shell、Python、Node.js、Chromium 循环分配。星号表示前三种按普通模板，Chromium 单独用 1 核、768 MiB。':'Mixed runs cycle through shell, Python, Node.js and Chromium. The asterisk denotes the normal template for the first three and 1 vCPU with 768 MiB for Chromium.')
   }
@@ -214,8 +243,13 @@ function observations(zh,detail=false){
     const mib=(k,q)=>(pct(k,q)/1048576).toFixed(1)
     lines.push('',zh?`**双机压力迁移**。两台独立云主机，Worker 父级 cgroup 施加匿名内存负载，${xs.length} 次交接。客户端成功响应间隔 P50 / P95 为 ${pair('gapMs')} ms，迁移总耗时为 ${pair('totalMs')} ms。每 50 ms 探测一次，间隔包含网络和采样开销。显式 SDK 重连 ${migration.explicitSdkReconnects} 次。`:
        `**Pressure migration across two cloud hosts.** Anonymous memory load in Worker cgroups, ${xs.length} transfers. P50 / P95 gaps between successful client responses were ${pair('gapMs')} ms. End-to-end transfers took ${pair('totalMs')} ms. Probes ran every 50 ms. Gaps include network and sampling overhead. Explicit SDK reconnects numbered ${migration.explicitSdkReconnects}.`)
-    if(detail)lines.push('',zh?`源端沙箱 cgroup 用量净下降中位数 ${mib('sourceNetBytes',.5)} MiB，目标沙箱 cgroup 峰值最高 ${mib('peakTargetBytes',1)} MiB。跨机切换有停顿，外部长连接可能需要重连。`:
-       `Median drop in the source sandbox cgroup was ${mib('sourceNetBytes',.5)} MiB. The largest destination sandbox cgroup peak was ${mib('peakTargetBytes',1)} MiB. Transfers pause the guest and can require external connections to reconnect.`)
+    // 不可用状态包含请求错误，两者不能相加。迁移成功也不表示客户端全程可用。
+    const probes=k=>xs.reduce((n,s)=>n+s[k],0)
+    const unavailable=probes('notRunning'),errors=probes('probeErrors'),total=probes('running')+unavailable
+    lines.push('',zh?`共 ${total} 次状态探测，${unavailable} 次未确认实例可执行，其中 ${errors} 次请求出错。外部长连接可能需要重连。`:
+       `Of ${total} activity probes, ${unavailable} did not confirm a runnable session, including ${errors} request errors. External connections may need to reconnect.`)
+    if(detail)lines.push('',zh?`源端沙箱 cgroup 用量净下降中位数 ${mib('sourceNetBytes',.5)} MiB，目标沙箱 cgroup 峰值最高 ${mib('peakTargetBytes',1)} MiB。`:
+       `Median drop in the source sandbox cgroup was ${mib('sourceNetBytes',.5)} MiB. The largest destination sandbox cgroup peak was ${mib('peakTargetBytes',1)} MiB.`)
   }
   return lines.join('\n')
 }
@@ -240,15 +274,16 @@ function markdown(zh,release=false){
     const url=repo+'/releases/download/'+v
     const met=groups.filter((g,i)=>Number(now[g][0])<[20,50,null,200,300,80,200,10,50][i]).length
     lines.push('',zh?
-      `[安装包首轮](${url}/installed-v1.8.0.json)达到 ${met}/8 项 P50 目标。[复测](${url}/comparison-v1.8.0.json)单列。v1.8.0 完整清单中 [58 项未验证](${url}/unverified-v1.8.0.zh-CN.md)，包括 72 小时长稳和跨物理机接管。`:
-      `The [first package run](${url}/installed-v1.8.0.json) met ${met}/8 P50 goals. [Retests](${url}/comparison-v1.8.0.json) are separate. The v1.8.0 checklist has [58 outstanding checks](${url}/unverified-v1.8.0.md), including 72-hour availability and physical host failover.`)
+      `[安装包首轮](${url}/installed-v1.8.0.json)达到 ${met}/8 项 P50 目标。[复测](${url}/comparison-v1.8.0.json)单列。v1.8.0 完整清单中 [58 项未验证](${url}/unverified-v1.8.0.zh-CN.md)，包括跨物理机接管。`:
+      `The [first package run](${url}/installed-v1.8.0.json) met ${met}/8 P50 goals. [Retests](${url}/comparison-v1.8.0.json) are separate. The v1.8.0 checklist has [58 outstanding checks](${url}/unverified-v1.8.0.md), including physical host failover.`)
   }
   const details=observations(zh)
   if(details)lines.push('',details)
   lines.push('',`[${zh?'测试方法与历史结果':'Method and previous results'}](${source}docs/benchmarks${zh?'.zh-CN':''}.md) · [${zh?'计时样本':'Timing samples'}](${source}${path})`)
   return lines.join('\n')
 }
-if(cmd==='--verify-v19'){
+// CI 对本版已归档的同组数据执行专项断言。其他版本使用各自的基准。
+if(cmd==='--verify-v19'||(v==='v1.9.0'&&['--check','--release'].includes(cmd))){
   assert.equal(v,'v1.9.0')
   assert.equal(old,'v1.8.0')
   assert.equal(current.kind,baseline.kind)
@@ -258,12 +293,25 @@ if(cmd==='--verify-v19'){
     const raw95=run=>run.first.values[key].slice().sort((a,b)=>a-b)[Math.ceil(.95*n)-1]
     assert(raw95(current)<=1.1*raw95(baseline),key+' P95 exceeds 10% regression')
   }
-  assert(memory&&migration?.samples.length>=10)
-  for(const workload of ['idle','light'])assert(density?.levels.some(l=>l.workload===workload&&l.passed&&l.hour))
+  assert(memory?.cycles&&migration?.samples.length>=10)
+  for(const [workload,count] of [['idle',200],['light',100]]){
+    const hours=density.levels.filter(l=>l.workload===workload&&l.hour)
+    assert(hours.length>0)
+    for(const l of hours){
+      assert(l.passed&&l.count===count&&l.verified===count&&l.holdMs>=3600000)
+      assert.equal(l.host.parallelism,8)
+      assert.equal(l.hostOomKills,0)
+      assert.equal(l.hour.bytesPerInstance,l.meanPhysicalBytesPerInstance)
+      assert.equal(l.hour.firstOutputP95,l.p95)
+      if(workload==='idle')assert(l.meanPhysicalBytesPerInstance>0&&l.meanPhysicalBytesPerInstance<30*2**20)
+    }
+  }
   for(const workload of ['base','python','node','browser','mixed'])assert(density?.levels.some(l=>l.workload===workload&&l.passed))
   observations(false,true)
-  console.log('PASS v1.9 four startup P95 paths, density, sharing, reclaim, physical migration')
-  process.exit()
+  if(cmd==='--verify-v19'){
+    console.log('PASS v1.9 four startup P95 paths, density, sharing, reclaim, physical migration')
+    process.exit()
+  }
 }
 if(cmd==='--release'){
   console.log(markdown(version==='zh',true))
@@ -308,8 +356,10 @@ for(const zh of [false,true]){
   output(chart,[...svg,'</g>','</svg>',''].join('\n'))
 }
 const repeat=repeats.length?` Repeat restore medians were ${repeats.map(s=>s.resume[0]).join(' / ')} ms.`:''
-const capacity=density?.levels.filter(l=>l.passed&&l.holdMs>=3600000).sort((a,b)=>b.count-a.count)[0]
-const densityNote=capacity?` ${density.version} held ${capacity.count} ${capacity.workload} sessions for ${Math.floor(capacity.holdMs/1000)} s.`:''
+// 只有通过逐实例心跳校验的两组独立持续负载可以进入首页，短时间阶梯结果单列。
+const sustained=workload=>density?.levels.find(l=>l.workload===workload&&l.passed&&l.hour)
+const idle=sustained('idle'),light=sustained('light')
+const densityNote=idle&&light?` Separate one-hour runs held ${idle.count} idle or ${light.count} lightly loaded Python sessions on 8 vCPUs and 32 GiB.`:''
 region('site/index.html',`<div class="measure"><strong>${now.warm[0]} ms</strong><div><b>Warm start to verified output · ${v}</b><p>E2B P50 across ${n} trials in the first ${build(current,false)} run. P95 was ${now.warm[1]} ms. Native P50 was ${now.native[0]} ms. Live Fork and full restore medians were ${now.fork[0]} and ${now.resume[0]} ms.${repeat}${densityNote} <a href="./docs/benchmarks.html">Method ↗</a> · <a href="${repo}/blob/main/${path}">Samples ↗</a></p></div></div>`)
 if(['--import','--baseline','--memory','--migration','--density'].includes(cmd)){
   // 每个指标独占一行，方便审核新增的原始样本。
