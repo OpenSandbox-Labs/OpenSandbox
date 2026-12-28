@@ -216,6 +216,45 @@
         }
       },
       {
+        "timeUTC": "2026-12-28T12:45:01.416Z",
+        "host": {
+          "cpu": "Intel(R) Xeon(R) 6982P-C",
+          "parallelism": 8,
+          "memoryBytes": 32687374336,
+          "arch": "x64",
+          "kernel": "6.8.0-124-generic",
+          "node": "v22.22.0",
+          "image": "770c9d82915d185462edaf3d07dafc5adeab14b4fb34f9c0209516bfe168a288"
+        },
+        "batchSize": 4,
+        "cpu": 3.13,
+        "memory": 2,
+        "hour": {
+          "samples": 717,
+          "bytesPerInstance": 22026281,
+          "firstOutputP95": 859,
+          "batchSize": 4,
+          "maxGapMs": 1155,
+          "medianCpuPsi": 44.29
+        },
+        "workload": "light",
+        "count": 100,
+        "holdMs": 3600052,
+        "passed": true,
+        "ready": 100,
+        "verified": 100,
+        "meanPhysicalBytesPerInstance": 22026281,
+        "maxMissed": 0,
+        "p95": 859,
+        "hostOomKills": 0,
+        "boundary": [],
+        "shape": {
+          "cpuCount": 0.25,
+          "memoryMB": 128,
+          "diskSizeMB": 32
+        }
+      },
+      {
         "timeUTC": "2026-12-28T11:18:12.571Z",
         "host": {
           "cpu": "Intel(R) Xeon(R) 6982P-C",

@@ -68,6 +68,7 @@ Both runs used the source build, with 100 serial trials per path. Δ is the P95 
 | Light Python · 12-28 10:49 | 0.25/128 | 3.13× / 1.38× | — | 100/100/100 | 35 | 20.11 | 1066 | 0 | pass |
 | Light Python · 12-28 10:51 | 0.25/128 | 3.13× / 1.4× | — | 68/0/100 | 0 | — | 1078 | 0 | fail · node.memoryMB |
 | Light Python · 12-28 10:52 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 23.55 | 1018 | 0 | pass |
+| Light Python · 12-28 12:45 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 21.01 | 859 | 0 | pass |
 | Idle Python · 12-28 11:18 | 0.25/128 | 6.25× / 1× | — | 0/0/200 | 0 | — | — | 0 | fail · create 409 |
 | Idle Python · 12-28 11:19 | 0.25/128 | 6.25× / 1× | — | 164/0/200 | 0 | — | 1099 | 0 | fail · node.cpuCount |
 | Idle Python · 12-28 11:21 | 0.25/128 | 6.25× / 1× | 2 | 160/0/200 | 0 | — | 948 | 0 | fail · node.cpuCount |
@@ -140,7 +141,7 @@ Both runs used the source build, with 100 serial trials per path. Δ is the P95 
 | Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 160/160/160 | 20 | 30.21 | 1522 | 0 | pass |
 | Mixed · 12-28 12:44 | 0.25/128* | 16× / 2× | 4 | 0/0/200 | 0 | — | — | 0 | fail · node.memoryMB |
 
-Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
+Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Light Python · 12-28 12:45 44.29% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
 
 Mixed runs cycle through shell, Python, Node.js and Chromium. The asterisk denotes the normal template for the first three and 1 vCPU with 768 MiB for Chromium.
 

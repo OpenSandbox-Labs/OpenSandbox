@@ -114,9 +114,10 @@ First v1.9.0 source build run, 100 serial trials per path in milliseconds. Timin
 | Workload and start (UTC) | vCPU / MiB | CPU / RAM cap | Batch | Ready / verified / planned | Hold (s) | MiB / instance | First output P95 (ms) | OOM kills | Result |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | Light Python · 12-28 10:52 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 23.55 | 1018 | 0 | pass |
+| Light Python · 12-28 12:45 | 0.25/128 | 3.13× / 2× | 4 | 100/100/100 | 3600 | 21.01 | 859 | 0 | pass |
 | Idle Python · 12-28 11:31 | 0.25/128 | 8× / 1× | 2 | 200/200/200 | 3600 | 24.25 | 954 | 0 | pass |
 
-Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
+Median host CPU PSI some (10 s averages) during the hour-long tests was Light Python · 12-28 10:52 53.6% / Light Python · 12-28 12:45 44.29% / Idle Python · 12-28 11:31 68.39%. The hosts experienced CPU contention. Capacity depends on the workload.
 
 **Pressure migration across two cloud hosts.** Anonymous memory load in Worker cgroups, 10 transfers. P50 / P95 gaps between successful client responses were 4402 / 4903 ms. End-to-end transfers took 5332 / 5682 ms. Probes ran every 50 ms. Gaps include network and sampling overhead. Explicit SDK reconnects numbered 0.
 
