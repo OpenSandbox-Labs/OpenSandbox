@@ -15,6 +15,8 @@ for file in deploy/{install-release,init-pg,worker-install,compose/{init,worker,
 done
 docker compose config -q
 .cache/runsc --version
+test -x .cache/runsc-control
+.cache/runsc-control "$temp" </dev/null
 base=$(<.cache/image)
 [[ ! -d .cache/images ]]
 mkdir .cache/images
@@ -38,4 +40,5 @@ for key in pg-user redis-token session.key worker.key; do echo fixture > ".state
 bash deploy/worker-pack.sh --check
 OPENSANDBOX_PACK_CACHED="$base-" bash deploy/worker-pack.sh | tar -tzf - > inventory
 grep -Fx target/debug/opensandbox inventory
+grep -Fx .cache/runsc-control inventory
 grep -Fx deploy/worker-install.sh inventory

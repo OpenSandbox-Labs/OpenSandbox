@@ -131,3 +131,12 @@
 删除治理	浏览器清理	销毁时撤销资料、接管和分享入口	governance	Chromium 资料、接管
 删除治理	回执脱敏	从控制台导出回执并检查敏感标记	governance	导出回执无敏感标记
 删除治理	后台补偿	回收器按重试时间继续清理	governance	按重试时间继续
+首命令	连续调用与大请求	核对实际 PID 1 通道、长输出、超大请求切回 exec，重启 Worker 后继续执行	first-command	客体连续帧、并发请求、超大命令回退、浅停、完整恢复和 Worker 重启接管
+首命令	同请求执行	原生首命令保留参数和退出码，超时不重放，失败可释放	first-command	同步首命令、字面参数、退出状态、超时、失败后释放、拒绝重放
+首命令	丢回执	命令写盘后冻结，超时且解冻后只有一份副作用	rust-test	engine_tests::guest_stdio_survives_lifecycle ... ok
+首命令	接管后恢复	Worker 失去管道后继续执行，再从完整检查点恢复同一变量	rust-test	engine_tests::restore_after_worker_lost_stdio ... ok
+浅休眠	控制程序互操作	管道和原版 CLI 交替切换，重复暂停被拒绝，深停恢复后继续切换	runsc-control	engine_tests::runsc_control_interop ... ok
+在线分叉	父子一致性	父进程并发写入时捕获内存偏移与工作盘长度一致	fork	父子后台写入的内存位置与文件长度一致
+在线分叉	多分支隔离	三个分支并行读取后分别写入，核对每个分支和父实例的内存与文件	fork-batch	parallel Fork verified all first commands and private memory and disk
+在线分叉	共享输入回收	并发分支共享只读恢复输入，隔离写入并清理明文	minio-checkpoint	parallel branches shared the restore input, isolated writes and removed plaintext
+持久检查点	跨代去重	修改少量数据后上传增量块，两代均能通过对象存储恢复	minio-checkpoint	MinIO two generations reused blocks and restored both snapshots

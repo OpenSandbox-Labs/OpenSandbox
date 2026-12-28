@@ -50,6 +50,10 @@ Agent 编译代码时可能连续占用 CPU，调用工具后会等待几分钟�
 
 [浅休眠逻辑](../../src/shallow.rs)等待 runsc 完成状态切换，再确认进程组仍存活。重试和对账时还会查询实际运行状态。[深暂停逻辑](../../src/lifecycle.rs)关闭流连接、写入 `pausing`、捕获并持久化检查点，最后将实例标记为已暂停。完整暂停预留的临时空间为两倍实测内存占用、工作盘已用量和 96 MiB 之和。只盘暂停不计入内存项。透明网络不支持完整内存检查点。
 
+Linux amd64 的 Worker 发行包自带[控制程序](../../deploy/gvisor-control/main.go)，使用 gVisor 的 Go 容器库。每个 Worker 有一条私有管道，只传暂停或恢复动作和完整实例 ID。每次操作都从 runsc 的状态目录重新加载容器，恢复后的新进程不会沿用旧句柄。实例锁和生命周期决策仍由 [Rust Worker](../../src/engine/freezer.rs) 负责。
+
+控制程序缺失、忙碌或已退出时，新请求走 runsc 命令行。请求已发出但未收到回执时，Worker 先核对实际状态。要强制使用命令行，在 Worker 设置 `OPENSANDBOX_RUNSC_CONTROL=0` 并重启。源码部署可以在启动 Worker 前用 Go 1.26.3 或更高版本执行 `bash deploy/build-control.sh` 生成控制程序。
+
 ## 从运行中的实例分叉
 
 [快照处理](../../src/storage.rs)会短暂冻结普通运行实例，用 `runsc checkpoint --leave-running` 保存内存，等内存和工作盘都密封后再解冻父实例。外层冻结防止后台线程在内存捕获后继续改写文件。父实例保留原进程和代次。浏览器、桌面和代理实例仍按原有快照限制执行暂停与恢复，透明网络不支持内存快照。

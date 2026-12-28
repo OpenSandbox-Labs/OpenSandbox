@@ -17,6 +17,7 @@ use std::{
 };
 use wait_timeout::ChildExt;
 mod first;
+mod freezer;
 mod prefetch;
 mod seed;
 mod transparent;
@@ -68,6 +69,7 @@ fn memfd(data: &[u8]) -> Result<File> {
 #[derive(Clone)]
 pub struct Engine {
     channels: first::Channels,
+    freezer: freezer::Freezer,
     pub root: PathBuf,
     pub(crate) volumes: PathBuf,
     cache: PathBuf,
@@ -143,6 +145,7 @@ impl Engine {
             image,
             image_bytes,
             channels: Default::default(),
+            freezer: None,
         })
     }
     pub fn bundle(&self, sid: &str) -> PathBuf {
@@ -319,7 +322,10 @@ impl Engine {
                         | "write"
                 )
             ) {
-            self.channel_rpc(sid, &data, timeout)
+            // Worker 退出后，客体端读取线程可能已随管道 EOF 结束，后续快照也会保留该状态。
+            // 给只读探活单独限时，留出就绪窗口经 exec 再探测。业务请求仍按原期限且绝不重放。
+            let channel_timeout = if body["op"] == "ping" { 1 } else { timeout };
+            self.channel_rpc(sid, &data, channel_timeout)
         } else {
             None
         };
@@ -690,8 +696,15 @@ impl Engine {
     // 实例锁内，runsc 在内核切换并保存状态后才成功返回；再确认进程组仍存活。
     // 超时、纠偏和幂等重试仍通过 runsc state 核对未知状态，不能重复挂起。
     pub fn transition_light(&self, sid: &str, sleep: bool) -> Result<()> {
-        let action = if sleep { "pause" } else { "resume" };
-        self.invoke(&[action, sid], &[], 8, false)?;
+        if !safe_id(sid) || !sid.starts_with("rl-") {
+            return Err(Fault::bad("无效的运行标识"));
+        }
+        if let Some(result) = self.try_freezer(sid, sleep) {
+            result?;
+        } else {
+            let action = if sleep { "pause" } else { "resume" };
+            self.invoke(&[action, sid], &[], 8, false)?;
+        }
         if !disk::populated(sid) {
             return Err(Fault::worker("运行时尚未确认休眠状态，请重试"));
         }
@@ -745,7 +758,7 @@ impl Engine {
             checkpoint.save(dest, &work, Some(state.path()))
         })();
         if !s.disk_paused {
-            self.invoke(&["resume", &s.id], &[], 8, false)?;
+            self.transition_light(&s.id, false)?;
         }
         result
     }

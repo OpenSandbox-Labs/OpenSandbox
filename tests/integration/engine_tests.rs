@@ -170,6 +170,63 @@ async fn guest_stdio_survives_lifecycle() -> Result<()> {
     .unwrap()
 }
 
+#[tokio::test]
+async fn restore_after_worker_lost_stdio() -> Result<()> {
+    tokio::task::spawn_blocking(|| {
+        let mut f = Fixture::new()?;
+        let sid = f.1.id.clone();
+        f.0.start(&f.1)?;
+        assert_eq!(f.cell("counter=41; counter")?, "41");
+        // 模拟接管。新 Worker 只能通过 exec 访问旧实例，随后检查点中已没有管道读线程。
+        f.0 = Engine::new()?;
+        assert_eq!(f.cell("counter+=1; counter")?, "42");
+        f.0.checkpoint(&f.1)?;
+        f.0.restore(&f.1, &f.0.snapshot(&sid), &sid, 0)?;
+        assert_eq!(f.cell("counter")?, "42");
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires the packaged gVisor control binary"]
+async fn runsc_control_interop() -> Result<()> {
+    tokio::task::spawn_blocking(|| {
+        let mut f = Fixture::new()?;
+        let sid = &f.1.id;
+        let e = &mut f.0;
+        e.start_freezer()?;
+        e.start(&f.1)?;
+        let cli = Engine::new()?;
+        // 双向核对 OCI 持久状态，重复暂停必须拒绝，避免在内核叠加两次冻结。
+        e.try_freezer(sid, true).unwrap()?;
+        assert!(cli.is_paused(sid)?);
+        assert!(e.try_freezer(sid, true).unwrap().is_err());
+        cli.transition_light(sid, false)?;
+        cli.transition_light(sid, true)?;
+        e.try_freezer(sid, false).unwrap()?;
+        assert!(!cli.is_paused(sid)?);
+        // 浅停后直接形成持久检查点。恢复后同一 ID 对应全新的运行时。
+        e.transition_light(sid, true)?;
+        e.checkpoint(&f.1)?;
+        e.restore(&f.1, &e.snapshot(sid), sid, 0)?;
+        e.try_freezer(sid, true).unwrap()?;
+        assert!(cli.is_paused(sid)?);
+        e.try_freezer(sid, false).unwrap()?;
+        // 非规范 ID 令控制进程退出且不返回回执。下一次独立请求仍能用 CLI 切换。
+        assert!(e.try_freezer("rl-invalid", true).unwrap().is_err());
+        assert!(!cli.is_paused(sid)?);
+        assert!(e.try_freezer(sid, true).is_none());
+        e.transition_light(sid, true)?;
+        assert!(cli.is_paused(sid)?);
+        e.transition_light(sid, false)?;
+        e.ready(sid)
+    })
+    .await
+    .unwrap()
+}
+
 #[test]
 fn live_capture_failure_resumes_parent() -> Result<()> {
     let f = Fixture::new()?;

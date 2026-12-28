@@ -576,13 +576,20 @@ pub async fn serve() -> anyhow::Result<()> {
     if crate::builds::image::remote() {
         tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
     }
-    let e = Engine::new()?;
+    let mut e = Engine::new()?;
     let lease = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(e.root.join("node.lock"))?;
     lease.try_lock()?;
+    // 仅持有节点租约的 Worker 启动。兼容未打包控制程序的旧节点和源码安装。
+    if std::env::var("OPENSANDBOX_RUNSC_CONTROL").as_deref() != Ok("0")
+        && let Err(err) = e.start_freezer()
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("gVisor 控制管道不可用，使用 runsc CLI");
+    }
     let listener = TcpListener::bind((routes::bind_address()?, worker_port())).await?;
     let st = Store::connect(true).await?;
     let w = Arc::new(Worker {

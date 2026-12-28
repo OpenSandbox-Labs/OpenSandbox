@@ -50,6 +50,8 @@ HTTP 201 表示已创建实例。保留 `sandboxID`，先检查 `firstCommand.er
 
 ### Guest 连接复用与 Fork
 
+Worker 接管后创建的检查点里，Guest 的管道读取线程可能已经退出。恢复时，Worker 在新管道上只发只读探活，最多等 1 秒。若没有回执，仍可通过 `runsc exec` 验证就绪。这个探测不会发送用户命令。排查浅休眠耗时时，可在 Worker 设置 `OPENSANDBOX_RUNSC_CONTROL=0`，与启用[控制程序](implementation/runtime.zh-CN.md)时做对照。
+
 支持通道的镜像由非特权 Guest 的 PID 1 线程处理请求。Guest 主程序采用静态链接，首次运行 Python 或 JavaScript 时才启动对应的解释器。Worker 借用 runsc 的标准流做就绪探测，随后用这对匿名管道传递同一沙箱的命令、进程状态、代码执行和小文件请求。浅休眠保留通道，完整恢复时 runsc 为该进程重新接入管道。每个引擎最多保留 128 对管道，每条序列化请求上限 4,096 字节。容量已满、管道忙、请求过大、旧镜像、浏览器、构建试跑和透明网络使用独立的 `runsc exec`。Worker 重启后，原先运行的实例也可以通过这条兼容路径继续工作。可设置 `OPENSANDBOX_COMMAND_PRECONNECT=0` 做对照。
 
 命令发出后断连，执行结果可能未知。重试前先核对事件和输出文件。Worker 会丢弃这条管道，不会重放已经投递的命令。在隔离测试机上运行 `bash tests/accept.sh first-command`，可以检查命令投递、并发调用、暂停恢复和 Worker 重启接管。Linux 集成测试 `guest_stdio_survives_lifecycle` 还会在写入后冻结沙箱，验证回包中断不会导致重复写入。

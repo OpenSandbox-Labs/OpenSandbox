@@ -50,6 +50,10 @@ For an idle session with no protected activity, the worker can freeze after one 
 
 The [light-sleep handler](../../src/shallow.rs) waits for runsc to complete the transition and confirms the process group is populated. Retries and recovery also query the runtime state. [Deep pause](../../src/lifecycle.rs) closes streams, records `pausing`, captures state and persists the checkpoint before marking the instance paused. The full path reserves temporary space for two copies of measured memory plus used work disk and 96 MiB. The disk-only path omits the memory term. Transparent networking does not support a full memory checkpoint.
 
+The Linux amd64 Worker archive includes a [small adapter](../../deploy/gvisor-control/main.go) built with gVisor’s Go container library. One private pipe per Worker carries only a pause or resume operation and a full sandbox ID. The library reloads the container from runsc’s state directory for every call, including after a restore. The [Rust Worker](../../src/engine/freezer.rs) keeps the instance lock and makes all lifecycle decisions.
+
+If the adapter is missing, busy or has exited, new operations use the runsc CLI. If the reply is lost after dispatch, the Worker reconciles the actual state before retrying. Set `OPENSANDBOX_RUNSC_CONTROL=0` and restart the Worker to force the CLI. To build the adapter from source, run `bash deploy/build-control.sh` with Go 1.26.3 or later before starting the Worker.
+
 ## Fork from a running session
 
 The [snapshot handler](../../src/storage.rs) briefly freezes an ordinary running sandbox, saves memory with `runsc checkpoint --leave-running` and seals both memory and the work disk before thawing the parent. The outer freeze prevents background writers from changing files after memory capture. The parent keeps its processes and generation. Browser, desktop and proxy sessions keep the existing pause and restore path, subject to their snapshot restrictions. Transparent networking cannot capture memory.

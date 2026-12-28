@@ -44,6 +44,9 @@ stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-aud
 stage web-build npm run --prefix web build
 stage server cargo build --locked
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
+if [[ -x .cache/runsc-control ]]; then
+  stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
+fi
 stage scheduler-index cargo test --locked --test scheduler_index
 stage incremental-image node tests/incremental-image.mjs
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund

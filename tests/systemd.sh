@@ -120,8 +120,10 @@ denied env OPENSANDBOX_REGION="bad'entry" ./opensandbox systemd install
 [[ ! -e $run/systemd ]]
 absent
 printf '%s 1\n' "$$" > "$run/serve-$OPENSANDBOX_PORT.pid"
+export OPENSANDBOX_RUNSC_CONTROL="${OPENSANDBOX_RUNSC_CONTROL:-1}"
 ./opensandbox systemd install
 ./opensandbox systemd install
+grep -Fqx "OPENSANDBOX_RUNSC_CONTROL='$OPENSANDBOX_RUNSC_CONTROL'" "$run/systemd/env"
 ./opensandbox systemd status >/dev/null
 [[ $(stat -c '%u %a' "$run/systemd/env") == '0 600' ]]
 access
