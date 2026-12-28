@@ -4,7 +4,6 @@ import {spawnSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 const env=process.env
 assert.match(env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
-const replica=await testReplica()
 const [admin,tenant,other]=await Promise.all([client('admin'),client(),client('other')])
 const a='fleet-a',b='fleet-b'
 const {id:poolID}=await admin.ui('pools',{name:'分片池',kind:'gvisor'})
@@ -22,9 +21,13 @@ const create=async(api=root,user=tenant,key=randomUUID(),codes=[201])=>{
 }
 const limits={active:2,cpuCount:2,memoryMB:1024,diskSizeMB:512}
 await patch(a,limits,{pool:poolID})
-const result=spawnSync('target/debug/opensandbox',['worker-up'],{env:{...env,OPENSANDBOX_NODE:b,OPENSANDBOX_WORKER_PORT:env.OPENSANDBOX_FLEET_PORT,OPENSANDBOX_POOL_ID:poolID},timeout:60000})
+const result=spawnSync('target/debug/opensandbox',['worker-up'],{env:{...env,OPENSANDBOX_NODE:b,OPENSANDBOX_WORKER_PORT:env.OPENSANDBOX_FLEET_PORT},timeout:60000})
 assert.equal(result.status,0)
-await patch(b,limits)
+// 第二个 API 首次建索引时池内只有 A。B 入池后马上通过副本下单，不等待下轮心跳。
+const started=spawnSync('target/debug/opensandbox',['api-up'],{env:{...env,OPENSANDBOX_PORT:env.OPENSANDBOX_SECOND_PORT},timeout:60000})
+assert.equal(started.status,0)
+const replica=await testReplica()
+await patch(b,limits,{pool:poolID})
 assert.equal((await admin.ui('pools/'+poolID+'/check',{})).workers,2)
 await assert.rejects(patch(a,{shard:256}),e=>e.status===400)
 await assert.rejects(patch(a,{reservePercent:91}),e=>e.status===400)
@@ -34,7 +37,7 @@ const first=await create()
 await patch(a,{}, {mode:'ready'})
 const second=await create(replica)
 assert.equal(await owner(first),b)
-assert.equal(await owner(second),b)
+assert.equal(await owner(second),b,'副本应复用刚入池且已有实例的节点 B')
 await tenant.remove(second)
 await patch(b,{reservePercent:50})
 const spill=await create(replica)

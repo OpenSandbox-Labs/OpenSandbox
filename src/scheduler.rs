@@ -226,7 +226,9 @@ async fn select(
     // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
     let digest = request.map(|c| c.image.as_str()).filter(|s| !s.is_empty());
     let image_filter = digest.filter(|_| !crate::builds::image::remote());
-    let mut hints = if pin.is_none() {
+    // 指定池时直接用 PostgreSQL 的 pool_by_node 索引。副本的位图可能只含部分成员，
+    // 只要旧节点仍能接单就不会走候选耗尽回退，会跳过刚入池的低压节点或压实目标。
+    let mut hints = if pin.is_none() && pool.is_none() {
         INDEX.read().unwrap().candidates(
             &crate::placement::region(),
             pool,

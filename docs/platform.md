@@ -28,9 +28,9 @@ Set `OPENSANDBOX_JUICEFS_ROOT` to an existing absolute JuiceFS mount on each wor
 
 ## Scheduling and elasticity
 
-Each API replica builds local Roaring bitmap indexes of regions, pools and images. Incremental heartbeat reads refresh candidates every two seconds. Full reconciliation runs every 30 seconds. PostgreSQL locks and rechecks a reservation before admitting it. A missing index or exhausted candidate set falls back to the authoritative query. [Scheduling](scheduling.md) describes allocation and packing.
+For an explicit pool, each API replica reads membership directly from PostgreSQL using the indexed `nodes.pool` column. Cross-pool placement uses local Roaring bitmaps to narrow candidates by region and image. Incremental heartbeat reads refresh candidates every two seconds. Full reconciliation runs every 30 seconds. PostgreSQL locks and rechecks a reservation before admitting it. A missing index or exhausted candidate set falls back to the authoritative query. [Scheduling](scheduling.md) describes allocation and packing.
 
-Operators set separate CPU, memory and disk overcommit caps per pool. When the maximum measured pressure rises from 60% to 90%, the excess above physical capacity falls linearly to zero for new admissions. Existing sessions are not evicted. The worker applies [local scaling thresholds](../src/resize.rs) and cooldown independently.
+Operators set separate CPU, memory and disk overcommit caps per pool. As PSI for each resource rises from 60% to 90%, the corresponding excess above physical capacity falls linearly to zero for new admissions. [Memory pressure policy](pressure-management.md) can restrict admission earlier and migrate or pause eligible idle sessions. The worker applies [local scaling thresholds](../src/resize.rs) and cooldown independently.
 
 The pool view shows a five-minute projection, effective limits and settled CPU-hours and GiB-hours below the configured ceiling. This difference is not a currency estimate. The exporter can POST a capacity request to `OPENSANDBOX_WORKER_PROVIDER_URL` over HTTPS, optionally authenticated by `OPENSANDBOX_WORKER_PROVIDER_TOKEN`. The provider must deduplicate requests, recheck current capacity and drain state, and perform provisioning or release. The platform does not purchase machines itself.
 
