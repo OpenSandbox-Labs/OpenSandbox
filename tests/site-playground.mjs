@@ -22,6 +22,19 @@ try {
   page.setDefaultTimeout(5000)
   const url = 'http://127.0.0.1:'+server.address().port
   await page.goto(url+'/#playground')
+  // 在单栏和双栏的切换点检查文档入口，避免导航把 GitHub 链接挤出屏幕。
+  for (const width of [390, 740, 741, 768, 1024, 1366]) {
+    await page.setViewportSize({width, height: 850})
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Overflow at ${width}px`)
+  }
+  // 用户会直接粘贴首页命令，复制结果应与手册一致，包括换行和 shell 运算符。
+  await page.getByRole('button', {name: 'E2B SDK', exact: true}).click()
+  await page.click('.copy')
+  await page.locator('.copy').filter({hasText: 'Copied'}).waitFor()
+  const commands = await page.evaluate(() => navigator.clipboard.readText())
+  const guide = await readFile(new URL('../docs/quickstart.md', import.meta.url), 'utf8')
+  const script = commands.replace(/^#.*\n/, '')
+  assert.ok(script.includes('node quickstart.mjs') && guide.includes('```bash\n' + script + '\n```'))
   const input = page.locator('#source')
   const sample = await input.inputValue()
   async function run(code,expected) {

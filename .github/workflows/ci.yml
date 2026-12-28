@@ -38,6 +38,7 @@ jobs:
           npm ci --prefix portal --ignore-scripts
           npm run --prefix portal build
           OPENSANDBOX_CHROME="$(command -v google-chrome)" node tests/manual-reader.mjs
+          node tests/site-playground.mjs
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
