@@ -221,9 +221,9 @@ Agent 样例	浏览器	运行浏览器示例后检查PNG文件头	native-sdk	bro
 手册阅读	全文检索	输入关键词命中目标主题	manual-reader	56 个对照主题
 控制台手册	返回控制台	同标签返回仍保留登录和工作区	manual-web	同标签返回控制台
 控制台手册	标签隔离	新标签不共享原标签状态	manual-web	同标签返回控制台
-控制台手册	目录	核对83篇文章	manual-web	同标签返回控制台
-控制台手册	搜索定位	搜索后跳转锚点并刷新	manual-web	同标签返回控制台
-控制台手册	复制	复制示例与页面内容一致	manual-web	同标签返回控制台
+控制台手册	目录	核对83篇文章	manual-reader	83 篇双语手册
+控制台手册	搜索定位	搜索后跳转锚点并刷新	manual-reader	83 篇双语手册
+控制台手册	复制	复制示例与页面内容一致	manual-reader	83 篇双语手册
 API 手册	登录	回环邮箱验证可登录	manual-api	回环邮箱登录
 API 手册	工作区	新建并切换工作区	manual-api	回环邮箱登录
 API 手册	配额	查询配额成功	manual-api	回环邮箱登录

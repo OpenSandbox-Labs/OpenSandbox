@@ -2,6 +2,54 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
+## Generating release measurements
+
+Both READMEs, the charts, the website and release notes use the same [timing index](benchmarks/measurements.json). Each series retains observed milliseconds. P50 and P95 use nearest rank. Native single-request and E2B two-request paths stay separate. The first complete run supplies the main table. Repeats appear separately in chronological order. The importer rejects failed, missing or unclean startup trials. Keep failure evidence with the acceptance report. Density reports retain failed levels.
+
+From the repository root, group `startup-v16.json` and `inline-startup.json` from each batch in one directory. Supply the initial and optional repeat directories in time order. Use `package` for installed artifacts or `source` for source builds. Import all density reports for the batch together. The variables below identify the measured version, initial and repeat directories, and density report.
+
+```bash
+node tests/render-benchmarks.mjs --import "$VERSION" package "$FIRST" "$REPEAT"
+node tests/render-benchmarks.mjs --baseline "$OLD_VERSION" package "$BASELINE"
+node tests/render-benchmarks.mjs --memory "$VERSION" "$MEMORY_REPORT_DIR"
+node tests/render-benchmarks.mjs --migration "$VERSION" "$MIGRATION_REPORT"
+node tests/render-benchmarks.mjs --density "$VERSION" "$DENSITY_REPORT"
+node tests/render-benchmarks.mjs --check
+node tests/render-benchmarks.mjs --verify-v19
+node tests/render-benchmarks.mjs --release
+node tests/render-benchmarks.mjs --release zh
+```
+
+Optionally use `--baseline` to supply a previous build of the same kind on the same host. `--migration` accepts a passing two-host `pressure-physical.json` only. A same-host drill cannot supply cross-host results.
+
+The directory passed to `--memory` must contain `share-v19.json` and `pressure-reclaim.json` from `bash tests/accept.sh share-v19` and `bash tests/accept.sh pressure-guard`.
+
+## v1.9 density and migration
+
+Use separate 8 vCPU, 32 GiB Linux hosts for the two hour-long workloads, each with an isolated test namespace. Overcommit settings are experimental ceilings. Keep the safety thresholds and select a fresh `OPENSANDBOX_REPORT_DIR` per run. For short runs, increase one workload at a time in a clean namespace. Each level checks cleanup and quota release. The highest passing level establishes a lower bound for that configuration.
+
+```sh
+DENSITY_TARGET=idle DENSITY_CPU_OVERCOMMIT=8 DENSITY_BATCH=2 bash tests/accept.sh density-v19
+DENSITY_TARGET=light DENSITY_MEMORY_OVERCOMMIT=2 bash tests/accept.sh density-v19
+DENSITY_STEPS=8,16,32,64 DENSITY_HOLD_SECONDS=30 bash tests/accept.sh density-v19
+```
+
+Idle Python emits output every ten seconds. Light Python performs 16 SHA-256 iterations over 64 KiB each second and emits output. Check Worker and instance liveness, cgroup usage and OOM events every five seconds. An output gap above 25 seconds for idle or six seconds for light fails a run. Each instance must deliver at least 80% of its expected ticks. Divide the median drop in host `MemAvailable` since the start of each level by its instance count, including control plane and background activity. First output P95 includes batched creation and process launch. A separate warm-start test measures a different path. Reproduce transfers using the [pressure guide](pressure-management.md).
+
+<!-- benchmarks -->
+| Startup path | v1.8.0 P95 (ms) | v1.9.0 P95 (ms) | Δ |
+|---|---:|---:|---:|
+| Warm create, API return | 22.09 | 19.67 | -11.0% |
+| Warm + native first command | 64.89 | 65.85 | 1.5% |
+| Warm + E2B first command | 89.38 | 81.35 | -9.0% |
+| Cold start, cached image | 251.99 | 240.21 | -4.7% |
+
+Both runs used the source build, with 100 serial trials per path. Δ is the P95 change relative to the earlier version.
+
+**Read-only sharing and reclamation.** Two instances and 10 forks read every page of two 8 MiB files. Each mapping saved about 91.67% of its physical footprint (1 − ΣPSS / ΣRSS). A separate fixed-size sandbox loaded 64 MiB of clean file cache. Its measured cgroup usage fell by 52.7 MiB after injecting a 73% pressure reading.
+
+<!-- /benchmarks -->
+
 ## v1.8 runtime measurements
 
 We ran 100 serial trials per path on a shared Linux host with 8 logical CPUs (Intel(R) Xeon(R) 6982P-C) and 30.4 GiB RAM. Each release used its own locally cached image, a 0.5 vCPU template and gVisor systrap. The client used Node.js v22.22.0 and E2B Code Interpreter 2.8.3. Host load can vary. The P50 targets apply to this test profile.

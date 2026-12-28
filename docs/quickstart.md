@@ -11,7 +11,7 @@ Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2 (cpu, memory,
 Run once on the server. The installer adds missing Docker and Compose dependencies, verifies the worker archive against its SHA-256 file and pulls the matching API image.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
 ```
 
 ## Start the host worker
@@ -47,7 +47,7 @@ Use the setup key or create a workspace key in **API Keys** with metadata, lifec
 
 ```bash
 npm install --prefix . --ignore-scripts --save-exact @e2b/code-interpreter@2.9.1 e2b@2.68.0
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/tests/quickstart.mjs -o quickstart.mjs
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/tests/quickstart.mjs -o quickstart.mjs
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 read -rsp 'Workspace API key: ' E2B_API_KEY && echo
 E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs

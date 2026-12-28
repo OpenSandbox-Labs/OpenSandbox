@@ -3,6 +3,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+# pressure 只做真实内存水位下的自动迁移，不向云端请求机器停启。
+mode=${1:-takeover}
+[[ $mode == takeover || $mode == pressure ]]
 input=$PWD/.cache/physical-input
 export PHYSICAL_SOURCE=$(<"$input/source.id")
 target=$(<"$input/target.id")
@@ -10,7 +13,7 @@ ip=$(<"$input/source.ip")
 [[ $PHYSICAL_SOURCE =~ ^i-[a-z0-9]+$ && $target == "$(< /var/lib/cloud/data/instance-id)" && $PHYSICAL_SOURCE != "$target" ]]
 [[ $ip =~ ^[0-9.]+$ ]]
 export PHYSICAL_DIR=$PWD/.cache/physical-$PHYSICAL_SOURCE
-mkdir "$PHYSICAL_DIR"
+if [[ $mode == pressure ]]; then PHYSICAL_DIR=$(mktemp -d "$PWD/.cache/physical-pressure.XXXXXXXX"); else mkdir "$PHYSICAL_DIR"; fi
 export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
 export COMPOSE_PROJECT_NAME=oscihost${OPENSANDBOX_NAMESPACE##*_}
 export OPENSANDBOX_STATE=$PHYSICAL_DIR/state OPENSANDBOX_NODE=node-b
@@ -20,6 +23,7 @@ export OPENSANDBOX_ARTIFACT_PORT=46603 OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.
 export OPENSANDBOX_RECOVERY_KEY_FILE=$PHYSICAL_DIR/recovery.key
 unset OPENSANDBOX_CONFIG_DIR OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS
 bin=target/debug/opensandbox
+cg=/sys/fs/cgroup/$OPENSANDBOX_NAMESPACE
 remote=/root/$OPENSANDBOX_NAMESPACE
 socket=/tmp/$OPENSANDBOX_NAMESPACE.sock
 host=root@$ip
@@ -35,11 +39,12 @@ cleanup(){
   trap - EXIT
   "$bin" api-down || rc=1
   "$bin" worker-down || rc=1
+  if [[ $mode == pressure && -d $cg-node-b ]]; then rmdir "$cg-node-b" || rc=1; fi
   if [[ -f $PHYSICAL_DIR/remote ]]; then
     # 重启后原隧道已断，待 SSH 恢复并再次核验源机身份后只清理本次目录。
     for i in {1..30}; do
       if [[ $(run 'cat /var/lib/cloud/data/instance-id' 2>/dev/null) == "$PHYSICAL_SOURCE" ]];then
-        run "cd $remote && { test ! -e worker.sh || bash worker.sh worker-down; } && cd /root && rm -rf -- $remote" && rm "$PHYSICAL_DIR/remote"
+        run "cd $remote && { test ! -e worker.sh || bash worker.sh worker-down; } && cd /root && rm -rf -- $remote && { test ! -d $cg-node-a || rmdir $cg-node-a; }" && rm "$PHYSICAL_DIR/remote"
         break
       fi
       sleep 4
@@ -62,7 +67,10 @@ done
 # 先由本机发布镜像，随即停掉本机 Worker，确保首个沙箱只能落在源机。
 "$bin" worker-up
 "$bin" worker-down
-"${sshcmd[@]}" -M -fNT -o ExitOnForwardFailure=yes -L 127.0.0.1:46604:127.0.0.1:46604 \
+# 迁移预检和交接由源 Worker 发起，需要双向可达的 Worker 回环端口。
+forwards=()
+if [[ $mode == pressure ]]; then forwards=(-R 127.0.0.1:46602:127.0.0.1:46602); fi
+"${sshcmd[@]}" "${forwards[@]}" -M -fNT -o ExitOnForwardFailure=yes -L 127.0.0.1:46604:127.0.0.1:46604 \
   -R 127.0.0.1:45611:127.0.0.1:"$OPENSANDBOX_PG_PORT" -R 127.0.0.1:45612:127.0.0.1:"$OPENSANDBOX_REDIS_PORT" \
   -R 127.0.0.1:45613:127.0.0.1:46603 "$host"
 run "umask 077; mkdir $remote"
@@ -71,13 +79,23 @@ stage=$PHYSICAL_DIR/pack
 mkdir "$stage"
 bash deploy/worker-pack.sh | tar -C "$stage" -xz
 rm -rf "$stage/.cache/desktop"
+# 源机没有本机 runsc 缓存的符号链接目标，传输实际二进制并由 Worker 核对摘要。
+if [[ -L $stage/.cache/runsc ]]; then
+  rm "$stage/.cache/runsc"
+  # 与 rootfs 安装权限一致，避免私有归档的 umask 阻止降权后的 runsc 子进程执行。
+  install -m 0755 .cache/runsc "$stage/.cache/runsc"
+fi
+if [[ $mode == pressure ]]; then
+  cp "$(command -v node)" "$stage/node"
+  cp tests/pressure-probe.mjs "$stage/"
+fi
 cp "$OPENSANDBOX_RECOVERY_KEY_FILE" "$stage/recovery.key"
 cat > "$stage/worker.sh" <<SCRIPT
 set -eu
 export OPENSANDBOX_STATE=$remote/.state OPENSANDBOX_NAMESPACE=$OPENSANDBOX_NAMESPACE OPENSANDBOX_NODE=node-a
 export OPENSANDBOX_WORKER_PORT=46604 OPENSANDBOX_WORKER_BIND=127.0.0.1 OPENSANDBOX_PG_PORT=45611 OPENSANDBOX_REDIS_PORT=45612
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45613 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
-export OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=30 OPENSANDBOX_RECOVERY_KEY_FILE=$remote/recovery.key
+export OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=$(if [[ $mode == pressure ]]; then echo 0; else echo 30; fi) OPENSANDBOX_RECOVERY_KEY_FILE=$remote/recovery.key
 exec target/debug/opensandbox "\$@"
 SCRIPT
 base=$(<.cache/image)
@@ -88,6 +106,21 @@ cache=${PHYSICAL_CACHE:-/opt/opensandbox-worker}
 run "cd $remote && mkdir -p .cache/{images,oci} && cp -a $cache/.cache/images/$base .cache/images/ && cp -a $cache/.cache/oci/$base .cache/oci/"
 rsync -azc --copy-dest=$cache -e "${sshcmd[*]}" "$stage/" "$host:$remote/"
 rm -rf -- "$stage"
+if [[ $mode == pressure ]]; then
+  # 只操作本次随机命名的 cgroup，memory.high 模拟受限节点，始终保留额外的硬限制余量。
+  group() {
+    mkdir "$1"
+    echo 1610612736 > "$1/memory.max"
+    echo 1073741824 > "$1/memory.high"
+    echo 0 > "$1/memory.swap.max"
+  }
+  group "$cg-node-b"
+  (echo "$BASHPID" > "$cg-node-b/cgroup.procs"; "$bin" worker-up)
+  run "set -eu; $(declare -f group); group $cg-node-a; cd $remote; mkdir -p .state/runs/$OPENSANDBOX_NAMESPACE; echo \$\$ > $cg-node-a/cgroup.procs; exec bash worker.sh worker-up"
+  "$bin" api-up
+  node tests/pressure-live.mjs
+  exit 0
+fi
 run "cd $remote && mkdir -p .state/runs/$OPENSANDBOX_NAMESPACE && bash worker.sh worker-up"
 "$bin" api-up
 node tests/physical-takeover.mjs

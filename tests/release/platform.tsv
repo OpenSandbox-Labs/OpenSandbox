@@ -42,3 +42,5 @@
 性能回归	本地启动样本	完成十二轮创建及首条输出采样	local-startup	PASS local startup 12
 性能回归	阶梯并发	逐级增加双租户并发，核实第四次超额拒绝	soak	第四次同租户超额拒绝
 性能回归	反复深停	连续深停恢复四轮且回收资源	soak	深停恢复 4 轮
+基准发布	原始样本	逐项比对首轮、P50 与 P95，拒绝实测和模拟混入及覆盖首轮	benchmarks	PASS benchmark preserves first sample
+基准发布	展示一致性	索引重算 README、图表、文档和官网，任一处不符均失败	benchmark-docs	@exit

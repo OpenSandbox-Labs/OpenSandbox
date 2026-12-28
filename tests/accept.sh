@@ -73,7 +73,7 @@ case "$1" in
   registry-policy) node tests/registry-policy.mjs; node tests/registry-policy-web.mjs ;;
   registry-sdk) bash tests/registry-sdk.sh ;;
   registry) node tests/registry.mjs; node tests/registry-web.mjs ;;
-  density|state-cost|startup-burst|sharing) node "tests/$1.mjs" ;;
+  density|density-v19|state-cost|startup-burst|sharing|share-v19|sleep-policy|pressure-admission|pool-pressure|pressure-guard|sandbox-memory-limit) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
   manual-operations) node tests/manual-operations.mjs ;;
   official-cli)

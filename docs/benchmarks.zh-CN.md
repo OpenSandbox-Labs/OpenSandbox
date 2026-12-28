@@ -2,6 +2,54 @@
 
 [English](benchmarks.md)
 
+## 发布数据生成
+
+README、两张对照图、官网和发布说明共用[计时索引](benchmarks/measurements.json)。每一列保留实测毫秒值，按最近秩计算 P50 和 P95。原生单请求与 E2B 双请求分别计时。首次完整验收用于主表，复测按时间另列。失败、缺失或未清理的启动轮次会拒绝导入，失败证据须随验收报告归档。密度报告保留各档结果，包括未通过档。
+
+在仓库根目录，将同一次启动测试生成的 `startup-v16.json` 与 `inline-startup.json` 放进同一目录。按时间指定首轮及其后各复测目录，安装包用 `package`，源码构建用 `source`。密度可单独导入，一次指定本批全部报告。以下变量分别表示实测版本、首轮、复测目录和密度报告路径。
+
+```bash
+node tests/render-benchmarks.mjs --import "$VERSION" package "$FIRST" "$REPEAT"
+node tests/render-benchmarks.mjs --baseline "$OLD_VERSION" package "$BASELINE"
+node tests/render-benchmarks.mjs --memory "$VERSION" "$MEMORY_REPORT_DIR"
+node tests/render-benchmarks.mjs --migration "$VERSION" "$MIGRATION_REPORT"
+node tests/render-benchmarks.mjs --density "$VERSION" "$DENSITY_REPORT"
+node tests/render-benchmarks.mjs --check
+node tests/render-benchmarks.mjs --verify-v19
+node tests/render-benchmarks.mjs --release
+node tests/render-benchmarks.mjs --release zh
+```
+
+`--baseline` 可选，使用同机同构建类型的旧版本首轮作为对照。`--migration` 只接收双机实测通过的 `pressure-physical.json`。同机机制演练单列，不能导入为跨机成绩。
+
+`--memory` 从目录读取 `bash tests/accept.sh share-v19` 和 `bash tests/accept.sh pressure-guard` 生成的 `share-v19.json` 与 `pressure-reclaim.json`。
+
+## v1.9 资源密度与迁移
+
+在两台独立的 8 核、32 GiB Linux 主机分别运行下列两组命令，每组独占一个验收空间。超卖值是该次实验的配置上限。保留默认安全水位，按需设置独立的 `OPENSANDBOX_REPORT_DIR`。短测在干净的验收空间按负载分别递增。每一档都清理沙箱并复核配额。最高通过档只说明该配置下的实测下界。
+
+```sh
+DENSITY_TARGET=idle DENSITY_CPU_OVERCOMMIT=8 DENSITY_BATCH=2 bash tests/accept.sh density-v19
+DENSITY_TARGET=light DENSITY_MEMORY_OVERCOMMIT=2 bash tests/accept.sh density-v19
+DENSITY_STEPS=8,16,32,64 DENSITY_HOLD_SECONDS=30 bash tests/accept.sh density-v19
+```
+
+空闲组每十秒输出一次，轻载组每秒对 64 KiB 数据做 16 次 SHA-256 再输出。每五秒核对实例和 Worker 心跳、cgroup 内存与 OOM。连续无输出超过 25 秒或 6 秒分别判定失败。每个实例还要达到预期输出次数的 80%。每实例增量取保持期间整机 `MemAvailable` 相对本档开始前降幅的中位数除以实例数，包含控制面和其他宿主活动。首输出 P95 含按批创建和进程启动。单独测量的预热首命令不参与此列。迁移按[压力管理指南](pressure-management.zh-CN.md)复现。
+
+<!-- benchmarks -->
+| 启动路径 | v1.8.0 P95 (ms) | v1.9.0 P95 (ms) | Δ |
+|---|---:|---:|---:|
+| 预热创建，API 返回 | 22.09 | 19.67 | -11.0% |
+| 预热 + 原生首命令 | 64.89 | 65.85 | 1.5% |
+| 预热 + E2B 首命令 | 89.38 | 81.35 | -9.0% |
+| 缓存镜像冷启 | 251.99 | 240.21 | -4.7% |
+
+两版均为源码构建，各路径串行 100 轮。Δ 表示 P95 相对旧版的变化。
+
+**只读共享与回收**。同模板的两个实例和 10 个 Fork 逐页读取两个 8 MiB 文件。按 1 − ΣPSS / ΣRSS 计算，两份映射各节约约 91.67% 物理内存。另向固定规格实例加载 64 MiB 干净文件缓存，注入 73% 水位后，实测该实例 cgroup 内存净下降 52.7 MiB。
+
+<!-- /benchmarks -->
+
 ## v1.8 运行时实测
 
 在一台共享的 Linux 主机上，使用 gVisor systrap、0.5 vCPU 模板和本地缓存镜像，每项串行执行 100 次。主机有 8 个逻辑 CPU（Intel(R) Xeon(R) 6982P-C）和 30.4 GiB 内存。客户端使用 Node.js v22.22.0 和 E2B Code Interpreter 2.8.3。各版本使用各自的镜像，宿主负载可能变化。表中的目标只适用于本次测试的 P50。

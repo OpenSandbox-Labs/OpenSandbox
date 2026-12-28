@@ -9,11 +9,14 @@ const dist = fileURLToPath(
   new URL('../portal/.vitepress/dist', import.meta.url),
 )
 const base = '/OpenSandbox/docs/'
+const version = 'v' + readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8')
+  .match(/^version = "([0-9.]+)"/m)[1]
 assert.ok(
   existsSync(resolve(dist, 'index.html')),
   'Run npm run build --prefix portal first',
 )
 const types = {
+  '.txt': 'text/plain; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
   '.css': 'text/css',
@@ -79,6 +82,14 @@ try {
     await result.click()
     await page.waitForURL(root + prefix + 'manual/auto.html*')
     await heading.filter({ hasText: query }).waitFor()
+    const section = page.locator('.outline-link').last()
+    const anchor = await section.getAttribute('href')
+    await section.click()
+    const destination = root + prefix + 'manual/auto.html' + anchor
+    await page.waitForURL(destination)
+    await page.reload()
+    await page.waitForURL(destination)
+    await page.locator(anchor).waitFor()
   }
   await page.goto(root + 'guides/e2b.html')
   await page.locator('.outline-link').first().waitFor()
@@ -108,7 +119,7 @@ try {
   await page.locator(fragment).waitFor()
   const versions = page
     .locator('.VPNavBarMenuGroup')
-    .filter({ hasText: 'v1.2' })
+    .filter({ hasText: version })
   await versions.hover()
   await versions.getByText('v1.1 · Archive').waitFor()
   assert.equal(
@@ -153,7 +164,36 @@ try {
     await tabs.last().getByText('cURL', { exact: true }).click()
     assert.match(await tabs.last().locator('pre:visible').innerText(), /curl -fsS/)
   }
+  // 保留旧版 56 个主题的逐项验收，同时检查官网全部双语文章与实际剪贴板。
+  const topics = `compat keys qos quota create new connect list kill pause timeout env metadata git
+    market template build pool commands run stream background pty stop files read transfer stat
+    watch code run-code contexts results analysis code-stream languages charts http custom-domain
+    private network audit headers credential-limits update-network install auth cli-kill cli-run
+    storage-errors append-volume snapshot monitor events log-config cost`.split(/\s+/)
+  const index = JSON.parse(readFileSync(new URL('../portal/sections.json', import.meta.url)))
+  const articles = Object.values(index).flat()
+  assert.equal(new Set(topics).size, 56)
+  assert.equal(new Set(articles).size, 83)
+  for (const topic of topics) assert.ok(articles.includes(topic), topic)
+  for (const prefix of ['', 'zh/']) {
+    for (const id of articles) {
+      const path = prefix + 'manual/' + id
+      const original = readFileSync(resolve(dist, 'markdown', path + '.md.txt'), 'utf8')
+      assert.ok(original.startsWith('# '), path)
+      await page.goto(root + path + '.html')
+      const copy = page.locator('.copy-article button')
+      await copy.waitFor()
+      const name = (await heading.innerText()).replace(/\u200b/g, '').trim()
+      assert.ok(name.length && original.split('\n')[0].replace(/[`*]/g, '').includes(name), path + ' ' + name)
+      await copy.click()
+      await page.waitForFunction(
+        async text => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n') === text,
+        original,
+      )
+    }
+  }
   assert.deepEqual(errors, [])
+  console.log('PASS 56 个对照主题与 83 篇双语手册全文复制、目录、搜索和锚点刷新、示例复制')
   console.log(
     'Portal browser checks passed: bilingual search, locale routing, navigation, outline, clipboard, SDK tabs, edit and version links',
   )

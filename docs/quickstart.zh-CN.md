@@ -11,7 +11,7 @@
 在服务器上执行一次。安装程序会补齐 Docker 和 Compose 依赖，按 SHA-256 校验 Worker 发行包并拉取同版本 API 镜像。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
 ```
 
 ## 启动宿主机 Worker
@@ -47,7 +47,7 @@ sudo opensandbox-release admin
 
 ```bash
 npm install --prefix . --ignore-scripts --save-exact @e2b/code-interpreter@2.9.1 e2b@2.68.0
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/tests/quickstart.mjs -o quickstart.mjs
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/tests/quickstart.mjs -o quickstart.mjs
 export OPENSANDBOX_URL=http://127.0.0.1:18789
 read -rsp '工作区 API Key：' E2B_API_KEY && echo
 E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs

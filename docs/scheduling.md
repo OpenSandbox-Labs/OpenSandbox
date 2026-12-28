@@ -55,3 +55,5 @@ Content-Type: application/json
 For a node with 8 cores, 32 GiB RAM and 200 GiB disk, these settings permit commitments of 16 cores, 40 GiB and 300 GiB. Reserving 20% leaves 12.8 cores, 32 GiB and 240 GiB for new admissions. Slots and tenant quotas stay unchanged. Lowering ratios preserves sessions and blocks excess admissions until capacity returns. Explicit poolID restricts placement to that pool.
 
 Physical capacity stays fixed. Separate workloads with correlated peaks. Start at 1× and monitor memory pressure, free disk and allocation levels before gradually increasing ratios. Avoid synchronous bursts that could exhaust the host.
+
+Configured ratios are ceilings. CPU, memory and disk headroom respond separately to local pressure. The scheduler favors occupied healthy workers and stops packing a worker when it enters reclamation. See [Memory pressure and stateful migration](pressure-management.md).

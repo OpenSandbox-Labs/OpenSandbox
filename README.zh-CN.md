@@ -26,6 +26,7 @@
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
 - **环境复用**。从 Dockerfile 构建 [OCI 模板](docs/template-builds.zh-CN.md)，或[导入 Docker 镜像](docs/docker-images.zh-CN.md)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
 - **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
+- **内存压力保护**。按节点池设置 CPU、内存和磁盘超卖上限。节点内存吃紧时，[自动迁移空闲沙箱](docs/pressure-management.zh-CN.md)到兼容节点。迁移通过检查点和恢复保留沙箱 ID、进程状态和工作盘，执行会短暂停顿。
 - **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。
 - **开发与运维**。可使用 [E2B 兼容接口](docs/guides/e2b.zh-CN.md)或 [Python、TypeScript、Go、Rust 原生 SDK](sdk/README.zh-CN.md)。在控制台管理工作区配额，通过 Grafana 查看容量。
 
@@ -47,7 +48,7 @@ cargo add opensandbox-sdk
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.8.0/deploy/install-release.sh | sudo bash -s -- install v1.8.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。
@@ -89,29 +90,28 @@ Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱�
 
 ## 启动性能
 
+<!-- benchmarks -->
 ![从发出请求到校验命令结果的中位耗时](site/benchmark.zh-CN.svg)
 
-下表使用 v1.8.0 公开发布的 Worker 和配套镜像。各版本在同一台共享 Linux 主机（8 个逻辑 CPU）上分时测试，每项串行测 100 轮，单位为毫秒。除创建 API 和两种暂停外，均计时到首条命令执行完成并校验输出。原生 `firstCommand` 用一次请求，E2B 用两次。预热准备和镜像分发在计时前完成。
+v1.9.0 源码构建首轮每项串行 100 次。计时单位为毫秒。除创建 API 和暂停状态确认外，均计至首条命令输出校验完成。原生接口一次请求，E2B 两次。预热准备和镜像传输不计入。对照为 v1.8.0 源码构建。 Linux 单机，8 个逻辑 CPU，30.4 GiB 内存。
 
-| 操作 | v1.7 P50 | v1.8 P50 | v1.8 P95 |
-| --- | ---: | ---: | ---: |
-| 预热创建，API 返回 | 43.94 | 11.87 | 21.05 |
-| 预热创建并执行原生首命令 | 94.93 | 28.82 | 55.96 |
-| 预热创建并执行 E2B 首命令 | 141.90 | 42.94 | 63.61 |
-| 冷启动，已缓存镜像 | 388.98 | 167.59 | 231.29 |
-| 在线分叉，单个子实例 | 707.96 | 260.65 | 343.20 |
-| 完整暂停 | 126.43 | 56.16 | 82.05 |
-| 完整恢复 | 363.94 | 209.99 | 275.25 |
-| 浅休眠 | 21.23 | 8.27 | 19.51 |
-| 浅休眠唤醒 | 97.12 | 32.74 | 60.14 |
+| 操作 | v1.8.0 P50 | v1.8.0 P95 | v1.9.0 P50 | v1.9.0 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 预热创建，API 返回 | 14.98 | 22.09 | 15.62 | 19.67 |
+| 预热 + 原生首命令 | 43.95 | 64.89 | 45.50 | 65.85 |
+| 预热 + E2B 首命令 | 53.65 | 89.38 | 52.22 | 81.35 |
+| 缓存镜像冷启 | 171.09 | 251.99 | 182.09 | 240.21 |
+| 在线分叉，单个子实例 | 275.02 | 318.98 | 271.78 | 324.66 |
+| 完整暂停 | 49.75 | 71.82 | 49.32 | 69.63 |
+| 完整恢复 | 224.29 | 268.49 | 219.18 | 262.18 |
+| 浅休眠 | 18.36 | 23.41 | 18.49 | 24.38 |
+| 浅唤醒 | 33.78 | 44.79 | 33.29 | 42.94 |
 
-首轮发布包达到 7/8 项 P50 目标。完整恢复耗时 209.99 ms，超过 200 ms 目标。[交错对照和全新安装](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/comparison-v1.8.0.json)分别达到 6/8 和 8/8，完整恢复分别为 233.25 和 192.73 ms。
+**只读共享与回收**。同模板的两个实例和 10 个 Fork 逐页读取两个 8 MiB 文件。按 1 − ΣPSS / ΣRSS 计算，两份映射各节约约 91.67% 物理内存。另向固定规格实例加载 64 MiB 干净文件缓存，注入 73% 水位后，实测该实例 cgroup 内存净下降 52.7 MiB。
 
-本版按运行时性能专项发布。完整清单的 1,325 项中有 1,267 项通过，[其余 58 项](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/unverified-v1.8.0.zh-CN.md)包括 72 小时长稳和跨物理机接管。
 
-[测试方法、P99 与目标达成情况](docs/benchmarks.zh-CN.md) · [安装包样本](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/installed-v1.8.0.json) · [源码构建样本](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.8.0/runtime-v1.8.0.json) · [v1.7 原始样本](https://github.com/OpenSandbox-Labs/OpenSandbox/releases/download/v1.7.0/runtime-v1.7.0.json)
-
-[资源密度与状态成本](docs/benchmarks.zh-CN.md)覆盖四种负载、浅休眠、完整检查点和 10 路分叉。Python 组最高实测 24 个实例同时运行 60 秒，下一档超过配置的内存预算。
+[测试方法与历史结果](docs/benchmarks.zh-CN.md) · [计时样本](docs/benchmarks/measurements.json)
+<!-- /benchmarks -->
 
 **管控面并发**。在较早的一轮独立测试中，8 个客户端交替请求 `/readyz` 和 `/v2/sandboxes`，持续 120 秒。7,655 次请求全部成功，P95 为 16 ms，P99 为 28 ms。此结果只涵盖[健康检查和列表查询](docs/endurance.zh-CN.md)。
 
