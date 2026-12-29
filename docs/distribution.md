@@ -1,6 +1,6 @@
 # Distribute signed images on demand
 
-[Documentation](README.md) · [简体中文](distribution.zh-CN.md) · [Reproduce the multi-host tests](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/distribution/README.md) · [Raw data](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/distribution-v2.0.0.json)
+[Documentation](README.md) · [简体中文](distribution.zh-CN.md) · [How a sandbox reads a shared image](implementation/distribution.md) · [Reproduce the multi-host tests](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/distribution/README.md) · [Raw data](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/distribution-v2.0.0.json)
 
 Suppose a coding agent needs Python immediately but imports a large numerical library only for some jobs. A cold worker can read the interpreter first and fetch the library later. The first access may stall if the network is slow. Preheat before a burst or when predictable latency matters. This v2 option is off by default. Existing E2B clients keep using the template ID.
 

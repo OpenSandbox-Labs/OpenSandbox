@@ -2,7 +2,7 @@
 
 [项目首页](../README.zh-CN.md) · [English](README.md)
 
-[按需分发镜像](distribution.zh-CN.md)。按需读取已签名镜像中的数据块，跨版本复用相同文件。默认关闭。
+[配置镜像按需分发](distribution.zh-CN.md) · [了解文件共享和校验原理](implementation/distribution.zh-CN.md)
 
 OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境。每个沙箱有独立的进程和工作目录。用工作区 API Key 创建沙箱，用沙箱 ID 在后续请求中重新连接。
 
@@ -33,7 +33,7 @@ OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境
 | 问题 | 相关文档 |
 | --- | --- |
 | 如何执行命令或连接编辑器？ | [SDK 示例](../sdk/README.zh-CN.md) · [Rust 客户端](sdk.zh-CN.md) · [VS Code](vscode.zh-CN.md) · [协议支持范围](../protocol-support.json) |
-| 如何准备并分发模板？ | [导入 Docker 镜像](docker-images.zh-CN.md) · [从 Dockerfile 构建](templates.zh-CN.md) · [构建与校验](template-builds.zh-CN.md) · [镜像层复用与按需挂载](lazy.zh-CN.md) |
+| 如何准备并分发模板？ | [导入 Docker 镜像](docker-images.zh-CN.md) · [从 Dockerfile 构建](templates.zh-CN.md) · [构建与校验](template-builds.zh-CN.md) · [OCI 层复用](lazy.zh-CN.md) · [签名镜像分发](distribution.zh-CN.md) |
 | 沙箱会在哪台机器上运行？ | [多节点管理与身份认证](platform.zh-CN.md) · [调度与超卖](scheduling.zh-CN.md) · [节点内存压力与自动迁移](pressure-management.zh-CN.md) |
 | Agent 两次调用之间如何管理资源？ | [会话运行机制与暂停模式](implementation/runtime.zh-CN.md) · [内存主动回收](memory-reclaim.zh-CN.md) |
 | 出站凭证在哪里注入？ | [网络模式、出站策略与凭证](networking.zh-CN.md) |

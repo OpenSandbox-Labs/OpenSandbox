@@ -1,6 +1,6 @@
 # 一次沙箱请求如何执行
 
-[文档目录](../README.zh-CN.md) · [English](README.md) · [会话运行机制](runtime.zh-CN.md)
+[文档目录](../README.zh-CN.md) · [English](README.md) · [会话运行机制](runtime.zh-CN.md) · [共享镜像读取](distribution.zh-CN.md)
 
 Agent 可以在一个 API 副本上创建沙箱，再通过另一个副本操作它。两个副本都从 PostgreSQL 查询同一条会话记录。负责该会话的 Worker 运行沙箱进程并持有本地文件。因此，更换 API 副本和恢复执行节点需要处理的状态不同。
 

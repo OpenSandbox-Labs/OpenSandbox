@@ -10,7 +10,7 @@
 
 ## 技术文档索引
 
-[请求路由与并发控制](../implementation/README.zh-CN.md) · [弹性与休眠](../implementation/runtime.zh-CN.md) · [镜像分发](../lazy.zh-CN.md) · [资源池与调度](../scheduling.zh-CN.md)
+[请求路由与并发控制](../implementation/README.zh-CN.md) · [弹性与休眠](../implementation/runtime.zh-CN.md) · [OCI 层复用](../lazy.zh-CN.md) · [共享镜像读取](../implementation/distribution.zh-CN.md) · [资源池与调度](../scheduling.zh-CN.md)
 
 ## 创建与重试
 

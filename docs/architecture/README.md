@@ -10,7 +10,7 @@ The [gateway](../../src/gateway.rs) and [E2B adapter](../../src/e2b.rs) handle r
 
 ## Technical documentation
 
-[Request routing and concurrency](../implementation/README.md) · [Scaling and suspension](../implementation/runtime.md) · [Image distribution](../lazy.md) · [Pools and scheduling](../scheduling.md)
+[Request routing and concurrency](../implementation/README.md) · [Scaling and suspension](../implementation/runtime.md) · [OCI layer reuse](../lazy.md) · [Shared image reads](../implementation/distribution.md) · [Pools and scheduling](../scheduling.md)
 
 ## Create and retry
 

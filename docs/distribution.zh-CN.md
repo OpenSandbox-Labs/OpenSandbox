@@ -1,6 +1,6 @@
 # 按需分发签名镜像
 
-[技术文档](README.zh-CN.md) · [English](distribution.md) · [复现多机测试](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/distribution/README.zh-CN.md) · [原始数据](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/distribution-v2.0.0.json)
+[技术文档](README.zh-CN.md) · [English](distribution.md) · [文件共享与按需读取原理](implementation/distribution.zh-CN.md) · [复现多机测试](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/distribution/README.zh-CN.md) · [原始数据](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/distribution-v2.0.0.json)
 
 假设编程 Agent 每次都要启动 Python，只有部分任务会加载大型数值库。冷节点可以先读解释器，稍后再取库文件。网络慢时首次读仍可能阻塞，突发流量前可预热。v2 默认关闭此功能，E2B 客户端继续使用模板 ID。
 

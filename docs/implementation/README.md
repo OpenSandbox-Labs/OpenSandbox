@@ -1,6 +1,6 @@
 # How a sandbox request runs
 
-[Documentation](../README.md) · [简体中文](README.zh-CN.md) · [Session runtime](runtime.md)
+[Documentation](../README.md) · [简体中文](README.zh-CN.md) · [Session runtime](runtime.md) · [Reading a shared image](distribution.md)
 
 An agent can create a sandbox through one API replica and use it through another. Both replicas look up the same session in PostgreSQL. The worker that owns the session runs the guest and holds its local files. Replacing an API replica therefore has a different recovery cost from replacing a worker.
 

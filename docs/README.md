@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [简体中文](README.zh-CN.md)
 
-[Distribute signed images on demand](distribution.md). Fetch blocks as workers read them and reuse identical files across versions. Off by default.
+[Set up on-demand image distribution](distribution.md) · [How workers share and verify files](implementation/distribution.md)
 
 OpenSandbox gives agents isolated execution environments on your own Linux hosts. Each sandbox has its own processes and working directory. Create it with a workspace API key and reconnect by sandbox ID across requests.
 
@@ -33,7 +33,7 @@ Start with the [Docker Compose quickstart](quickstart.md). See [Compose configur
 | Question | Guides |
 | --- | --- |
 | How do I run a command or connect an editor? | [SDK examples](../sdk/README.md) · [Rust client](sdk.md) · [VS Code](vscode.md) · [Protocol coverage](../protocol-support.json) |
-| How do I prepare and distribute a template? | [Import Docker images](docker-images.md) · [Build from a Dockerfile](templates.md) · [Build and verification](template-builds.md) · [Layer reuse and lazy mounting](lazy.md) |
+| How do I prepare and distribute a template? | [Import Docker images](docker-images.md) · [Build from a Dockerfile](templates.md) · [Build and verification](template-builds.md) · [OCI layer reuse](lazy.md) · [Signed image distribution](distribution.md) |
 | Where does a sandbox run? | [Fleet management and worker identity](platform.md) · [Scheduling and overcommit](scheduling.md) · [Memory pressure and stateful migration](pressure-management.md) |
 | What happens between agent calls? | [Session runtime and pause modes](implementation/runtime.md) · [Memory reclamation](memory-reclaim.md) |
 | Where are credentials injected? | [Network modes, egress and credentials](networking.md) |
