@@ -2,7 +2,9 @@
 
 [Home](../README.md) · [Documentation](README.md) · [简体中文](lazy.zh-CN.md)
 
-We chose [EROFS](https://docs.kernel.org/filesystems/erofs.html) to reuse the read-only directory, dm-verity verification and runsc launch path. OCI remains the interchange format. This avoids adding a [Nydus](https://github.com/dragonflyoss/nydus) daemon or an [eStargz](https://github.com/containerd/stargz-snapshotter) snapshotter. We did not benchmark the alternatives.
+[Distribute signed images on demand](distribution.md). Fetch blocks as workers read them and reuse identical files across versions. Off by default.
+
+This page covers the existing OCI and shared filesystem paths.
 
 Remote workers normally use object storage and umoci. Add shared storage for startup before the entire image downloads. The scheduler pins the OCI manifest digest on both paths.
 

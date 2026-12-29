@@ -188,3 +188,32 @@ OCI页面	层详情	查看应用与依赖层及只读状态	oci-web	浏览器按
 在线构建	漏洞门禁	核对最终镜像的Grype报告，未匹配高危及严重漏洞	template-online-live	最终镜像摘要与 SPDX 清单
 在线构建	签名复核	用临时签名公钥独立验签最终镜像证据，结果有效	template-online-live	最终镜像摘要与 SPDX 清单
 镜像构建	gVisor制品证明	按gVisor实际执行的摘要校验SPDX、扫描结果与签名	template-gvisor	最终镜像摘要与 SPDX 清单
+镜像分发	资源池策略边界	检查超卖和资源压力对种子或普通节点的限制	distribution-control	seed_obeys_pressure_and_overcommit
+镜像分发	停止供数	被管理策略禁用的供数不因种子角色而恢复	distribution-control	seed_cannot_enable_uploads_on_its_own
+镜像分发	管理权限	无权调用者在访问存储之前被拒绝	distribution-control	rbac_before_storage
+分发控制台	交互与本地化	浏览器模拟网关验证列表、权限、两种语言和过期数据展示	distribution-web	distribution console passed (Chrome, mocked gateway)
+分发控制台	真实管理员	浏览器通过运行中的服务写入并核对池策略	distribution-web	distribution console passed (live admin policy)
+分发基准	公开样本	按原始数据重新计算冷启、并发、回源、共享与延迟并检查对外数字	distribution-benchmarks	PASS v2.0.0 distribution benchmarks
+共享挂载	真实 Linux 挂载	构建并挂载签名的模板，核对文件与权限	distribution-build	linux_roundtrip ... ok
+共享挂载	跨模板去重	构建一百个不同模板，公共文件只有一份	distribution-build	templates=100 metadata=100 common_copies=1
+共享挂载	物理页	两个不同模板映射公共文件，逐页比对物理页框	distribution-sharing	两个不同模板的只读映射复用相同物理页
+按需启动	目标机全冷	清空目标分发缓存，连续十次核对首命令和网卡流量	distribution-empty	"n":10
+按需启动	冷缓存并发	一百次并发两包均缺失，只有两个任务	distribution-concurrent-empty	"successful":100,"jobs":2,"uniquePacks":2
+按需启动	增量包并发	一百次并发基础包已缓存，只有一个任务	distribution-concurrent	"successful":100,"jobs":1,"uniquePacks":2
+按需启动	离线复用	补齐后停止源站和分发，已有及新建实例均可读取不同偏移的数据	distribution-offline	分发流量增量为零
+资源调度	前台优先	交替运行八组前台命令，核对后台进度与 P99 影响	distribution-latency	"change":
+资源调度	两个供数源	比较独立回源和双节点补齐的完整回源流量	distribution-origin	两个热节点共同供数
+资源调度	守护进程与端口	停用与恢复两种供数端口，Worker 失联后验证租约到期	distribution-guard	两个端口均已关闭
+资源调度	分片代理与容灾	实测跨节点代理缓存、停一个种子和停调度器	distribution-proxy	Dragonfly 跨节点分片复用、单种子故障和调度器故障回源
+镜像恢复	NBD 自愈	停止指定内容包的服务进程后复制进度继续增长	distribution-recovery	PASS nbd
+镜像恢复	Worker 重启	重启目标 Worker 后保留进度并继续复制	distribution-recovery	PASS worker
+镜像恢复	中断后可读	重新创建并校验四处独立偏移	distribution-read	"verifiedOffsets":4
+分发隔离	元数据完整性	篡改签名清单或截断哈希树都被拒绝	distribution-integrity	验签拒绝被替换的清单字段
+分发隔离	数据块完整性	破坏四块实际磁盘数据并验证相邻健康块	distribution-integrity	Linux dm-verity 拒绝 4/4 损坏块
+分发隔离	私有权限	第二个工作区无法引用私有镜像	distribution-private	其他工作区无法列出私有应用层
+分发隔离	私有跨机	私有视图在两台 Worker 实际挂载并执行	distribution-private	两台 Worker 实际挂载同一私有签名视图
+分发隔离	写入持久性	独立工作盘和重挂本地卷的写入隔离	distribution-private	自定义本地卷重挂保留数据
+镜像生命周期	管理命令隔离	在运行中的服务验证操作权限	distribution-acceptance	租户和只读运维均无法下发分发命令
+镜像生命周期	暂停恢复	完整暂停后验证进程内状态	distribution-acceptance	完整暂停及恢复后内存连续
+镜像生命周期	Fork	验证继承与父子写入隔离	distribution-acceptance	Fork 继承内存
+镜像生命周期	迁移	跨机迁移后原会话可用	distribution-acceptance	跨节点迁移后原会话继续执行

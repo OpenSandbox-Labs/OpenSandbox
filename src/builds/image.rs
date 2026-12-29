@@ -119,11 +119,18 @@ pub fn bootstrap() -> Result<()> {
 }
 
 fn bootstrap_image(cache: &Path, id: &str) -> Result<()> {
+    // 已发布的只读基础镜像按需加载。缓存完整后即使对象存储离线也能重新启动。
+    if crate::distribution::prepare("public", id)?.is_some() {
+        return Ok(());
+    }
     let layout = cache.join("oci").join(id);
     if layout.exists() {
         publish(&layout, id)?;
     }
     prepare(cache, id, None)?;
+    if layout.is_dir() {
+        publish_verified("public", id)?;
+    }
     // 安装包解压好的基础镜像会跳过 prepare 的冷路径，也要让后续远端版本能找到它。
     if let Ok(key) = root_key(cache, id) {
         remember_root(cache, &key, id);
@@ -131,11 +138,16 @@ fn bootstrap_image(cache: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn prefetch(id: String) -> bool {
+pub async fn prefetch(team: String, id: String) -> bool {
     remote()
-        && tokio::task::spawn_blocking(move || prepare(&home().join(".cache"), &id, None))
-            .await
-            .is_ok_and(|r| r.is_ok())
+        && tokio::task::spawn_blocking(move || -> Result<String> {
+            if crate::distribution::runtime(&team, &id)?.is_some() {
+                return Ok(id);
+            }
+            prepare(&home().join(".cache"), &id, None)
+        })
+        .await
+        .is_ok_and(|r| r.is_ok())
 }
 
 // 同一节点的多个版本可以只改 OCI 配置。只有层描述（顺序、编码、摘要）和
@@ -297,12 +309,46 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     Ok(target)
 }
 
-pub fn resolve(c: &Config) -> crate::model::Result<String> {
-    prepare(
-        &home().join(".cache"),
-        &c.image,
-        c.trial.then_some(c.build.as_str()),
-    )
+pub(crate) fn unpack_verified(cache: &Path, domain: &str, id: &str) -> Result<()> {
+    // 重新从已验摘要的 OCI 布局解包，不能签名可变的工作目录或合并了外链的缓存。
+    let layout = cache.join("oci").join(sha(id)?);
+    crate::oci::verify_image(&layout, id)?;
+    // 分发清单之外保留标准 OCI。未启用新内核栈的节点可按原协议拉取。
+    if remote() {
+        publish(&layout, id)?;
+    }
+    let tmp = tempfile::tempdir_in(cache)?;
+    let bundle = tmp.path().join("bundle");
+    umoci(
+        &layout,
+        "unpack",
+        &[bundle.to_str().context("无效的解包路径")?],
+    )?;
+    crate::distribution::publish(domain, id, &bundle.join("rootfs"))
+}
+
+pub(crate) fn publish_verified(domain: &str, id: &str) -> Result<()> {
+    if crate::distribution::needs_build(domain, id)? {
+        unpack_verified(&home().join(".cache"), domain, id)?;
+    }
+    Ok(())
+}
+
+pub fn resolve(c: &Config, team: &str) -> crate::model::Result<String> {
+    (|| -> Result<String> {
+        if (!c.trial || c.pinned_image) && crate::distribution::runtime(team, &c.image)?.is_some() {
+            return Ok(c.image.clone());
+        }
+        let image = prepare(
+            &home().join(".cache"),
+            &c.image,
+            c.trial.then_some(c.build.as_str()),
+        )?;
+        if c.trial {
+            publish_verified(&crate::distribution::scope(team), &image)?;
+        }
+        Ok(image)
+    })()
     .map_err(|e| {
         tracing::warn!(error=%e,"OCI 模板准备失败");
         Fault::worker("OCI 模板构建或分发失败")

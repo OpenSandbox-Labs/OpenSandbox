@@ -92,6 +92,7 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
         ("POST", ["workers", "ssh"]) => crate::ssh_worker::enroll(c, &body).await?,
         ("GET", ["workers", "ssh"]) => crate::ssh_worker::status(c, None).await?,
         ("GET", ["workers", "ssh", node]) => crate::ssh_worker::status(c, Some(node)).await?,
+        (_, ["distribution", tail @ ..]) => crate::distribution::control::manage(c, tail, &body).await?,
         ("GET", ["pools"]) => json!(pools::forecast::admin_overview(st).await?),
         ("POST", ["pools"]) => pools::create(st, u, &body, &c.rid).await?,
         ("POST", ["pools", key, "check"]) => {

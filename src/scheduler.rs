@@ -246,7 +246,34 @@ async fn select(
             vec![node.to_owned()]
         } else {
             sqlx::query_scalar(&format!(
-        "SELECT n.id {eligible}
+        "WITH fresh AS (
+            SELECT r.*,src.pool,src.image AS base_image
+            FROM distribution_reports r JOIN nodes src ON src.id=r.node AND src.instance=r.instance
+            WHERE r.updated>$1 AND src.heartbeat>$1 AND src.mode='ready'
+        ), manifests AS (
+            -- 同摘要的清单在同一共享域内不可变。只取一次包列表，防止多节点重复累计。
+            SELECT DISTINCT ON (i->>'scope',i->>'image') i->>'scope' AS scope,i->>'image' AS image,
+                (i->>'bytes')::float8 AS bytes,i->'packIds' AS packs
+            FROM fresh f CROSS JOIN LATERAL jsonb_array_elements(f.stats->'images') i
+            WHERE i->>'scope' IN ('public',$13) AND i->>'image'=coalesce($12,f.base_image)
+                AND (i->>'bytes')::float8>0
+            ORDER BY i->>'scope',i->>'image',(i ? 'packIds') DESC,f.updated DESC
+        ), hits AS (
+            -- 精确命中已含本地共享包。其他模板只认同域内实际落盘且属于目标清单的包。
+            SELECT f.node,f.pool,f.zone,m.scope,m.image,m.bytes,
+                greatest(coalesce((i->>'cachedBytes')::float8,0),coalesce(shared.cached,0)) AS cached,
+                coalesce((i->>'hotCachedBytes')::float8/nullif((i->>'hotBytes')::float8,0),0) AS hot,
+                f.effective->>'uploads'='true' AS uploads
+            FROM fresh f JOIN manifests m ON m.image=coalesce($12,f.base_image)
+            LEFT JOIN LATERAL jsonb_array_elements(f.stats->'images') i
+                ON i->>'scope'=m.scope AND i->>'image'=m.image
+            CROSS JOIN LATERAL (
+                SELECT sum((pack->>'bytes')::float8) AS cached
+                FROM jsonb_array_elements(f.stats->'packs') pack
+                WHERE pack->>'scope'=m.scope AND m.packs ? (pack->>'id')
+            ) shared
+        )
+        SELECT n.id {eligible}
         AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6)
         AND ($11::text[] IS NULL OR n.id=ANY($11))
         ORDER BY CASE n.health#>>'{{memoryPressure,stage}}'
@@ -255,6 +282,15 @@ async fn select(
             EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
             WHERE e.node=n.id AND e.instance=n.instance AND e.team=$7 AND e.template=$8 AND e.build=$9
             AND e.revision=r.revision AND e.status='ready' AND e.touched>$10) DESC,
+            -- 用缺失比例估算下载成本。热点命中与同区供给只作加分，不能越过准入或跨域相加。
+            coalesce((SELECT coalesce(max(
+                1 - greatest(h.bytes-h.cached,0)/h.bytes + 0.25*least(h.hot,1)
+                + CASE WHEN r.effective->>'p2p'='true' AND h.cached<h.bytes AND EXISTS(
+                    SELECT FROM hits peer WHERE peer.pool=h.pool AND peer.zone=h.zone AND peer.node<>h.node
+                    AND peer.scope=h.scope AND peer.image=h.image AND peer.uploads AND peer.cached>0)
+                    THEN 0.05 ELSE 0 END),0) - 0.1*coalesce((r.stats->>'queue')::float8,0)
+                FROM fresh r LEFT JOIN hits h ON h.node=r.node
+                WHERE r.node=n.id GROUP BY r.stats->>'queue'),0) DESC,
             -- 同工作区同版本运行实例通常已触碰解释器和依赖的只读页。亲和只排序，不替代带锁准入。
             EXISTS(SELECT 1 FROM sessions s WHERE s.node=n.id AND s.active AND s.team=$7
                 AND s.template=$8 AND s.doc->'cfg'->>'build'=$9 AND s.doc->'cfg'->>'image'=coalesce($12,n.image)) DESC,
@@ -268,7 +304,7 @@ async fn select(
     .bind(pool)
     .bind(now() - 120.)
     .bind(image_filter)
-    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest)
+    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(crate::distribution::scope(team))
     .fetch_all(&mut **tx)
     .await?
         };

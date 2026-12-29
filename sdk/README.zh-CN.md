@@ -13,7 +13,7 @@
 ```bash
 python -m pip install opensandbox-labs
 npm install @opensandbox-labs/sdk
-go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2@latest
 cargo add opensandbox-sdk
 ```
 

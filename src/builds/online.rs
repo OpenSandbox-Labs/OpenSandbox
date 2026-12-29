@@ -104,7 +104,13 @@ pub async fn api(c: &Call) -> Result<V> {
     Ok(json!({"id":uid,"status":"queued"}))
 }
 
-async fn execute(st: &Store, input: &V, base: &str, uid: &str) -> anyhow::Result<String> {
+async fn execute(
+    st: &Store,
+    input: &V,
+    base: &str,
+    uid: &str,
+    team: &str,
+) -> anyhow::Result<String> {
     let dockerfile =
         validate(input, base).map_err(|_| anyhow::anyhow!("基础镜像或构建输入已变更"))?;
     let dir = tempfile::tempdir()?;
@@ -122,6 +128,11 @@ async fn execute(st: &Store, input: &V, base: &str, uid: &str) -> anyhow::Result
         .arg(dir.path())
         .arg(uid)
         .arg(env::current_exe()?)
+        // 授权域取自领取任务时的数据库记录，禁止从 Dockerfile 或请求体指定。
+        .env(
+            "OPENSANDBOX_PRIVATE_SCOPE",
+            crate::distribution::scope(team),
+        )
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
@@ -173,9 +184,9 @@ pub async fn worker() -> anyhow::Result<()> {
     loop {
         // 崩溃后不重放结果未知的构建，领取时立即清除数据库中的上下文。
         sqlx::query("UPDATE template_jobs SET status='failed',payload=NULL WHERE (status='building' AND started<$1) OR (status='queued' AND created<$2)").bind(now()-960.).bind(now()-86400.).execute(&st.db).await?;
-        let job:Option<(String,V)>=sqlx::query_as("WITH next AS (SELECT j.id,j.payload FROM template_jobs j JOIN teams t ON t.id=j.team JOIN accounts a ON a.id=t.account WHERE j.status='queued' AND t.enabled AND a.enabled AND NOT a.blocked ORDER BY j.created LIMIT 1 FOR UPDATE OF j SKIP LOCKED) UPDATE template_jobs j SET status='building',started=$1,payload=NULL FROM next WHERE j.id=next.id RETURNING j.id,next.payload").bind(now()).fetch_optional(&st.db).await?;
-        if let Some((uid, input)) = job {
-            let image = execute(&st, &input, &base, &uid).await.ok();
+        let job:Option<(String,V,String)>=sqlx::query_as("WITH next AS (SELECT j.id,j.payload FROM template_jobs j JOIN teams t ON t.id=j.team JOIN accounts a ON a.id=t.account WHERE j.status='queued' AND t.enabled AND a.enabled AND NOT a.blocked ORDER BY j.created LIMIT 1 FOR UPDATE OF j SKIP LOCKED) UPDATE template_jobs j SET status='building',started=$1,payload=NULL FROM next WHERE j.id=next.id RETURNING j.id,next.payload,j.team").bind(now()).fetch_optional(&st.db).await?;
+        if let Some((uid, input, team)) = job {
+            let image = execute(&st, &input, &base, &uid, &team).await.ok();
             sqlx::query("UPDATE template_jobs SET status=CASE WHEN $2::text IS NULL THEN 'failed' ELSE 'ready' END,image=$2 WHERE id=$1 AND status='building'").bind(uid).bind(image).execute(&st.db).await?;
         } else {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;

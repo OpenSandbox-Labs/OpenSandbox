@@ -20,6 +20,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 ## Features
 
+- **[On-demand image distribution](docs/distribution.md).** Opt in to signed images and reuse unchanged files between builds. A single worker can read locally or from S3. Two eligible workers in the same pool and zone can exchange verified data over a configured WireGuard network.
 - **First command.** [Create and execute in one request](docs/diagnostics.md) with a bounded command and inspect its exit status.
 - **Startup and distribution.** Refill warm pools from recent demand and inspect [startup stages](docs/diagnostics.md). Configure [on-demand EROFS reads and peer caches](docs/lazy.md) for cold workers.
 - **Parallel branches.** Use E2B `fork()` to branch from the same execution point, handle per-branch failures and trace ancestry. [Benchmark startup and cloning](docs/benchmarks.md).
@@ -37,7 +38,7 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 ```bash
 python -m pip install opensandbox-labs
 npm install @opensandbox-labs/sdk
-go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2@latest
 cargo add opensandbox-sdk
 ```
 
@@ -48,7 +49,7 @@ The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v2.0.0/deploy/install-release.sh | sudo bash -s -- install v2.0.0
 ```
 
 Run `sudo opensandbox-release admin` on the server. Open the private link, create a workspace and save its API key. For remote access, [set up an SSH tunnel](docs/quickstart.md) first.
@@ -89,6 +90,10 @@ Try the [pause and reconnect example](tests/quickstart.mjs) to verify that files
 The Rust control plane schedules sessions across workers. Each worker runs gVisor sandboxes with a read-only root and a private workspace. The default work disk uses tmpfs, so export important files before deleting a sandbox. Recovery on another eligible worker in the same pool requires shared checkpoints and recovery keys.
 
 ## Startup benchmarks
+
+<!-- distribution -->
+**v2.0.0 on-demand startup**. Two workers had a full copy in the same zone. We cleared the third worker’s distribution cache before each of 10 serial trials. A native command checked a 10 GiB file’s size and returned verified output in **898 ms** at P50 and 946 ms at P95. Network receive traffic up to that point peaked at 1.05% of 10 GiB. In a separate full download of the added pack, two direct peers reduced pack and large verity-tree bytes from origin by 99.22%. [Method and limitations](tests/distribution/README.md) · [Raw samples](docs/benchmarks/distribution-v2.0.0.json)
+<!-- /distribution -->
 
 <!-- benchmarks -->
 ![Median time to verified command output](site/benchmark.svg)

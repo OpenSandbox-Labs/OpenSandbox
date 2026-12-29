@@ -566,6 +566,7 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
     cfg.shape = shape;
     // 试跑只验证空白镜像和启动行为。客户卷、环境密文均在正式实例上按授权注入。
     cfg.trial = true;
+    cfg.pinned_image = !pinned.is_empty();
     cfg.hooks = hooks;
     cfg.image = pinned.into();
     cfg.artifact = artifact;

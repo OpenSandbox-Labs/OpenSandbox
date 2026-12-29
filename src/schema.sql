@@ -287,3 +287,36 @@ CREATE TABLE IF NOT EXISTS worker_scale_requests (
 );
 -- 仅保留最近一次扩缩请求的脱敏摘要，提供方回执不能代表节点已上线或释放。
 ALTER TABLE worker_scale_requests ADD COLUMN IF NOT EXISTS operation jsonb;
+
+-- 分发策略跟随资源池，操作意图跨 Worker 重启保留，缓存位置按实例失效。
+ALTER TABLE pools ADD COLUMN IF NOT EXISTS distribution jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS distribution_paused boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS distribution_reports (
+ node text PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE, instance text NOT NULL,
+ zone text NOT NULL, updated float8 NOT NULL, effective jsonb NOT NULL, stats jsonb NOT NULL
+);
+-- 显式接入同区 WireGuard/Dragonfly 的两个健康节点才采用多节点默认值。
+-- 管理员保存的策略始终优先；单机和未配置对等传输的节点不发起 P2P。
+CREATE OR REPLACE VIEW distribution_policies AS
+SELECT p.id AS pool, CASE WHEN p.distribution <> '{}'::jsonb THEN p.distribution
+ WHEN EXISTS (SELECT 1 FROM nodes n JOIN distribution_reports r ON n.id=r.node AND n.instance=r.instance
+ WHERE n.pool=p.id AND n.mode='ready' AND coalesce(r.stats->>'wgIp','')<>''
+ -- 启用互传必须有两台独立且存活的节点，不能把旧心跳或重复注册算作可供下载的对端。
+ AND n.heartbeat > extract(epoch FROM now())::float8-15
+ AND r.updated > extract(epoch FROM now())::float8-15
+ GROUP BY r.zone HAVING count(DISTINCT r.stats->>'wgIp')>=2)
+ THEN '{"p2p":true,"uploads":true}'::jsonb ELSE '{}'::jsonb END AS policy
+FROM pools p;
+CREATE TABLE IF NOT EXISTS distribution_commands (
+ id text PRIMARY KEY, node text NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+ action text NOT NULL, image text NOT NULL, scope text NOT NULL, created float8 NOT NULL,
+ status text NOT NULL DEFAULT 'queued', owner text
+);
+CREATE INDEX IF NOT EXISTS distribution_pending ON distribution_commands(node,created)
+ WHERE status IN ('queued','running');
+-- 所有节点共享回源预算。令牌按数据库时钟补充，并发租约在进程异常退出后自动到期。
+CREATE TABLE IF NOT EXISTS distribution_origin (
+ singleton boolean PRIMARY KEY CHECK(singleton), available float8 NOT NULL, updated float8 NOT NULL
+);
+INSERT INTO distribution_origin VALUES(true,0,0) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS distribution_leases (id text PRIMARY KEY, expires float8 NOT NULL);

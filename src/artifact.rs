@@ -1,5 +1,7 @@
 //! 系统制品只使用部署方指定的桶，禁止沿用租户上传授权。
 mod gc;
+mod range;
+pub(crate) use range::read_range;
 mod multipart;
 use crate::{
     model::digest,
@@ -75,8 +77,21 @@ fn signed(method: Method, key: &str, payload: &str, query: &str) -> Result<Reque
 }
 
 pub async fn put_async(key: &str, path: &Path) -> Result<String> {
+    upload_file(key, path, None).await
+}
+
+pub(crate) fn put_verified(key: &str, path: &Path, expected: &str) -> Result<String> {
+    wait(upload_file(key, path, Some(expected)))
+}
+
+async fn upload_file(key: &str, path: &Path, expected: Option<&str>) -> Result<String> {
+    ensure!(valid_key(key), "制品对象名无效");
     // 同一文件描述符计算摘要并回卷上传，由 S3 校验传输期间文件是否变化。
     let mut file = tokio::fs::File::open(path).await?;
+    let metadata = file.metadata().await?;
+    if metadata.len() > 128 << 20 {
+        return multipart::put_file(key, file, metadata, expected).await;
+    }
     let mut sha = Sha256::new();
     let mut buf = vec![0; 1024 * 1024];
     loop {
@@ -87,9 +102,10 @@ pub async fn put_async(key: &str, path: &Path) -> Result<String> {
         sha.update(&buf[..n]);
     }
     let hash = hex::encode(sha.finalize());
+    ensure!(expected.is_none_or(|s| s == hash), "待上传制品摘要不一致");
     file.rewind().await?;
     let res = request(Method::PUT, key, &hash)?
-        .header("content-length", file.metadata().await?.len())
+        .header("content-length", metadata.len())
         .body(file)
         .send()
         .await?;
@@ -175,7 +191,7 @@ static TRANSFER: LazyLock<Result<(tokio::runtime::Runtime, reqwest::Client)>> =
     });
 
 // 构建与检查点也会在已有 Tokio 上下文内同步调用，独立线程避免嵌套运行时。
-fn wait<T: Send>(future: impl Future<Output = Result<T>> + Send) -> Result<T> {
+pub(crate) fn wait<T: Send>(future: impl Future<Output = Result<T>> + Send) -> Result<T> {
     let (io, _) = TRANSFER
         .as_ref()
         .map_err(|_| anyhow::anyhow!("制品传输线程初始化失败"))?;
@@ -210,4 +226,24 @@ pub async fn command(args: &[String]) -> Result<()> {
         _ => anyhow::bail!("artifact put KEY PATH | get KEY PATH SHA256 | remove KEY"),
     }
     Ok(())
+}
+
+// 可变入口只有签名清单，不把对象存储返回的摘要当成信任根。限制未验签数据大小。
+pub(crate) fn signed_index(key: &str) -> Result<Option<Vec<u8>>> {
+    wait(async {
+        let mut res = request(Method::GET, key, &digest([]))?.send().await?;
+        if res.status() == 404 {
+            return Ok(None);
+        }
+        ensure!(res.status() == 200, "获取分发清单失败 {}", res.status());
+        let mut data = Vec::new();
+        while let Some(chunk) = res.chunk().await? {
+            ensure!(data.len() + chunk.len() <= 4 << 20, "镜像清单过大");
+            data.extend_from_slice(&chunk);
+        }
+        Ok(Some(data))
+    })
+}
+pub(crate) fn get_bounded(key: &str, path: &Path, sha: &str, limit: u64) -> Result<()> {
+    wait(get_limited_async(key, path, sha, limit))
 }

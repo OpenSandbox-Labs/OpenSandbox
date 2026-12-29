@@ -39,6 +39,7 @@ jobs:
           npm run --prefix portal build
           OPENSANDBOX_CHROME="$(command -v google-chrome)" node tests/manual-reader.mjs
           node tests/site-playground.mjs
+          OPENSANDBOX_CHROME="$(command -v google-chrome)" node tests/distribution-web.mjs
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -54,10 +55,13 @@ jobs:
           npm ci --prefix web --ignore-scripts
           npm run --prefix web build
           node tests/protocol.mjs
+          npm install --prefix "$RUNNER_TEMP/sql" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.4
+          NODE_PATH="$RUNNER_TEMP/sql/node_modules" node tests/distribution-control.mjs
           node tests/release/report.test.mjs
           node tests/release/startup.test.mjs
           node tests/release/benchmarks.test.mjs
           node tests/render-benchmarks.mjs --check
+          node tests/distribution/report.mjs --check
           git ls-files -z '*.sh' opensandbox | xargs -0 -n1 bash -n
       - name: Run Rust tests with PostgreSQL and Redis
         env:
@@ -72,7 +76,7 @@ jobs:
           cargo test --locked --manifest-path client/Cargo.toml
           cargo test --locked --manifest-path guest/Cargo.toml
           cargo build --locked --bin opensandbox
-          cargo test --locked --test scheduler_index
+          cargo test --locked --test scheduler_index --test distribution-control
           bash tests/event-shards-fdw.sh
           cargo test --locked --bin opensandbox -- --skip engine_tests::
   image:
@@ -86,6 +90,7 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose config -q
+      - run: bash tests/distribution-deploy.sh
       - run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$OPENSANDBOX_IMAGE" .
       - name: Start the control plane and verify persistence
         run: |
@@ -129,7 +134,7 @@ jobs:
           docker load -i dist/image.tar.gz
           sudo mkdir -p /etc/opensandbox
           echo COMPOSE_PROJECT_NAME=osci | sudo tee /etc/opensandbox/opensandbox.env
-          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v1.9.0}"
+          sudo env OPENSANDBOX_RELEASE_DIR="$PWD/dist" OPENSANDBOX_RELEASE_IMAGE=opensandbox:ci bash deploy/install-release.sh install "${TAG:-v2.0.0}"
           COMPOSE_PROJECT_NAME=osci bash tests/compose.sh
       - name: Fetch previous stable startup report
         env:

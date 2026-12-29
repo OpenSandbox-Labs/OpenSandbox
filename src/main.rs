@@ -16,6 +16,7 @@ mod console;
 mod db_tests;
 mod desktop;
 mod disk;
+mod distribution;
 mod domains;
 mod e2b;
 mod engine;
@@ -35,6 +36,7 @@ mod lifecycle;
 mod mailer;
 mod mcp;
 mod model;
+mod node_identity;
 mod observe;
 mod oci;
 mod oncall;
@@ -53,9 +55,8 @@ mod runtime_logs;
 mod s3;
 mod scheduler;
 mod service;
-mod storage;
 mod ssh_worker;
-mod node_identity;
+mod storage;
 mod store;
 mod subtasks;
 mod team_api;
@@ -96,6 +97,9 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "opensandbox=info".into()),
         )
         .init();
+    if std::env::args().nth(1).as_deref() == Some("distribution") {
+        return distribution::command(&std::env::args().skip(2).collect::<Vec<_>>()).await;
+    }
     if std::env::args().nth(1).as_deref() == Some("oci-pack") {
         return oci::pack(&std::env::args().skip(2).collect::<Vec<_>>());
     }

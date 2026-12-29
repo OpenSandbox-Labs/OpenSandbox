@@ -20,6 +20,7 @@
 
 ## 核心能力
 
+- **[按需分发镜像](docs/distribution.zh-CN.md)**。启用签名镜像后，构建新版本可复用未变的文件。单机从本地或 S3 读取，同池同区的两个合格节点配置 WireGuard 和代理后可互传已验证数据。
 - **首条命令**。可[在创建请求中直接执行命令](docs/diagnostics.zh-CN.md)，设置超时并检查退出状态。
 - **启动与分发**。按历史创建频率补充预热池，在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。可配置 [EROFS 按需读取和跨 Worker 缓存](docs/lazy.zh-CN.md)。
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
@@ -37,7 +38,7 @@
 ```bash
 python -m pip install opensandbox-labs
 npm install @opensandbox-labs/sdk
-go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go@latest
+go get github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2@latest
 cargo add opensandbox-sdk
 ```
 
@@ -48,7 +49,7 @@ cargo add opensandbox-sdk
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v1.9.0/deploy/install-release.sh | sudo bash -s -- install v1.9.0
+curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v2.0.0/deploy/install-release.sh | sudo bash -s -- install v2.0.0
 ```
 
 在服务器执行 `sudo opensandbox-release admin`，打开返回的私密链接，创建工作区并保存工作区 API Key。远程访问时先[建立 SSH 隧道](docs/quickstart.zh-CN.md)。
@@ -89,6 +90,10 @@ unset E2B_API_KEY
 Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
 
 ## 启动性能
+
+<!-- distribution -->
+**v2.0.0 按需启动**。同可用区的两台 Worker 已缓存镜像，每轮清空第三台的分发缓存。含 10 GiB 文件的模板，原生首命令验证文件大小并返回结果，10 次串行 P50 为 **898 ms**，P95 为 946 ms。返回前网卡接收量最高为 10 GiB 的 1.05%。另测完整补齐增量包，双节点直连使内容包与大校验树回源量减少 99.22%。 [测试方法与限制](tests/distribution/README.zh-CN.md) · [原始样本](docs/benchmarks/distribution-v2.0.0.json)
+<!-- /distribution -->
 
 <!-- benchmarks -->
 ![从发出请求到校验命令结果的中位耗时](site/benchmark.zh-CN.svg)

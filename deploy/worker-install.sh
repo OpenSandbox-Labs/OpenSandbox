@@ -28,6 +28,15 @@ if (( ${#missing[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${missing[@]}"
 fi
+kill_mode=mixed
+if grep -qx 'OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution' .state/artifacts.env; then
+  bash deploy/distribution.sh install
+  # NBD 为存活的挂载提供读服务，Worker 重启不能连带杀死 nbdkit。
+  kill_mode=process
+  if grep -qx 'OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001' .state/artifacts.env; then
+    bash deploy/distribution.sh peer
+  fi
+fi
 libs=$(ldd target/debug/opensandbox)
 [[ $libs != *'not found'* ]] || fail 'Worker 运行库缺失'
 .cache/runsc --version
@@ -53,7 +62,7 @@ LimitCORE=0
 ExecStart=/opt/opensandbox-worker/target/debug/opensandbox worker --systemd
 Restart=always
 RestartSec=3
-KillMode=mixed
+KillMode=$kill_mode
 TimeoutStopSec=600
 
 [Install]

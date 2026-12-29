@@ -23,6 +23,21 @@ if [[ -f .cache/desktop/$base ]]; then
   check_image "$desktop"
   files+=(".cache/desktop/$base")
 fi
+distribution=${OPENSANDBOX_DISTRIBUTION_DIR:-}
+proxy=${OPENSANDBOX_DRAGONFLY_PROXY:-}
+if [[ -n $proxy ]]; then
+  [[ -n $distribution && $proxy == http://127.0.0.1:65001 ]] || fail 'P2P 需要启用分发并连接本机 dfdaemon'
+fi
+if [[ -n $distribution ]]; then
+  # 参数写入 systemd EnvironmentFile，限制为运行时支持的带宽和单行可用区标识。
+  link=${OPENSANDBOX_LINK_MBPS:-}
+  zone=${OPENSANDBOX_DISTRIBUTION_ZONE:-}
+  [[ -z $link || ( $link =~ ^[1-9][0-9]{0,6}$ && $link -le 1000000 ) ]] || fail '链路带宽应为 1 至 1000000 Mbps 的整数'
+  [[ -z $zone || $zone =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || fail '分发可用区无效'
+  files+=(deploy/distribution.sh)
+  public_key=${OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:-/etc/opensandbox/distribution.pub}
+  openssl pkey -pubin -in "$public_key" -noout || fail '需要分发签名公钥'
+fi
 keys=(pg-user redis-token session.key worker.key)
 endpoint=${OPENSANDBOX_ARTIFACT_ENDPOINT:-}
 bucket=${OPENSANDBOX_ARTIFACT_BUCKET:-opensandbox}
@@ -58,5 +73,15 @@ done
 : > "$private/.state/artifacts.env"
 if [[ -n $endpoint ]]; then
   printf 'OPENSANDBOX_ARTIFACT_ENDPOINT=%s\nOPENSANDBOX_ARTIFACT_BUCKET=%s\n' "$endpoint" "$bucket" > "$private/.state/artifacts.env"
+fi
+if [[ -n $distribution ]]; then
+  # 远端固定使用 root 私有路径，避免把源机路径或环境变量原样带入 systemd。
+  # 重新编码公钥，防止将拼接在 PEM 文件中的签名私钥送到 Worker。
+  openssl pkey -pubin -in "$public_key" -pubout -out "$private/.state/distribution.pub"
+  echo OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/opt/opensandbox-worker/.state/distribution.pub >> "$private/.state/artifacts.env"
+  echo OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution >> "$private/.state/artifacts.env"
+  if [[ -n $link ]]; then echo "OPENSANDBOX_LINK_MBPS=$link" >> "$private/.state/artifacts.env"; fi
+  if [[ -n $zone ]]; then echo "OPENSANDBOX_DISTRIBUTION_ZONE=$zone" >> "$private/.state/artifacts.env"; fi
+  if [[ -n $proxy ]]; then echo OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001 >> "$private/.state/artifacts.env"; fi
 fi
 tar -cf - "${files[@]}" -C "$private" .state | gzip -1

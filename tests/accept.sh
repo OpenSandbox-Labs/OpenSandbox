@@ -75,6 +75,7 @@ case "$1" in
   registry) node tests/registry.mjs; node tests/registry-web.mjs ;;
   density|density-v19|state-cost|startup-burst|sharing|share-v19|sleep-policy|pressure-admission|pool-pressure|pressure-guard|sandbox-memory-limit) node "tests/$1.mjs" ;;
   fast) "$bin" accept ;;
+  distribution-web) node tests/distribution-web.mjs --live ;;
   manual-operations) node tests/manual-operations.mjs ;;
   official-cli)
     npm install --prefix .cache/officialcli --ignore-scripts --no-fund --no-audit @e2b/cli@2.20.0

@@ -22,7 +22,7 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 install -Dm755 target/release/opensandbox "$stage/target/debug/opensandbox"
 # 只发布版本库中的部署文件和当次镜像，排除宿主密钥、其他模板和缓存。
-git ls-files -z -- deploy compose.yaml opensandbox install.sh LICENSE > "$stage/list"
+git ls-files -z -- deploy compose.yaml compose.p2p.yaml opensandbox install.sh LICENSE > "$stage/list"
 tar --owner=0 --group=0 -cf - --null -T "$stage/list" \
   .cache/runsc .cache/runsc-control .cache/image ".cache/oci/$base" \
   -C "$stage" target/debug/opensandbox | gzip -1 > "$out/$name"

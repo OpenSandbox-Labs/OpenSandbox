@@ -2,10 +2,18 @@
 mod import;
 mod rootfs;
 pub use import::template_import;
+pub(crate) fn verify_image(root: &std::path::Path, id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        import::validate(root, layout::architecture())? == id,
+        "OCI 模板与指定摘要不符"
+    );
+    Ok(())
+}
 mod distribution;
 pub use distribution::{ensure_local, evict};
 mod layout;
 mod pack;
+mod views;
 pub use pack::pack;
 
 use crate::{
@@ -93,11 +101,13 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
     // 先上传内容寻址的不可变归档，再随授权事务发布指针，回滚不会覆盖旧版。
     let mut archive = Vec::new();
     artifact.send_from(&crate::store::run_root().join("oci"), &mut archive)?;
-    let artifact = json!(artifact);
+    let descriptor = json!(artifact);
     anyhow::ensure!(
-        existing.is_none_or(|v| v == artifact),
+        existing.is_none_or(|v| v == descriptor),
         "已发布的同摘要应用层不可替换"
     );
+    let mut archive = artifact.publish_view(team, archive).await?;
+    let artifact = descriptor;
     let archive_sha = if crate::artifact::enabled() {
         let hash = crate::model::digest(&archive);
         let tmp = tempfile::NamedTempFile::new_in(crate::store::run_root())?;
@@ -190,7 +200,13 @@ impl Artifact {
     pub fn digest(&self) -> &str {
         &self.digest
     }
-    pub fn mounts(&self) -> Result<Vec<V>> {
+    pub fn mounts(&self, team: &str) -> Result<Vec<V>> {
+        if let Some(mounts) = self
+            .view_mounts(team)
+            .map_err(|_| Fault::worker("签名应用层校验失败"))?
+        {
+            return Ok(mounts);
+        }
         layout::mounts(self).map_err(|_| Fault::worker("节点缺少受信应用层或只读内容校验失败"))
     }
 }
