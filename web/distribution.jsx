@@ -96,13 +96,14 @@ function Summary({nodes}){
       直连流量:bytes(peer),内容包回源:bytes(origin),大校验树回源:bytes(total("verityBytes"))}}/>
     <div className={line}>
       <span className={desc}>有效上报 {samples.length} / {nodes.length}</span>
-      <span className={desc}>去重前 / 后 {bytes(raw)} / {bytes(packed)}</span>
+      <span className={desc}>内容包去重前 / 后 {bytes(raw)} / {bytes(packed)}</span>
       <span className={desc}>跨节点去重后的完整包 {bytes(unique)}</span>
       <span className={desc}>上传 {rate(total("uploadBps"))}</span>
       <span className={desc}>下载 {rate(total("downloadBps"))}</span>
       <span className={desc}>P2P 直连占下载量 {pct(peer!=null&&download?peer/download:null)}</span>
       <span className={desc}>Dragonfly 代理 {bytes(total("dragonflyBytes"))}</span>
     </div>
+    <p className={desc}>同一共享域内，运行镜像和只读应用制品可按文件内容去重。工作盘、存储卷和快照不参与镜像去重。</p>
   </>
 }
 

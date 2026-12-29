@@ -324,7 +324,7 @@ pub async fn rollout(c: &Call, uid: &str, publish: bool) -> Result<V> {
                     .is_some_and(|a| !a.is_empty())
                 || !row["artifactDigest"].is_null()
             {
-                return Err(Fault::bad("含环境变量、存储卷或私有应用层的模板不能发布"));
+                return Err(Fault::bad("含环境变量、存储卷或私有应用制品的模板不能发布"));
             }
             let mut recipe = json!({"id":row["build"],"title":row["name"],"group":"community","visibility":"community"});
             for key in [

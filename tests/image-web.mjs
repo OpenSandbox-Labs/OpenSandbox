@@ -29,7 +29,7 @@ try {
     const row=page.getByRole('row').filter({hasText:name})
     await row.getByRole('button',{name:'镜像预热',exact:true}).click()
     assert.equal(await mode.inputValue(),expected)
-    await dialog.getByText('基础镜像已随节点安装，仅校验可用性').waitFor()
+    await dialog.getByText('节点缺少运行镜像时会尝试拉取。').waitFor()
     assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
   }
   await open('off')

@@ -19,10 +19,9 @@ tmp=$(mktemp -d .cache/oci/.cold.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 layout=$tmp/layout
 mkdir "$layout"
-# 独立索引可以安全更新。内容寻址的只读 blob 使用同一文件系统的硬链接，
-# 删除任一布局不会使另一布局失效，也不复制原镜像层。
+# 与实际导入路径一致，独立保存 OCI 布局，文件共享只在签名内容包中测量。
 cp "$src"/{oci-layout,index.json} "$layout/"
-cp -al "$src/blobs" "$layout/"
+cp -R --reflink=never "$src/blobs" "$layout/"
 # 每 MiB 写满 64 份 16 KiB 确定性伪随机数据，单独标记块序号。
 # 不用 truncate、稀疏归档或零块模拟冷读。重复数据只用于缩小 OCI 传输量。
 node - "$tmp/cold.bin" "$mib" <<'JS'

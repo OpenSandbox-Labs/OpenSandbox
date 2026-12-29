@@ -22,7 +22,7 @@ mod prefetch;
 mod seed;
 mod transparent;
 
-// 只有平台校验过的只读应用层可以保留目录项，工作盘、热挂载和用户卷必须及时释放句柄。
+// 只有平台校验过的只读应用制品可以保留目录项，工作盘、热挂载和用户卷必须及时释放句柄。
 fn bind_cache(mount: &V, assets: bool) -> &'static str {
     if assets
         && matches!(mount["destination"].as_str(), Some("/app" | "/deps"))
@@ -436,7 +436,7 @@ impl Engine {
         if !safe_id(&s.id) || !s.id.starts_with("rl-") || !safe_id(&c.image) {
             return Err(Fault::bad("无效的运行标识"));
         }
-        // runsc 校验挂载目标的真实路径，跨版本共享的镜像目录是符号链接。
+        // 签名文件视图只替换镜像根目录，工作盘和挂载卷仍按实例配置。
         let root_view = crate::distribution::runtime(&s.team, &c.image).map_err(|e| {
             tracing::warn!(error=%e,"模板挂载失败");
             Fault::worker("无法挂载已验证模板")
@@ -505,7 +505,7 @@ impl Engine {
             );
         }
         if let Some(artifact) = &c.artifact {
-            mounts.extend(artifact.mounts(&s.team)?);
+            mounts.extend(artifact.mounts(&s.team, s.state == "resuming", &bundle)?);
         }
         if c.exclusive.starts_with("subtask:") && c.meta.contains_key("readOnlyInputs") {
             mounts.push(crate::subtasks::input_mount(&bundle)?);

@@ -1,9 +1,6 @@
 //! 只接受普通应用文件。这里不调用 tar 解包命令、Docker、镜像入口或构建脚本。
 use super::{Artifact, Layer, sha};
-use crate::{
-    model::{MIB, digest},
-    store::run_root,
-};
+use crate::model::{MIB, digest};
 use anyhow::{Context, Result, ensure};
 use flate2::read::MultiGzDecoder;
 use serde_json::{Value as V, json};
@@ -11,9 +8,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs::{self, File, Permissions},
-    io::{self, Read, Write},
+    io::{self, Read},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    path::{Path, PathBuf},
+    path::Path,
 };
 use walkdir::WalkDir;
 
@@ -95,9 +92,6 @@ fn blob(root: &Path, d: &V, media: &str, max: u64) -> Result<Vec<u8>> {
 
 fn hash(data: &[u8]) -> String {
     format!("sha256:{}", digest(data))
-}
-fn cache(diff: &str) -> Result<PathBuf> {
-    Ok(run_root().join("oci").join(sha(diff)?))
 }
 
 // 对实际只读树再次计算摘要。长度、类型、模式和内容均纳入，挂载时可以发现本地损坏。
@@ -191,7 +185,7 @@ fn unpack(data: &[u8], role: &str, root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn import(path: &Path, wanted: &str) -> Result<(Artifact, Vec<String>)> {
+pub(super) fn import(path: &Path, wanted: &str, stage: &Path) -> Result<(Artifact, Vec<u8>)> {
     ensure!(
         path.is_absolute() && path.canonicalize()? == path,
         "请使用本地绝对目录，不能经过软链接"
@@ -238,10 +232,8 @@ pub(super) fn import(path: &Path, wanted: &str) -> Result<(Artifact, Vec<String>
         (1..=2).contains(&layers.len()) && ids.len() == layers.len(),
         "只接受 app 或 deps + app 两层布局"
     );
-    let base = run_root().join("oci");
-    fs::create_dir_all(&base)?;
-    let stage = tempfile::tempdir_in(&base)?;
     let mut output = vec![];
+    let mut archive = Vec::new();
     for (i, d) in layers.iter().enumerate() {
         let role = if i + 1 == layers.len() { "app" } else { "deps" };
         let bytes = if d["mediaType"] == GZIP {
@@ -257,30 +249,26 @@ pub(super) fn import(path: &Path, wanted: &str) -> Result<(Artifact, Vec<String>
         ensure!(bytes.len() as u64 <= LIMIT, "解压后每层不能超过 32 MiB");
         let diff_id = hash(&bytes);
         ensure!(ids[i] == diff_id, "解压后摘要与配置 diff_ids 不符");
-        unpack(&bytes, role, stage.path())?;
+        unpack(&bytes, role, stage)?;
+        let root = stage.join(role);
+        // 保留整份归档原有的长度前缀格式，只传输规范化后的文件和权限。
+        let packed = super::pack::layer(&root, role)?;
+        archive.extend_from_slice(&(packed.len() as u32).to_be_bytes());
+        archive.extend_from_slice(&packed);
         output.push(Layer {
             role: role.into(),
             digest: d["digest"].as_str().unwrap().into(),
             diff_id,
-            tree_digest: tree(&stage.path().join(role))?,
+            tree_digest: tree(&root)?,
             size: bytes.len() as u64,
         });
-    }
-    // 全部校验成功才发布。按未压缩摘要复用依赖，相同内容不原地覆盖，运行中的挂载始终不变。
-    let mut reused = vec![];
-    for layer in &output {
-        let dst = cache(&layer.diff_id)?;
-        if dst.exists() || fs::rename(stage.path().join(&layer.role), &dst).is_err() {
-            ensure!(tree(&dst)? == layer.tree_digest, "只读缓存已损坏，拒绝复用");
-            reused.push(layer.role.clone());
-        }
     }
     Ok((
         Artifact {
             digest: wanted.into(),
             layers: output,
         },
-        reused,
+        archive,
     ))
 }
 
@@ -308,17 +296,17 @@ pub(super) fn mount(src: &Path, role: &str) -> V {
         "options":["rbind","ro","nodev","nosuid"]})
 }
 
-pub(super) fn mounts(a: &Artifact) -> Result<Vec<V>> {
-    mounts_at(a, &a.local_root()?)
-}
-
-pub(super) fn mounts_at(a: &Artifact, root: &Path) -> Result<Vec<V>> {
+pub(super) fn mounts_at(a: &Artifact, root: &Path, legacy: bool) -> Result<Vec<V>> {
     validate(a)?;
     directory(root)?;
     a.layers
         .iter()
         .map(|layer| {
-            let src = root.join(sha(&layer.diff_id)?);
+            let src = root.join(if legacy {
+                sha(&layer.diff_id)?
+            } else {
+                &layer.role
+            });
             ensure!(tree(&src)? == layer.tree_digest, "只读层校验失败");
             Ok(mount(&src, &layer.role))
         })
@@ -326,36 +314,22 @@ pub(super) fn mounts_at(a: &Artifact, root: &Path) -> Result<Vec<V>> {
 }
 
 impl Artifact {
-    pub(super) fn send_from(&self, root: &Path, mut out: impl Write) -> Result<()> {
-        for layer in &self.layers {
-            let bytes = super::pack::layer(&root.join(sha(&layer.diff_id)?), &layer.role)?;
-            out.write_all(&(bytes.len() as u32).to_be_bytes())?;
-            out.write_all(&bytes)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn receive_layers(&self, mut input: impl Read, run: &Path) -> Result<()> {
+    pub(super) fn unpack_archive(&self, mut input: &[u8], stage: &Path) -> Result<()> {
         validate(self)?;
-        // 两层全部验完才发布，禁止替换正在使用的制品。
-        let target = run.join("oci");
-        ensure!(!target.try_exists()?, "目标目录已有应用层");
-        let stage = tempfile::tempdir_in(run)?;
         for layer in &self.layers {
             let role = &layer.role;
-            let name = sha(&layer.diff_id)?;
             let mut length = [0; 4];
             input.read_exact(&mut length)?;
             let n = u32::from_be_bytes(length) as u64;
             ensure!(n <= LIMIT, "应用层传输超出上限");
-            let mut data = vec![0; n as usize];
-            input.read_exact(&mut data)?;
-            unpack(&data, role, stage.path())?;
-            let path = stage.path().join(role);
-            ensure!(tree(&path)? == layer.tree_digest, "传输后应用层内容不一致");
-            fs::rename(path, stage.path().join(name))?;
+            let data = input.split_off(..n as usize).context("应用层归档截断")?;
+            unpack(data, role, stage)?;
+            ensure!(
+                tree(&stage.join(role))? == layer.tree_digest,
+                "传输后应用层内容不一致"
+            );
         }
-        fs::rename(stage.path(), target)?;
+        ensure!(input.is_empty(), "制品归档存在尾随内容");
         Ok(())
     }
 }

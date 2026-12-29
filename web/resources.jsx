@@ -2,7 +2,7 @@ import { Registry } from "./registry"
 import { useState } from "react"
 import { Plus, Cube, Terminal, Folder, Globe, FileDocument, Camera } from "@openai/apps-sdk-ui/components/Icon"
 import { ConnectionGuide, keyState } from "./connect"
-import { useApp, useData, useListState, query, api, date, now, fmt, mb, bytes, contains, line, section, desc, Refresh, Header, Btn, Link, Menu, Table, Text, Toggle, Select, Tabs, Search, Data, Status, Editor, CopyText, Modal, Facts, Secret, useRemove, ErrorLine, Empty } from "./ui"
+import { useApp, useData, useListState, query, api, serviceError, date, now, fmt, mb, bytes, contains, line, section, desc, Refresh, Header, Btn, Link, Menu, Table, Text, Toggle, Select, Tabs, Search, Data, Status, Editor, CopyText, Modal, Facts, Secret, useRemove, ErrorLine, Empty } from "./ui"
 import { Addons, Shape, PoolField, useCreate, shape, spec, extras, ports } from "./instances"
 import { keyPolicy, scopeFields, ScopeForm, ScopeLabel } from "./keyscope"
 import { VolumeFields } from "./resize"
@@ -234,8 +234,8 @@ function TemplateForm({ row:r, base, close, job }){
         <Text label="模板名称" {...named} placeholder="my-workspace" {...f("name")}/>
         <Select label="基础环境" value={v.base} options={source.data?.map(t=>[t.id,t.title])||[v.base]} disabled={!!target}
           onChange={key=>patch(preset(source.data.find(t=>t.id===key)))}/>
-        <Select wide label="镜像摘要" options={{"":"执行端当前版本",...(v.imageDigest&&{[v.imageDigest]:v.imageDigest}),...Object.fromEntries((images.data||[]).filter(i=>i.status==="ready").map(i=>[i.id,i.name+" · "+i.id]))}} {...f("imageDigest")}/>
-        {(!!artifacts.data?.length||!!r?.artifactDigest)&&<Select wide label="只读应用层" options={{"":"无",...(r?.artifactDigest&&{[r.artifactDigest]:r.artifactDigest}),
+        <Select wide label="运行镜像摘要" options={{"":"执行端当前版本",...(v.imageDigest&&{[v.imageDigest]:v.imageDigest}),...Object.fromEntries((images.data||[]).filter(i=>i.status==="ready").map(i=>[i.id,i.name+" · "+i.id]))}} {...f("imageDigest")}/>
+        {(!!artifacts.data?.length||!!r?.artifactDigest)&&<Select wide label="只读应用制品" options={{"":"无",...(r?.artifactDigest&&{[r.artifactDigest]:r.artifactDigest}),
           ...Object.fromEntries((artifacts.data||[]).map(a=>[a.digest,a.name+" · "+a.digest]))}} {...f("artifactDigest")}/>}
         <Text wide label="描述" maxLength={400} {...f("description")}/>
       </div>
@@ -271,17 +271,19 @@ function ImageCache({row:r,close}){
   }
   return <Editor {...{title,close,initial,save}} width="lg" confirm="保存" disabled={s.build!==r.build}>
     {(v,f)=><>
+      {/* 预热接口的 digest 只标识应用制品。构建变化后，列表中的运行镜像摘要已过期。 */}
       <Facts entries={{当前策略:cacheModes[s.mode],就绪节点:s.ready+" / "+s.desired,
-        镜像:s.digest||"基础镜像已随节点安装，仅校验可用性"}}/>
+        运行镜像摘要:s.build===r.build&&r.imageDigest?<CopyText text={r.imageDigest} code/>:undefined,
+        只读应用制品摘要:s.digest?<CopyText text={s.digest} code/>:"无"}}/>
       {s.build!==r.build&&<p className={desc}>模板构建已变化，请刷新模板列表后重试。</p>}
       <div className={section}>
         <Select label="预热策略" options={cacheModes} {...f("mode")}/>
         {v.mode!=="off"&&<PoolField f={f}/>}
         {v.mode==="replicas"&&<Text label="副本数" type="number" required min="1" max="1024" step="1" {...f("replicas")}/>}
       </div>
-      <p className={desc}>{v.mode==="predict"?"按最近一分钟创建量及环比增量预测下一分钟需求。":v.mode==="smart"?"按最近 60 秒的创建次数分配节点，每次对应一台，最多使用全部可用节点。":v.mode==="replicas"?"每个节点保留一份副本。":""}镜像预热不会启动空白实例。</p>
+      <p className={desc}>{v.mode==="predict"?"按最近一分钟创建量及环比增量预测下一分钟需求。":v.mode==="smart"?"按最近 60 秒的创建次数分配节点，每次对应一台，最多使用全部可用节点。":v.mode==="replicas"?"每个节点保留一份副本。":""}节点缺少运行镜像时会尝试拉取。镜像预热不会启动空白实例。</p>
       {!!s.nodes.length&&<Table rows={s.nodes} rowKey={n=>n.node} columns={[
-        ["节点",n=>n.node],["状态",n=>n.status==="failed"?n.error||cacheStates.failed:cacheStates[n.status]],
+        ["节点",n=>n.node],["状态",n=>n.status==="failed"?serviceError(n.error)||cacheStates.failed:cacheStates[n.status]],
         ["缓存命中",n=>n.hit==null?"—":n.hit?"是":"否"],
         ["耗时",n=>n.durationMs==null?"—":fmt(n.durationMs)+" ms"]
       ]}/>}
@@ -400,8 +402,8 @@ function TemplateInfo({row:r,close}){
     </div>}
     {t.protected?<p>该版本包含受保护的环境变量。</p>:<Facts entries={{模板ID:id(r),状态:view(r),构建版本:t.build&&<CopyText text={t.build} code/>,
       灰度:canary?canary.percent+"% · "+canary.build:undefined,别名:tags.join("、")||undefined,基础环境:t.base,镜像:t.image+(t.readOnlyRoot?" · 只读":""),
-      镜像摘要:t.builtIn?ids.map(d=><CopyText text={d} code key={d}/>):t.imageDigest&&<CopyText text={t.imageDigest} code/>,
-      应用摘要:t.artifactDigest&&<CopyText text={t.artifactDigest} code/>||undefined,
+      运行镜像摘要:t.builtIn?ids.map(d=><CopyText text={d} code key={d}/>):t.imageDigest&&<CopyText text={t.imageDigest} code/>,
+      只读应用制品摘要:t.artifactDigest&&<CopyText text={t.artifactDigest} code/>||undefined,
       ...Object.fromEntries((t.artifact?.layers||[]).map(l=>["只读 /"+l.role,<CopyText text={l.digest} code/>])),
       运行环境:[t.runtime,t.architecture].filter(Boolean).join(" · ")||undefined,语言:t.languages?.join("、"),规格:t.cpuCount?spec(t):undefined,描述:t.description||undefined,
       初始化:t.initCommand&&command(t.initCommand)||undefined,启动命令:command(t.startCommand),就绪检查:command(t.readyCommand),

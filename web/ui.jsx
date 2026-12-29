@@ -21,6 +21,9 @@ export function saveSession(value) {
 }
 export function signedIn() { return Boolean(sessionStorage.getItem(authKey)) }
 
+// 请求失败和后台预热失败都返回服务错误。不要翻译租户内容、用户输入和命令输出。
+export const serviceError = message => document.documentElement.lang==="en" && /[一-龥]/u.test(message) ? errors[message] : message
+
 // 会话仅在本标签页持有。操作员与租户用不同的会话键，任何角色的授权都由服务端裁决。
 export async function api(path, body, method = body == null ? "GET" : "POST", headers = {}, signal) {
   const session = sessionStorage.getItem(authKey)
@@ -55,9 +58,7 @@ export async function api(path, body, method = body == null ? "GET" : "POST", he
     location.replace("/sandbox/instances")
   }
   if (!res.ok) {
-    // 只翻译服务错误，不改写租户内容、用户输入和命令输出。
-    const message = data?.message
-    const detail = document.documentElement.lang==="en" && /[一-龥]/u.test(message) ? errors[message] : message
+    const detail = serviceError(data?.message)
     const e = new Error(detail || "请求失败，HTTP " + res.status)
     e.requestID = res.headers.get("x-request-id")
     e.status = res.status

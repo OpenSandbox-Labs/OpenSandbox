@@ -20,7 +20,7 @@ export async function verifyCatalog(a,title,artifact){
     const dialog=page.locator('dialog[open]').last()
     await button('创建模板').click()
     await dialog.getByLabel('模板名称').fill(name)
-    await dialog.getByLabel('只读应用层').selectOption(artifact.digest)
+    await dialog.getByLabel('只读应用制品').selectOption(artifact.digest)
     await dialog.getByLabel('初始化命令').fill('node /app/main.cjs > result')
     await dialog.getByLabel('就绪检查').fill('test -s result')
     await button('保存并构建').click()
@@ -29,14 +29,16 @@ export async function verifyCatalog(a,title,artifact){
     await page.getByRole('searchbox').fill(name)
     await button(name).click()
 
-    for(const d of [artifact.digest,...artifact.layers.map(l=>l.digest)]){
-      await dialog.getByText(d,{exact:true}).waitFor()
+    const entries=[['只读应用制品摘要',artifact.digest],...artifact.layers.map(l=>['只读 /'+l.role,l.digest])]
+    for(const [label,digest] of entries){
+      const field=dialog.locator('dl > div').filter({has:page.getByText(label,{exact:true})})
+      await field.getByText(digest,{exact:true}).waitFor()
     }
     assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'摘要溢出对话框')
     await button('关闭').click()
     assert.equal(await button('设置预热').count(),0)
     assert.deepEqual(issues,[])
     await a.ui('templates/'+row.id,undefined,'DELETE')
-    console.log('PASS 浏览器按清单摘要选择并构建，查看只读应用和依赖层')
+    console.log('PASS 浏览器按清单摘要选择并构建，核对只读应用制品及 /app、/deps 摘要')
   } finally {await browser.close()}
 }
