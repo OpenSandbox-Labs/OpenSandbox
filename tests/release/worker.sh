@@ -10,10 +10,12 @@ trap 'rm -rf -- "$temp"' EXIT
 tar -xzf "$name" -C "$temp"
 cd "$temp"
 [[ ! -e .state && ! -e Cargo.toml ]]
-for file in deploy/{install-release,init-pg,worker-install,compose/{init,worker,ssh,artifacts}}.sh; do
+for file in deploy/{install-release,init-pg,worker-install,distribution,compose/{init,worker,ssh,artifacts}}.sh; do
   bash -n "$file"
 done
 docker compose config -q
+test -s compose.p2p.yaml
+bash deploy/distribution.sh render >/dev/null
 .cache/runsc --version
 test -x .cache/runsc-control
 .cache/runsc-control "$temp" </dev/null

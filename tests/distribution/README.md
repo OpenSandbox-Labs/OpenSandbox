@@ -37,6 +37,16 @@ node tests/distribution/proxy.mjs "$A" "$B" "$(make_image 46)" "$(make_image 48)
 node tests/distribution/guard.mjs "$A" "$A_TUNNEL_IP" "$WORKER_HOOK"
 ```
 
+Enable all three workers for placement. This test removes the large image from A and C, checks placement on B, and attempts to remove an in-use image. Preheat A again and **wait for both A and B to finish** before measuring cold starts.
+
+```bash
+node tests/distribution/placement.mjs "$A" "$B" "$C" "$image" "$template"
+```
+
+While A is copying the large pack, run `node tests/distribution/throttle.mjs "$A" 5000` on the management host. Replace 5000 with A’s configured link speed in Mbit/s. Use an otherwise idle pool with the default 30% background budget and at least 40 seconds of copying left. The test briefly lowers the entire pool to 1% and waits for A to report the original setting again.
+
+Use a fresh 64 MiB addition for the temporary storage check. On the publisher run `probe=$(make_image 64)` and obtain PACK with `jq -r '.manifest.packs[] | select(.bytes == 67112960) | .id' "$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/manifests/$probe.json"`. Start `bash tests/distribution/peer-cache.sh "$PACK"` on B, then immediately preheat the probe digest only on B from the console. The script compares hashes, waits for proxy eviction and verifies the retained pack. This requires proxy traffic. Leave the daemon running and avoid further requests for that pack.
+
 ## Measure a cold Worker
 
 Disable **new sandbox placement** on A and B by setting their active limit to zero, leaving both ready to serve data. Only C accepts sessions. Allow 105 active sessions, 30 requested CPU cores, 14,000 MiB memory, 6,200 MiB of workspace capacity and 128 concurrent requests in this test workspace. C must retain a separate, usable bootstrap image for its own health checks. Verify that the large digest has no conventional unpacked copy on C. The complete distribution cache on C is disposable.
@@ -76,5 +86,7 @@ Supply absolute paths to local executables. Restrict each hook to the test machi
 Cold trials run a native first command that checks the size of a synthetic, non-sparse 10 GiB file and prints a known string. The client timer includes API, placement, mount, startup, execution and output checks. No model is loaded. The two supplying nodes were warm. This is a **cold destination**, with a persistent bootstrap image, a local network and a live control plane. The receive counter also covers metadata, heartbeats and incidental traffic.
 
 Both batches check 100 unique sandbox IDs and successful command results. The empty cache needs two jobs, one per missing pack. The second batch first preheats the base image from `.cache/image`, then verifies that only the new pack needs a job. The latency test alternates eight groups of 100 foreground commands in ABBA BAAB order. Each checks an 8 MiB checksum. Origin traffic uses payload counters for packs and large verity trees, excluding small metadata, retries below the application layer and wire overhead. The comparison uses two full downloads of the additional pack. A separate proxy test measures daemon reuse. Shared file pages do not imply anonymous heap sharing.
+
+The published sample file keeps the first measurements at the top level. `workerGcRetest` repeats startup, both concurrency runs, page sharing, foreground latency and proxy failures with the shorter worker cache lifetime. The repeated first command took 870 ms at P50 and 989 ms at P95. The temporary 64 MiB pack copy disappeared in 92 seconds. The verified local pack remained readable.
 
 Percentiles use nearest rank. Keep the full samples, machine profile and failed trials when tuning. `node tests/distribution/report.mjs --check` checks published values against the samples. `--render` updates the README and site, and `--release en` or `--release zh` prints the corresponding notes. These results describe a small test cluster, not an SLA.

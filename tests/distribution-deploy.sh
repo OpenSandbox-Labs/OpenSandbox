@@ -13,6 +13,7 @@ bash deploy/distribution.sh render | ruby -ryaml -e '
   abort unless client.dig("upload","server","ip") == client.dig("host","ip")
   abort unless client.dig("download","backToSourceBandwidthLimit") == "32MB"
   gc = client.dig("gc","policy")
+  abort unless client.dig("gc","interval") == "15s" && gc["taskTTL"] == "90s"
   abort unless gc["diskThreshold"] == "20GB" && gc["diskLowThresholdPercent"] < gc["diskHighThresholdPercent"]
   stack = YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file("compose.p2p.yaml") : YAML.load_file("compose.p2p.yaml")
   services = stack.fetch("services")

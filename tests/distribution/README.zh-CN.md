@@ -37,6 +37,16 @@ node tests/distribution/proxy.mjs "$A" "$B" "$(make_image 46)" "$(make_image 48)
 node tests/distribution/guard.mjs "$A" "$A_TUNNEL_IP" "$WORKER_HOOK"
 ```
 
+三台都允许新建时，检查只留下 B 的完整副本时调度能否命中。此用例会清理 A 和 C 上的大镜像。完成后重新预热 A，**等 A 和 B 都补齐**再做冷启动测试。
+
+```bash
+node tests/distribution/placement.mjs "$A" "$B" "$C" "$image" "$template"
+```
+
+A 开始补齐大包后，在管理机执行 `node tests/distribution/throttle.mjs "$A" 5000`，把 5000 换成 A 配置的链路带宽（Mbit/s）。要求测试池没有其他流量、后台预算为默认的 30%、补齐剩余时间至少 40 秒。脚本会把整个池暂时调到 1%，恢复设置后等待 A 上报生效。
+
+另用一份从未分发的 64 MiB 增量包验证临时空间回收。发布机执行 `probe=$(make_image 64)`，用 `jq -r '.manifest.packs[] | select(.bytes == 67112960) | .id' "$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/manifests/$probe.json"` 获取 PACK。先在 B 运行 `bash tests/distribution/peer-cache.sh "$PACK"`，立即通过管理台只在 B 预热 probe。脚本比较内容摘要，等待代理副本消失，再验证 Worker 的长期副本。要求 B 走代理，观测期间不要重启代理或继续请求此包。
+
 ## 测试目标节点冷启动
 
 把 A 和 B 的 active 上限设为 0，只禁止新增实例，保持它们处于 ready 以便供数。只有 C 接受新会话。测试工作区至少允许 105 个活跃实例、30 核申请量、14,000 MiB 内存、6,200 MiB 工作盘和 128 个并发请求。C 上保留单独的基础镜像用于自身健康检查，确认没有被测大镜像的普通解包副本。C 的整个分发缓存都必须可清理。
@@ -76,5 +86,7 @@ node tests/distribution/origin.mjs "$C" "$image"
 冷启动命令检查合成的 10 GiB 非稀疏文件大小并返回固定字符串。客户端计时包含 API、调度、挂载、启动、执行及输出校验，没有加载完整模型。**冷的是目标节点的分发缓存**，两个供数节点有完整镜像，目标节点另有健康检查用的基础镜像，控制面在线，机器间使用内网。网卡读数含元数据、心跳及其他同期流量。
 
 两组并发各核对 100 个不同的沙箱 ID 和首命令结果。空缓存组需要两个后台任务，每个缺失包一个。第二组预热 `.cache/image` 指定的基础镜像，只需为新增包启动一个任务。延迟用例按 ABBA BAAB 交替测量 8 组，每组 100 次前台命令，每条命令校验 8 MiB 数据的摘要。回源对照比较同一新增包的两次完整下载，统计内容包和大校验树的有效载荷，不含小元数据、协议和底层重传。另设代理复用测试。只读文件页共享不代表匿名堆共享。
+
+原始样本顶层保留首轮结果。`workerGcRetest` 是缩短普通节点分片保留时间后的复测，覆盖启动、两种并发、页共享、前台延迟和代理故障。首命令复测 P50 为 870 ms，P95 为 989 ms。64 MiB 增量包的临时副本在 92 秒后被回收，长期副本仍能完整读取并通过校验。
 
 分位数取向上取整的样本序号。保留原始样本、主机配置及调优前的失败记录。`node tests/distribution/report.mjs --check` 检查公开数字，`--render` 更新 README 和官网，`--release zh` 或 `--release en` 生成发布说明中的实测段落。小集群结果不构成服务承诺。

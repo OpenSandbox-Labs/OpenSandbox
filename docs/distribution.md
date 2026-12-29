@@ -30,6 +30,13 @@ Use a root shell on the host. The installer needs apt access and downloads Compo
 
 Use a local filesystem with fallocate, hard links and direct I/O. Keep the absolute cache directory owned by the worker user, mode 0700. On each cold worker budget **the full size of each distinct missing pack plus 16 MiB per clone bitmap** before the first read. Add room for hash trees, metadata, logs, daemon caches and writable sandbox disks. A publisher also needs the OCI layout, temporary unpack and generated packs. For example, two missing 1 GiB packs reserve 2 GiB plus 32 MiB before overhead. On-demand reads can reduce initial transfer. The reservation stays the same.
 
+Allow space for the Dragonfly cache too. Fragments and a hydrating pack can coexist, temporarily consuming nearly twice the pack size. A worker daemon checks every 15 seconds and evicts tasks after 90 seconds of inactivity. Continued access can extend retention. Separate seeds check every minute and retain tasks for six hours. Each daemon has a 20 GB threshold. Reserve free disk space separately. The console cleans unreferenced worker packs and leaves temporary fragments to daemon GC. Check both stores in one invocation to avoid counting hard links twice.
+
+```bash
+volume=$(docker volume inspect opensandbox-dfdaemon --format '{{.Mountpoint}}')
+du -sh /var/lib/opensandbox/distribution/scoped "$volume"
+```
+
 ### One host
 
 For the quickstart release, work in /opt/opensandbox/current. For source builds use the repository root. The publisher creates an Ed25519 key pair under /etc/opensandbox. Keep distribution.key mode 0600 on this host only and back it up securely. Its presence at the default path enables signing when distribution is enabled. Never run publisher on a verifier.

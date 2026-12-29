@@ -30,6 +30,13 @@ opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":51
 
 使用支持 fallocate、硬链接和直接 I/O 的本地文件系统。缓存目录使用绝对路径，归 Worker 运行用户所有，权限设为 0700。冷节点首次读取前就要为**每个去重后的缺失包预留完整包长，另加每个克隆位图 16 MiB**。还要留出校验树、元数据、日志、守护进程缓存和沙箱写盘空间。发布机另需 OCI 布局、临时解包和生成包的空间。例如缺两个各 1 GiB 的包，其他开销之外至少预留 2 GiB 加 32 MiB。按需读取可以减少启动前的传输量，磁盘仍要预留。
 
+启用 Dragonfly 后要计入临时副本。分片与正在补齐的本地包可能同时占盘，峰值接近两份。普通 Worker 的代理每 15 秒检查一次，任务闲置 90 秒后可回收，持续读写会延长保留时间。独立种子每 60 秒检查一次，保留 6 小时。守护进程各设 20 GB 阈值，不能当作预留的空闲空间。管理台的镜像清理只释放 Worker 管理的无引用包，代理缓存独立回收。可用下列命令在 Worker 上核对实际大小，避免把设备目录和只读包之间的硬链接重复计费。
+
+```bash
+volume=$(docker volume inspect opensandbox-dfdaemon --format '{{.Mountpoint}}')
+du -sh /var/lib/opensandbox/distribution/scoped "$volume"
+```
+
 ### 单机
 
 快速安装的发行版在 /opt/opensandbox/current 操作，源码构建则进入仓库根目录。发布机在 /etc/opensandbox 创建 Ed25519 密钥对。仅在此机保留权限为 0600 的 distribution.key，并安全备份。启用分发后，默认路径存在私钥即可签名。验证节点不要执行 publisher。

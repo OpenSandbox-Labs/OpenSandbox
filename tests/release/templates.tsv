@@ -197,6 +197,10 @@ OCI页面	层详情	查看应用与依赖层及只读状态	oci-web	浏览器按
 共享挂载	真实 Linux 挂载	构建并挂载签名的模板，核对文件与权限	distribution-build	linux_roundtrip ... ok
 共享挂载	跨模板去重	构建一百个不同模板，公共文件只有一份	distribution-build	templates=100 metadata=100 common_copies=1
 共享挂载	物理页	两个不同模板映射公共文件，逐页比对物理页框	distribution-sharing	两个不同模板的只读映射复用相同物理页
+资源调度	优先就近供数	三台节点均可用时优先选择唯一完整缓存节点	distribution-placement	6 次新建均命中唯一完整副本
+资源调度	在用保护	定向清理被使用的版本时任务失败，原沙箱继续读取	distribution-placement	在用镜像拒绝清理
+资源调度	在线限速	回填期间收紧池策略，观察吞吐下降并恢复原策略	distribution-throttle	池级后台限速动态生效并恢复
+资源调度	分片回收	观察相同内容的临时副本被独立回收后重新校验完整只读包	distribution-peer-cache	临时分片回收后本地完整内容包可用
 按需启动	目标机全冷	清空目标分发缓存，连续十次核对首命令和网卡流量	distribution-empty	"n":10
 按需启动	冷缓存并发	一百次并发两包均缺失，只有两个任务	distribution-concurrent-empty	"successful":100,"jobs":2,"uniquePacks":2
 按需启动	增量包并发	一百次并发基础包已缓存，只有一个任务	distribution-concurrent	"successful":100,"jobs":1,"uniquePacks":2

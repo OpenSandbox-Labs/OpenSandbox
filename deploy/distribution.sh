@@ -71,6 +71,9 @@ check_tools() {
 }
 client_config() {
   local name=$1 ip=$2 port=$3 bind=$4 seed=$5 manager=$6
+  # 普通节点完成校验后由本地只读包供数，代理只需短期保留分片。种子节点独立承担长期缓存。
+  local ttl=90s interval=15s
+  if [[ $seed == true ]]; then ttl=21600s; interval=60s; fi
   cat <<EOF
 host: {hostname: "$name", ip: "$ip"}
 manager: {addr: "http://$manager:65003"}
@@ -86,8 +89,8 @@ storage:
   dir: /var/lib/dragonfly/
   keep: true
 gc:
-  interval: 60s
-  policy: {taskTTL: 21600s, diskThreshold: 20GB, diskHighThresholdPercent: 80, diskLowThresholdPercent: 60}
+  interval: $interval
+  policy: {taskTTL: $ttl, diskThreshold: 20GB, diskHighThresholdPercent: 80, diskLowThresholdPercent: 60}
 proxy:
   server: {ip: 127.0.0.1, port: 65001}
   rules:
