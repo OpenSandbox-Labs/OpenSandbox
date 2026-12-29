@@ -247,7 +247,7 @@ impl Worker {
             )
             .await
             .map_err(|_| incomplete())?;
-            self.io(move |_| crate::builds::image::resolve(&s.cfg))
+            self.io(move |_| crate::builds::image::resolve(&s.cfg, &s.team))
                 .await?;
             return Ok(V::Null);
         }

@@ -2,6 +2,8 @@
 
 [Home](../../README.md) · [简体中文](README.zh-CN.md)
 
+Use the [distributed image test guide](../distribution/README.md) for the four-host checks. The benchmark consistency stage checks stored data. Only the separate lab runs exercise kernel mounts, transport failures and disconnected reads.
+
 The [console](../../docs/quickstart.md) defaults to Simplified Chinese for Chinese browser locales and English otherwise. The user guide opens the documentation site in the selected language.
 
 Each TSV row defines one acceptance criterion. The filename groups criteria by module. The five tab-separated columns are submodule, feature, action and expected result, test stage, and required log text. The Chinese checklist is designed for desktop acceptance. A suite may exercise several criteria in one scenario.

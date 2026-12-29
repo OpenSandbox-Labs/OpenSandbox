@@ -28,13 +28,32 @@ impl Drop for Slot {
     }
 }
 
-pub(super) fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
+#[cfg(test)]
+fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
+    start_at(cache.join("images").join(digest), digest)
+}
+
+pub(super) fn start_at(root: PathBuf, digest: &str) -> Option<mpsc::Sender<()>> {
     if digest.len() != 64
         || !digest.bytes().all(|b| b.is_ascii_hexdigit())
         || std::env::var_os("OPENSANDBOX_IMAGE_PREFETCH").is_some_and(|v| v == "0")
     {
         return None;
     }
+    // 不同工作区可有同一镜像摘要，不能共享访问历史。
+    let profile = if root.parent()?.ends_with("roots") {
+        if !crate::distribution::prefetch_allowed() {
+            return None;
+        }
+        format!(
+            "{}/{}",
+            root.parent()?.parent()?.file_name()?.to_str()?,
+            digest
+        )
+    } else {
+        digest.to_owned()
+    };
+    let digest = profile.as_str();
     // 同摘要实例共享内核页缓存。并发启动时只由首个实例收集或预读，其他实例不等待。
     let slot = {
         let mut active = ACTIVE.lock().unwrap();
@@ -44,7 +63,6 @@ pub(super) fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
         active.push(digest.to_owned());
         Slot(digest.to_owned())
     };
-    let root = cache.join("images").join(digest);
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("image-prefetch".into())
@@ -70,6 +88,9 @@ fn run(root: File, digest: String, done: mpsc::Receiver<()>) {
         .map(|(_, p)| p.clone());
     if let Some(paths) = profile {
         let bytes = advise(&root, &paths);
+        if let Some((scope, image)) = digest.split_once('/') {
+            crate::distribution::record_hot(scope, image, bytes);
+        }
         tracing::debug!(%digest, bytes, "image prefetch advised");
         return;
     }

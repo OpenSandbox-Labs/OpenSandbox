@@ -50,8 +50,10 @@ if [[ -x .cache/runsc-control ]]; then
   stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
 fi
 stage scheduler-index cargo test --locked --test scheduler_index
+stage distribution-control cargo test --locked --test distribution-control
 stage benchmarks node tests/release/benchmarks.test.mjs
 stage benchmark-docs node tests/render-benchmarks.mjs --check
+stage distribution-benchmarks node tests/distribution/report.mjs --check
 stage incremental-image node tests/incremental-image.mjs
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
@@ -70,7 +72,7 @@ if [[ -n $(command -v pg_config) && -n $(command -v redis-server) && -x $(pg_con
 else
   echo "未执行 stateless-api，独立专项需要本机 PostgreSQL 和 Redis 工具" | tee -a "$report/summary"
 fi
-for suite in image-cache image-web image-version adaptive-pool warm-elastic warm-web startup-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
+for suite in distribution-web image-cache image-web image-version adaptive-pool warm-elastic warm-web startup-web pressure warm-seed node-identity; do stage "$suite" bash tests/accept.sh "$suite"; done
 stage local-elastic bash tests/accept.sh local-elastic
 stage local-elastic-web bash tests/accept.sh local-elastic-web
 stage first-command bash tests/accept.sh first-command

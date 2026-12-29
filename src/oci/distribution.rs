@@ -102,6 +102,18 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
     if artifact.digest != digest {
         return Err(Fault::worker("制品清单摘要不一致"));
     }
+    // 授权行锁覆盖签名视图准备过程，撤销后即使缓存仍在也不能重新使用。
+    let view = artifact.clone();
+    let owner = team.to_owned();
+    if tokio::task::spawn_blocking(move || view.view_mounts(&owner))
+        .await
+        .map_err(|_| Fault::worker("应用层准备中断"))?
+        .map_err(|_| Fault::worker("签名应用层校验失败"))?
+        .is_some()
+    {
+        tx.commit().await?;
+        return Ok(true);
+    }
     // 有远端归档时导入节点也走可回收副本，不能依赖导入时的临时目录。
     let source_local = source == st.node && !crate::artifact::enabled();
     if source_local && layout::mounts_at(&artifact, &run_root().join("oci")).is_err() {

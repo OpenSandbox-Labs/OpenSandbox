@@ -387,7 +387,7 @@ async fn credentials(c: &Call, spec: &V) -> anyhow::Result<Option<(String, Strin
     )?)?))
 }
 
-fn install(path: &std::path::Path, uid: &str) -> anyhow::Result<String> {
+fn install(path: &std::path::Path, uid: &str, scope: &str) -> anyhow::Result<String> {
     // 不给导入任务创建公开别名；必须由已授权工作区的试跑事务绑定模板。
     let output = Command::new("timeout")
         .args(["-k", "10", "900"])
@@ -396,6 +396,7 @@ fn install(path: &std::path::Path, uid: &str) -> anyhow::Result<String> {
         .arg(path)
         .arg(uid)
         .env("OPENSANDBOX_PRIVATE_BUILD", "1")
+        .env("OPENSANDBOX_PRIVATE_SCOPE", scope)
         .output()?;
     anyhow::ensure!(output.status.success());
     let result: V = serde_json::from_slice(&output.stdout)?;
@@ -508,7 +509,8 @@ async fn execute(st: &Store, row: &sqlx::postgres::PgRow) -> anyhow::Result<()> 
     );
     progress(st, uid, "inject", json!({})).await?;
     let name = uid.to_string();
-    let image = tokio::task::spawn_blocking(move || install(&dest, &name)).await??;
+    let scope = crate::distribution::scope(&c.user.team);
+    let image = tokio::task::spawn_blocking(move || install(&dest, &name, &scope)).await??;
     progress(st, uid, "distribute", json!({"imageDigest":image})).await?;
     if !super::image::remote() {
         let until = now() + 20.;

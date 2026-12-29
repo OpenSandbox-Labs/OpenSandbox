@@ -12,6 +12,7 @@ import { Overview, Price, Monitor, History } from "./observe"
 import { Accounts, Reviews } from "./quotas"
 import { Billing } from "./billing"
 import { Operations, Pools, Alerts, Audit } from "./admin"
+import { Distribution } from "./distribution"
 import { ObjectStorage } from "./s3"
 
 const tenantViews = {
@@ -36,6 +37,7 @@ const adminViews = {
   incidents: ["告警与值班", Bell, Alerts],
   sandboxes: ["沙箱排查", Cube, Instances],
   pools: ["资源池与节点", Nodes, Pools],
+  distribution: ["镜像分发", ImageSquare, Distribution],
   accounts: ["租户与配额", Users, Accounts],
   reviews: ["配额审批", Check, Reviews],
   billing: ["用量对账", DollarCircle, Billing],
@@ -59,6 +61,7 @@ if (ticket) {
 }
 
 function visible(key,me){
+  if(ops && key==="distribution")return ["admin","ops"].includes(me.role)
   if(ops)return key!=="mailer"||me.role==="admin"
   if(me.access==="owner")return true
   if(me.access==="viewer")return ["instances","overview","monitor","members","events","image-cache"].includes(key)

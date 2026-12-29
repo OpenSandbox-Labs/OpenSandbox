@@ -2,7 +2,9 @@
 
 [返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](lazy.md)
 
-选择 [EROFS](https://docs.kernel.org/filesystems/erofs.html) 可以沿用现有只读目录、dm-verity 校验和 runsc 启动流程。OCI 仍是模板交换格式。本次没有引入 [Nydus](https://github.com/dragonflyoss/nydus) 的额外服务或 [eStargz](https://github.com/containerd/stargz-snapshotter) 的快照插件，未做三者性能排名。
+[按需分发镜像](distribution.zh-CN.md)。按需读取已签名镜像中的数据块，跨版本复用相同文件。默认关闭。
+
+以下介绍传统 OCI 和共享盘路径。
 
 普通远端 Worker 沿用对象存储和 umoci。需要在完整镜像下载前启动时，可另外配置共享盘。两条路径都由调度器指定 OCI 清单摘要。
 

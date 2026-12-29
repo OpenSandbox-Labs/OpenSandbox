@@ -592,6 +592,8 @@ pub async fn shutdown() {
 }
 
 pub async fn serve() -> anyhow::Result<()> {
+    let st = Store::connect(true).await?;
+    crate::distribution::start_io(&st).await?;
     if crate::builds::image::remote() {
         tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
     }
@@ -610,7 +612,6 @@ pub async fn serve() -> anyhow::Result<()> {
         tracing::warn!("gVisor 控制管道不可用，使用 runsc CLI");
     }
     let listener = TcpListener::bind((routes::bind_address()?, worker_port())).await?;
-    let st = Store::connect(true).await?;
     let (pressure_tx, pressure) = tokio::sync::watch::channel(pressure::unknown("initializing"));
     let w = Arc::new(Worker {
         pressure,
@@ -627,6 +628,7 @@ pub async fn serve() -> anyhow::Result<()> {
     let mut owner = w.claim().await?;
     // 注册后可读取实际池策略。两种心跳共用快照，续租连接绝不等待采集或查询。
     tokio::spawn(pressure::monitor(w.st.clone(), pressure_tx));
+    crate::distribution::start(&w.st).await?;
     w.recover().await?;
     let mut first = w.pressure.clone();
     let _ = tokio::time::timeout(Duration::from_secs(2), first.changed()).await;

@@ -114,11 +114,15 @@ pub async fn reconcile(st: &Store) -> Result<()> {
         ORDER BY e.touched NULLS FIRST,t.template LIMIT 8")
         .bind(&st.node).bind(&st.instance).bind(now()).fetch_all(&st.db).await?;
     for (uid, team, build, revision, base, digest) in jobs {
+        // 主动复制是最低优先级，保留已有规则，待当前前台请求完成后再取。
+        if crate::distribution::defer_replication() {
+            break;
+        }
         let start = Instant::now();
         let hit = placement::health(&base)["images"]
             .as_array()
             .is_some_and(|v| v.iter().any(|i| i == &base));
-        let result = if !hit && !crate::builds::image::prefetch(base).await {
+        let result = if !hit && !crate::builds::image::prefetch(team.clone(), base).await {
             Err("基础镜像版本缺失，请同步节点运行环境")
         } else if let Some(d) = &digest {
             oci::ensure_local(st, &team, d)

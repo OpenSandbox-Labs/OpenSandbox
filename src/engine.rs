@@ -154,10 +154,14 @@ impl Engine {
             fs::create_dir_all(root.join(p))?
         }
         let image = fs::read_to_string(cache.join("image"))?.trim().to_owned();
-        if !safe_id(&image) || !cache.join("images").join(&image).is_dir() {
+        let mounted_size = crate::distribution::mounted_size(&image)
+            .map_err(|_| Fault::worker("基础镜像签名不可用"))?;
+        if !safe_id(&image)
+            || (mounted_size.is_none() && !cache.join("images").join(&image).is_dir())
+        {
             return Err(Fault::worker("镜像未初始化"));
         }
-        let image_bytes = {
+        let image_bytes = mounted_size.unwrap_or_else(|| {
             walkdir::WalkDir::new(cache.join("images").join(&image))
                 .into_iter()
                 .flatten()
@@ -165,7 +169,7 @@ impl Engine {
                 .filter(|m| m.is_file())
                 .map(|m| m.len())
                 .sum()
-        };
+        });
         Ok(Self {
             root,
             volumes,
@@ -427,13 +431,21 @@ impl Engine {
             thread::sleep(Duration::from_millis(80));
         }
     }
-    fn configure(&self, s: &Session) -> Result<tempfile::TempPath> {
+    fn configure(&self, s: &Session) -> Result<(tempfile::TempPath, PathBuf)> {
         let c = &s.cfg;
         if !safe_id(&s.id) || !s.id.starts_with("rl-") || !safe_id(&c.image) {
             return Err(Fault::bad("无效的运行标识"));
         }
         // runsc 校验挂载目标的真实路径，跨版本共享的镜像目录是符号链接。
-        let image = self.cache.join("images").canonicalize()?.join(&c.image);
+        let root_view = crate::distribution::runtime(&s.team, &c.image).map_err(|e| {
+            tracing::warn!(error=%e,"模板挂载失败");
+            Fault::worker("无法挂载已验证模板")
+        })?;
+        let shared = root_view.is_some();
+        let image = match root_view {
+            Some(root) => root,
+            None => self.cache.join("images").canonicalize()?.join(&c.image),
+        };
         if !image.is_dir() {
             return Err(Fault::worker("节点缺少指定版本的镜像"));
         }
@@ -473,8 +485,27 @@ impl Engine {
             json!({"destination":"/tmp","type":"tmpfs","source":"tmpfs","options":["nosuid","nodev","mode=1777","size=16m"]}),
             json!({"destination":HOME,"type":"bind","source":self.work(&s.id),"options":["rbind","rw","nodev","nosuid"]}),
         ];
+        if shared && c.mounts.iter().any(|m| !m.path.starts_with("/mnt/live/")) {
+            // 卷名在构建时未知，使用实例私有的只读挂载点目录，避免改写模板或泄露卷名。
+            let mount_dir = bundle.join("volume-targets");
+            use std::os::unix::fs::PermissionsExt;
+            for name in ["live", "inputs"].into_iter().chain(
+                c.mounts
+                    .iter()
+                    .filter_map(|m| m.path.strip_prefix("/mnt/"))
+                    .filter(|name| safe_id(name)),
+            ) {
+                fs::create_dir_all(mount_dir.join(name))?;
+                fs::set_permissions(mount_dir.join(name), fs::Permissions::from_mode(0o755))?;
+            }
+            fs::set_permissions(&mount_dir, fs::Permissions::from_mode(0o755))?;
+            mounts.push(
+                json!({"type":"bind","source":mount_dir,"destination":"/mnt",
+                "options":["rbind","ro","nodev","nosuid"]}),
+            );
+        }
         if let Some(artifact) = &c.artifact {
-            mounts.extend(artifact.mounts()?);
+            mounts.extend(artifact.mounts(&s.team)?);
         }
         if c.exclusive.starts_with("subtask:") && c.meta.contains_key("readOnlyInputs") {
             mounts.push(crate::subtasks::input_mount(&bundle)?);
@@ -554,7 +585,7 @@ impl Engine {
         let path = bundle.join("config.json");
         disk::atomic(&path, &spec)?;
         // OCI 初始化时需要明文，完成后立即清除。进程被强制终止的残留由节点接管时清除。
-        Ok(tempfile::TempPath::try_from_path(path)?)
+        Ok((tempfile::TempPath::try_from_path(path)?, image))
     }
     pub fn start(&self, s: &Session) -> Result<()> {
         if s.cfg.network.get("transparent").is_some() {
@@ -566,8 +597,8 @@ impl Engine {
         self.cold_start(s)
     }
     fn cold_start(&self, s: &Session) -> Result<()> {
-        let sampling = prefetch::start(&self.cache, &s.cfg.image);
-        let _spec = self.configure(s)?;
+        let (_spec, root) = self.configure(s)?;
+        let sampling = prefetch::start_at(root, &s.cfg.image);
         disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
         let bundle = format!("--bundle={}", self.bundle(&s.id).display());
         let mut args = vec!["run", "--detach", &bundle];

@@ -43,6 +43,7 @@ button[aria-pressed=true],button:hover{color:white;border-color:#669eff}
 pre{color:#dce9ff;padding:26px 23px;overflow:auto;font:14px/2 ui-monospace,Menlo,Consolas,monospace;min-height:182px;margin:0}
 footer{height:112px}
 .measure{display:flex;align-items:center;gap:40px;padding:24px 30px;background:#f2f6ff;border-radius:12px}
+.measure+.measure{margin-top:16px}
 .measure strong{font-size:clamp(36px,4vw,56px);letter-spacing:-.05em;white-space:nowrap;color:var(--blue)}
 .measure p{font-size:15px;max-width:none}.measure a{color:var(--blue);white-space:nowrap}
 /* 中等宽度保留全部文档入口，让链接平分导航的剩余空间。 */

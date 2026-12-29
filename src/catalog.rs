@@ -289,6 +289,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     let pool = crate::placement::check(st, u, b).await?;
     let mut config = Config {
         trial: false,
+        pinned_image: false,
         warm: None,
         artifact: None,
         hooks: Default::default(),

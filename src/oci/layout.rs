@@ -284,25 +284,43 @@ pub(super) fn import(path: &Path, wanted: &str) -> Result<(Artifact, Vec<String>
     ))
 }
 
+pub(super) fn validate(a: &Artifact) -> Result<()> {
+    sha(&a.digest)?;
+    let roles: &[&str] = match a.layers.len() {
+        1 => &["app"],
+        2 => &["deps", "app"],
+        _ => anyhow::bail!("应用层数量无效"),
+    };
+    if let [deps, app] = a.layers.as_slice() {
+        ensure!(deps.diff_id != app.diff_id, "两个角色不能共用同一应用目录");
+    }
+    for (layer, role) in a.layers.iter().zip(roles) {
+        ensure!(layer.role == *role && layer.size <= LIMIT, "应用层描述无效");
+        sha(&layer.digest)?;
+        sha(&layer.tree_digest)?;
+        sha(&layer.diff_id)?;
+    }
+    Ok(())
+}
+
+pub(super) fn mount(src: &Path, role: &str) -> V {
+    json!({"type":"bind","source":src,"destination":format!("/{role}"),
+        "options":["rbind","ro","nodev","nosuid"]})
+}
+
 pub(super) fn mounts(a: &Artifact) -> Result<Vec<V>> {
     mounts_at(a, &a.local_root()?)
 }
 
 pub(super) fn mounts_at(a: &Artifact, root: &Path) -> Result<Vec<V>> {
+    validate(a)?;
     directory(root)?;
     a.layers
         .iter()
         .map(|layer| {
-            ensure!(
-                matches!(layer.role.as_str(), "app" | "deps"),
-                "应用层角色无效"
-            );
             let src = root.join(sha(&layer.diff_id)?);
             ensure!(tree(&src)? == layer.tree_digest, "只读层校验失败");
-            Ok(
-                json!({"type":"bind","source":src,"destination":format!("/{}",layer.role),
-            "options":["rbind","ro","nodev","nosuid"]}),
-            )
+            Ok(mount(&src, &layer.role))
         })
         .collect()
 }
@@ -318,19 +336,13 @@ impl Artifact {
     }
 
     pub(crate) fn receive_layers(&self, mut input: impl Read, run: &Path) -> Result<()> {
-        sha(&self.digest)?;
-        let roles: &[&str] = match self.layers.len() {
-            1 => &["app"],
-            2 => &["deps", "app"],
-            _ => anyhow::bail!("应用层数量无效"),
-        };
+        validate(self)?;
         // 两层全部验完才发布，禁止替换正在使用的制品。
         let target = run.join("oci");
         ensure!(!target.try_exists()?, "目标目录已有应用层");
         let stage = tempfile::tempdir_in(run)?;
-        for (layer, role) in self.layers.iter().zip(roles) {
-            ensure!(layer.role == *role && layer.size <= LIMIT, "应用层描述无效");
-            sha(&layer.digest)?;
+        for layer in &self.layers {
+            let role = &layer.role;
             let name = sha(&layer.diff_id)?;
             let mut length = [0; 4];
             input.read_exact(&mut length)?;

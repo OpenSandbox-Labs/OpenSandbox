@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	osb "github.com/OpenSandbox-Labs/OpenSandbox/sdk/go"
+	osb "github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2"
 	"os"
 	"time"
 )

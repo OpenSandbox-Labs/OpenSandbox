@@ -39,6 +39,7 @@ impl Worker {
         ) {
             return self.storage_job(j).await;
         }
+        let _foreground = crate::distribution::foreground(&j.op);
         let queued = Instant::now();
         // 显式执行预算也覆盖排队。只取消尚未取锁的等待者，不能中止已投递的动作或锁内恢复。
         let lock = self.guard(&j.sid).lock();
@@ -428,7 +429,9 @@ impl Worker {
         let start = Instant::now();
         let attempt: Result<()> = async {
             let cfg = s.cfg.clone();
-            s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg)).await?;
+            let team=s.team.clone();
+            let record = crate::distribution::enabled().then(|| crate::distribution::launch(&team, &cfg.image));
+            s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg,&team)).await?;
             if s.cfg.trial && !crate::builds::image::remote() {
                 // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
                 sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement,images}', $1) WHERE id=$2 AND instance=$3")
@@ -459,6 +462,7 @@ impl Worker {
                 self.io(move |e| e.start(&copy)).await
             }?;
             let total = elapsed(start);
+            if let Some(record) = record {record(total);}
             // 只保存固定阶段的数字。取锁先于启动，预热准备也独立计时。
             s.startup["queueMs"] = json!(queue_ms);
             s.startup["workerMs"] = json!(total);
@@ -694,7 +698,7 @@ impl Worker {
             self.mount_volumes(s).await?;
             self.io(move |e| {
                 if crate::builds::image::remote() {
-                    crate::builds::image::resolve(&copy.cfg)?;
+                    crate::builds::image::resolve(&copy.cfg, &copy.team)?;
                 }
                 let dir = e.snapshot(&copy.id);
                 remote::fetch(&remote::prefix(&copy), &dir, &copy.checkpoint_hashes)?;

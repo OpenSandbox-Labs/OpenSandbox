@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	osb "github.com/OpenSandbox-Labs/OpenSandbox/sdk/go"
+	osb "github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2"
 )
 
 func must(err error) {

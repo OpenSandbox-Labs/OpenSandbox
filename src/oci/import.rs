@@ -50,7 +50,7 @@ fn verify(root: &Path, d: &Value) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn validate(root: &Path, arch: &str) -> Result<String> {
+pub(super) fn validate(root: &Path, arch: &str) -> Result<String> {
     let index: Value = serde_json::from_slice(&fs::read(root.join("index.json"))?)?;
     let [desc] = index["manifests"].as_array().context("无清单")?.as_slice() else {
         bail!("需要唯一平台清单")
@@ -164,6 +164,19 @@ pub fn template_import(args: &[String]) -> Result<()> {
     }
     drop(lock);
     image::install(&id)?;
+    if crate::distribution::enabled() {
+        // 自助导入必须使用服务端绑定的工作区，缺少绑定时不得发布为公共包。
+        let private = std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() == Ok("1");
+        let domain = if private {
+            let scope =
+                std::env::var("OPENSANDBOX_PRIVATE_SCOPE").context("私有模板缺少分发范围")?;
+            crate::distribution::check_digest(&scope)?;
+            scope
+        } else {
+            "public".to_owned()
+        };
+        image::publish_verified(&domain, &id)?;
+    }
     // 在线构建只在所属工作区登记摘要，绝不能进入节点公共别名。
     if std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() != Ok("1") {
         let aliases = home().join(".cache/imports");

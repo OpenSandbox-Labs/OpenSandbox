@@ -50,9 +50,13 @@ pub fn health(image: &str) -> V {
             }
         }
     }
+    // 只上报已经验签、挂载的公共模板，私有工作区不会进入公开镜像列表。
+    let mut public = crate::distribution::public_images();
+    images.extend(public.iter().cloned());
     images.sort_unstable();
+    images.dedup();
     // 仅管理员显式发布的别名可用于新模板，不能按缓存目录公开其他租户的镜像。
-    let imports: Vec<_> = fs::read_dir(cache.join("imports"))
+    let mut imports: Vec<_> = fs::read_dir(cache.join("imports"))
         .into_iter()
         .flatten()
         .flatten()
@@ -60,6 +64,8 @@ pub fn health(image: &str) -> V {
         .map(|s| s.trim().to_owned())
         .filter(|id| images.contains(id))
         .collect();
+    public.retain(|id| id != image && !imports.contains(id));
+    imports.extend(public);
     let guest = images.iter().any(|id| id == image);
     let cgroup = Path::new("/sys/fs/cgroup/cgroup.controllers").is_file();
     json!({"profile":profile(),"ready":runner && guest && cgroup,"runnerReady":runner,"imageCached":guest,

@@ -2,6 +2,8 @@
 
 [项目首页](../README.zh-CN.md) · [English](README.md)
 
+[按需分发镜像](distribution.zh-CN.md)。按需读取已签名镜像中的数据块，跨版本复用相同文件。默认关闭。
+
 OpenSandbox 在你自己的 Linux 主机上为 Agent 提供隔离的执行环境。每个沙箱有独立的进程和工作目录。用工作区 API Key 创建沙箱，用沙箱 ID 在后续请求中重新连接。
 
 [启动与分支性能测试](benchmarks.zh-CN.md)

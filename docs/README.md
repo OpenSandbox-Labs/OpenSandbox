@@ -2,6 +2,8 @@
 
 [Project home](../README.md) · [简体中文](README.zh-CN.md)
 
+[Distribute signed images on demand](distribution.md). Fetch blocks as workers read them and reuse identical files across versions. Off by default.
+
 OpenSandbox gives agents isolated execution environments on your own Linux hosts. Each sandbox has its own processes and working directory. Create it with a workspace API key and reconnect by sandbox ID across requests.
 
 [Startup and fork benchmarks](benchmarks.md)

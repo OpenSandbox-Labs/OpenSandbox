@@ -87,6 +87,7 @@ export const sections = [
         '更新和回退',
       ],
       ['Distribution', '模板分发', 'lazy'],
+      ['On-demand image distribution', '按需分发镜像', 'distribution'],
       ['Prewarming', '预热', 'manual/pool'],
     ],
   ],

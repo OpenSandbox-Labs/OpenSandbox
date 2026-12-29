@@ -1,0 +1,96 @@
+# 独立部署，不参与单机 compose up。仅在专用 WireGuard 地址上发布 RPC。
+name: opensandbox-p2p
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "3"}
+x-seed: &seed
+  <<: *service
+  image: dragonflyoss/client:v1.5.16
+  # 首次启动要等调度器注册，避免种子查询不到可用调度器后退出。
+  depends_on:
+    scheduler: {condition: service_healthy}
+  healthcheck:
+    test: ["CMD", "/bin/grpc_health_probe", "-addr=unix:///var/run/dragonfly/dfdaemon.sock"]
+    interval: 10s
+    timeout: 3s
+    start_period: 30s
+    retries: 15
+services:
+  postgres:
+    <<: *service
+    image: postgres:16.10-alpine
+    environment:
+      POSTGRES_DB: manager
+      POSTGRES_PASSWORD_FILE: /run/secrets/password
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - /etc/opensandbox/p2p/password:/run/secrets/password:ro
+    networks: [db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "manager"]
+      interval: 5s
+      retries: 30
+  redis:
+    <<: *service
+    image: redis:7.4.6-alpine
+    networks: [db]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 30
+  manager:
+    <<: *service
+    image: dragonflyoss/manager:v2.5.5
+    networks: [db, default]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    volumes:
+      - /etc/opensandbox/p2p/manager.yaml:/etc/dragonfly/manager.yaml:ro
+    ports: ["${MANAGER_IP:?}:65003:65003"]
+    healthcheck:
+      test: ["CMD", "/bin/grpc_health_probe", "-addr=:65003"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 24
+  scheduler:
+    <<: *service
+    image: dragonflyoss/scheduler:v2.5.5
+    # 数据库首次迁移完成后再启动调度器，避免启动竞态中断两个 seed 的创建。
+    depends_on:
+      manager: {condition: service_healthy}
+    networks: [db, default]
+    volumes:
+      - /etc/opensandbox/p2p/scheduler.yaml:/etc/dragonfly/scheduler.yaml:ro
+    ports: ["${MANAGER_IP:?}:8002:8002"]
+    healthcheck:
+      test: ["CMD", "/bin/grpc_health_probe", "-addr=:8002"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 15
+  seed-a:
+    <<: *seed
+    hostname: seed-a
+    volumes:
+      - /etc/opensandbox/p2p/seed-a.yaml:/etc/dragonfly/dfdaemon.yaml:ro
+      - seed-a:/var/lib/dragonfly
+    ports: ["${MANAGER_IP:?}:4010:4010", "${MANAGER_IP:?}:4015:4015"]
+  seed-b:
+    <<: *seed
+    hostname: seed-b
+    volumes:
+      - /etc/opensandbox/p2p/seed-b.yaml:/etc/dragonfly/dfdaemon.yaml:ro
+      - seed-b:/var/lib/dragonfly
+    ports: ["${MANAGER_IP:?}:4020:4020", "${MANAGER_IP:?}:4025:4025"]
+networks:
+  default:
+    driver_opts: {com.docker.network.bridge.name: osb-p2p}
+  db: {internal: true}
+volumes:
+  pg:
+  seed-a:
+  seed-b:
