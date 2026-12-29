@@ -4,7 +4,7 @@
 
 Use a dedicated x86-64 Linux host with Docker Engine, Compose v2.40 or later and at least 8 GiB RAM. Run commands from the checkout matching your release. The services use Linux host networking and listen on loopback. PostgreSQL, Redis and MinIO publish only to loopback. Do not run the native installer alongside this stack on the default ports.
 
-Follow the [v1.2 release quickstart](quickstart.md) for installation, web setup and SSH enrollment. The release uses `/opt/opensandbox/current`, `/etc/opensandbox/opensandbox.env` and worker state in `/var/lib/opensandbox/compose-worker`. The checkout and foreground worker commands below apply to source builds only.
+Follow the [release quickstart](quickstart.md) for installation, web setup and SSH enrollment. The release uses `/opt/opensandbox/current`, `/etc/opensandbox/opensandbox.env` and worker state in `/var/lib/opensandbox/compose-worker`. The checkout and foreground worker commands below apply to source builds only.
 
 ## Build from source
 
@@ -21,7 +21,7 @@ The verification script requires Bash, curl and jq. The one-shot services init-c
 
 ## Connect
 
-Run `docker compose exec api opensandbox link` for a one-time user URL or `docker compose exec api opensandbox admin` for an administrator URL. Keep these links private. Forward ports from a laptop with `ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host`. Use an authenticated TLS reverse proxy for external access.
+Run `docker compose exec api opensandbox admin` to generate an administrator link. Open it to complete first-time setup. `docker compose exec api opensandbox link` generates a one-time link for the demo workspace. Keep these links private. Forward ports from a laptop with `ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host`. Use an authenticated TLS reverse proxy for external access.
 
 | Service | Loopback port | Check |
 | --- | ---: | --- |
@@ -51,16 +51,18 @@ The application identity can list the bucket, read its location and read, write 
 
 ### Storage layout and recovery
 
-The worker uses [umoci](https://github.com/opencontainers/umoci) to build an OCI image layout, unpack the root filesystem and create a separate manifest per template revision. [gVisor](https://gvisor.dev/docs/user_guide/quick_start/oci/) runs the resulting OCI runtime bundle. Boot commands, mount permissions and credentials remain runtime settings. Importing arbitrary Docker images is outside this workflow.
+[Docker and OCI imports](docker-images.md) supply the template filesystem. The default installation can start from a locally unpacked image. [Signed image distribution](distribution.md) is optional. It requires a publisher, a signed manifest and a worker with the required Linux devices and filesystem support. Within one scope, templates can reuse identical read-only file contents in EROFS packs. ComposeFS metadata describes each image’s paths and attributes.
+
+The following object prefixes serve different purposes. Image file sharing leaves work disks and mounted volumes independent.
 
 | Object prefix | Contents |
 | --- | --- |
-| `oci/blobs/sha256/` | Shared layers, configs and manifests addressed by digest |
-| `oci/<workspace-hash>/` | Authorized application layer archives |
-| `checkpoints/<session>/<generation>/` | Encrypted workspace, optional memory and manifest for a deep pause |
-| `snapshots/<id>/` | Named snapshots for cloning |
+| `distribution/v2/<scope>/` | Signed image manifests, ComposeFS metadata, EROFS packs and verification trees when enabled. The scope is a workspace hash or `public` for operator-approved images. |
+| `checkpoints/<session>/<generation>/` | Work disk, optional memory and manifest for a deep pause. With incremental storage the encrypted components use block indexes. |
+| `snapshots/<id>/` | Named snapshots for creating new sandboxes |
+| `blocks/v1/` | Sealed chunks for [incremental checkpoints and snapshots](incremental.md) when enabled |
 
-A light pause keeps the process on the worker. Deep pause uploads sealed files before committing the paused state. On a cache miss the worker verifies the selected objects against stored digests. Memory restore still needs compatible gVisor, worker keys and storage. Keep the original keyring. Remote key migration and automatic collection of unreferenced image blobs are not included. Existing local snapshots are not retroactively uploaded. The native installer retains local storage by default.
+A light pause keeps the process on the worker. Deep pause uploads sealed files before committing the paused state. On a cache miss the worker verifies the selected objects against stored digests. Memory restore still needs compatible gVisor, worker keys and storage. Keep the original keyring. [Checkpoint garbage collection](incremental.md) leaves image objects untouched. Existing local snapshots are not retroactively uploaded. The native installer retains local storage by default.
 
 For a disposable test deployment set a non-default API port and a unique `COMPOSE_PROJECT_NAME` beginning with `osci` before starting Compose and the worker. Install SDK dependencies with `npm ci --prefix tests --ignore-scripts` and run `node tests/compose-artifacts.mjs` as the worker owner. The test removes its own local cache entries to verify remote recovery.
 
@@ -73,10 +75,10 @@ For a disposable test deployment set a non-default API port and a unique `COMPOS
 
 ## Release automation
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, main pushes, manual dispatch and published releases. It builds the console, checks protocol coverage, runs Rust tests and recreates the Compose stack. Host-only gVisor tests remain in the native suite.
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, main pushes, manual dispatch and published releases. It builds the console, checks protocol coverage, runs Rust tests and recreates the Compose stack. Pull requests and releases also install the host worker with the tested control plane, check sandbox startup and run agent examples. Run the [multi-host image tests](../tests/distribution/README.md) separately.
 
-Maintainers set the repository Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` using a Docker ID with write access to `opensandboxlabs/opensandbox` and a read/write access token. Publish a GitHub Release with a Docker-compatible tag such as `v0.1`. The release job pushes the tested Linux amd64 artifact under the release tag, adds `0.1` for that version, and updates `latest` only for non-prereleases. Pull requests never run the publish job.
+Maintainers set the repository Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` using a Docker ID with write access to `opensandboxlabs/opensandbox` and a read/write access token. Publish a GitHub Release with a Docker-compatible tag such as `v2.0.0`. The release job pushes the tested Linux amd64 artifact under the release tag, adds `2.0.0` for that version, and updates `latest` only for non-prereleases. Pull requests never run the publish job.
 
 ### Native workers
 
-For native SSH enrollment, set the same artifact endpoint and bucket on the control plane and source worker. Provision the two bucket credentials in their private state directories and start the source worker first to publish the built-in images. Use a reachable HTTPS endpoint or a local HTTP endpoint on 127.0.0.1 with an explicit port. The latter uses SSH reverse forwarding to worker loopback port 39000. With artifact storage enabled, the enrollment archive contains image digests and scoped credentials and omits the image layers. Keep the worker installation directory private.
+For native SSH enrollment, set the same artifact endpoint and bucket on the control plane and source worker. Provision the two bucket credentials in their private state directories and start the source worker first to publish the built-in images. Use a reachable HTTPS endpoint or a local HTTP endpoint on 127.0.0.1 with an explicit port. The latter uses SSH reverse forwarding to worker loopback port 39000. With artifact storage enabled, the enrollment archive includes image digests and service credentials. The worker retrieves missing image data separately. If signed distribution is configured, the archive also carries the verification public key. Keep the signing key on the publisher and the worker installation directory private.

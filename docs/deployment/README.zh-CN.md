@@ -10,7 +10,7 @@
 | 宿主机运行 API | 原生安装 | API 和 gVisor Worker 在宿主机运行，PostgreSQL 和 Redis 由 Compose 启动 |
 | 演练数据库故障切换 | [高可用实验](../ha.zh-CN.md) | 独立管控层，不发布宿主机端口，也不提供执行节点 |
 
-每台机器只选一种安装方式。源码部署时，服务端与客户端检出同一版本，命令均在仓库根目录执行。建议使用独立的 Ubuntu 24.04 x86-64 主机，具备 systemd、sudo 权限和外网访问能力，预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。gVisor 无需 KVM。确认下方输出含 cpu、memory 和 pids。从源码启动 Compose时先准备 Docker Engine 和 Compose v2.40 及以上版本。
+每台机器只选一种安装方式。源码部署时，服务端与客户端检出同一版本，命令均在仓库根目录执行。建议使用独立的 Ubuntu 24.04 x86-64 主机，具备 systemd、sudo 权限和外网访问能力，预留 4 核、8 GiB 内存和 40 GiB 可用磁盘。gVisor 无需 KVM。确认下方输出含 cpu、memory 和 pids。从源码启动 Compose 时先准备 Docker Engine 和 Compose v2.40 及以上版本。
 
 ```bash
 cat /sys/fs/cgroup/cgroup.controllers
@@ -18,14 +18,14 @@ cat /sys/fs/cgroup/cgroup.controllers
 
 ## A. Compose 与宿主机 Worker
 
-以下源码构建仅供开发使用，请在独立主机上操作。 使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
+以下源码构建仅供开发使用，请在独立主机上操作。使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
 
 ```bash
 export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps -a
 bash tests/compose.sh
-docker compose exec api opensandbox link
+docker compose exec api opensandbox admin
 ```
 
 在同一主机另开终端执行下方命令并保持运行。Worker 需要 root 权限管理 cgroup 和挂载。停止 Compose 前先按 Ctrl+C 停止 Worker。升级、重启主机或修改对象存储配置后重新执行该命令。
@@ -45,7 +45,7 @@ sudo bash install.sh compose-worker
 ```bash
 sudo bash install.sh
 sudo ./opensandbox status
-sudo ./opensandbox link
+sudo ./opensandbox admin
 # 变更后复验
 sudo ./opensandbox doctor
 sudo ./opensandbox smoke
@@ -53,7 +53,7 @@ sudo ./opensandbox smoke
 
 ## 安全访问与验证
 
-保留回环地址监听。远程部署时在笔记本上建立隧道，再打开完整的一次性登录链接。不要将链接写入日志。共享访问使用带身份认证的 HTTPS 反向代理。接收不可信任务前先限制[出站访问](../networking.zh-CN.md)。
+保留回环地址监听。远程部署时在笔记本上建立隧道，再打开完整的一次性管理链接。首次使用时[初始化工作区](../quickstart.zh-CN.md#从本机访问控制台)并保存工作区 API Key。不要将链接写入日志。共享访问使用带身份认证的 HTTPS 反向代理。接收不可信任务前先限制[出站访问](../networking.zh-CN.md)。
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 user@host
@@ -66,7 +66,7 @@ curl -fsS http://127.0.0.1:18789/controlz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
-在 **API Keys** 创建工作区密钥，授予元数据读取、生命周期、命令和文件权限。不要绑定到已有沙箱。客户端使用 Bash 和 Node.js 22 及以上版本执行以下命令。
+使用初始化时的密钥，或在 **API Keys** 创建工作区密钥，授予元数据读取、生命周期、命令和文件权限。不要绑定到已有沙箱。客户端使用 Bash 和 Node.js 22 及以上版本执行以下命令。
 
 ```bash
 npm ci --prefix tests --ignore-scripts
@@ -90,4 +90,5 @@ npm ci --prefix tests --ignore-scripts
 
 - 暂停写入，一并备份 PostgreSQL、状态目录、对象存储凭据和对象数据。升级前演练恢复。单机数据卷无法独立应对整机丢失。
 - 先在一个资源池试运行。预留容量，在兼容的 Worker 上使用共享存储和同一份受保护的恢复密钥，验证排空与恢复。带外部挂载或节点本地输入的会话无法迁移。选定检查点之后的工作可能丢失。
-- 核对指标和告警送达情况，重跑 SDK 测试。遇到异常停止扩大范围。通过[故障切换演练](../ha.zh-CN.md)验证跨主机可用性。需要评估并发负载时，可另跑[压力测试](../endurance.zh-CN.md)。
+- 如需启用[签名镜像分发](../distribution.zh-CN.md)，先在一台具备相应能力的 Worker 验证一个签名镜像。核对磁盘预留、签名密钥及共享范围后再扩大部署。
+- 核对指标和告警送达情况，重跑 SDK 测试。遇到异常停止扩大范围。[高可用实验](../ha.zh-CN.md)仅验证单机容器切换。要验证跨主机恢复，须另做[物理机演练](../../tests/release/README.zh-CN.md)。需要评估并发负载时，可另跑[压力测试](../endurance.zh-CN.md)。

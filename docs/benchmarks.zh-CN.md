@@ -2,9 +2,15 @@
 
 [English](benchmarks.md)
 
+## v2.0 签名镜像分发
+
+[v2.0.0 实测](benchmarks/distribution-v2.0.0.json)中，两台 Worker 已缓存签名镜像，第三台从空的分发缓存启动。首条命令核对一个 10 GiB 测试文件的大小并返回结果，未将整份文件加载到内存。两轮样本、传输计数和离线读取核验见[多机测试步骤](../tests/distribution/README.zh-CN.md)。`node tests/distribution/report.mjs --check` 只核对已保存的结果，不会重新运行集群测试。
+
+这组测试要求 Worker 具备所需能力并已启用[签名镜像分发](distribution.zh-CN.md)。下文历史版本的测试负载不同，请在相同测试条件下比较结果。
+
 ## 发布数据生成
 
-README、两张对照图、官网和发布说明共用[计时索引](benchmarks/measurements.json)。每一列保留实测毫秒值，按最近秩计算 P50 和 P95。原生单请求与 E2B 双请求分别计时。首次完整验收用于主表，复测按时间另列。失败、缺失或未清理的启动轮次会拒绝导入，失败证据须随验收报告归档。密度报告保留各档结果，包括未通过档。
+对于运行时与密度测试，README、两张对照图、官网和发布说明共用[计时索引](benchmarks/measurements.json)。每一列保留实测毫秒值，按最近秩计算 P50 和 P95。原生单请求与 E2B 双请求分别计时。首次完整验收用于主表，复测按时间另列。失败、缺失或未清理的启动轮次会拒绝导入，失败证据须随验收报告归档。密度报告保留各档结果，包括未通过档。
 
 在仓库根目录，将同一次启动测试生成的 `startup-v16.json` 与 `inline-startup.json` 放进同一目录。按时间指定首轮及其后各复测目录，安装包用 `package`，源码构建用 `source`。密度可单独导入，一次指定本批全部报告。以下变量分别表示实测版本、首轮、复测目录和密度报告路径。
 
@@ -228,7 +234,7 @@ v1.7 基线与 v1.8 源码构建的百轮测试时段不同。另按 v1.7、v1.8
 | 4 | 100 | 17 | 83 | 0 | 138.11 |
 | 26 | 100 | 100 | 0 | 0 | 333.29 |
 
-## 复现实测
+## 复现 v1.8 实测
 
 要复测 v1.8.0 公开安装包，在独立的 Ubuntu 24.04 amd64 测试机上准备一份全新检出的 `v1.8.0` 源码，安装 Docker Compose、Node.js 22、curl、libpython3.12 和 umoci。用 root 从仓库根目录执行以下命令，校验 Worker，展开它自带的 OCI 镜像并启动测试依赖。
 
@@ -305,7 +311,7 @@ PR 和发布流水线用安装包执行 12 轮串行生命周期测试，保留 
 
 [原始样本](benchmarks/startup-v16.json) · `SAMPLES=100 bash tests/accept.sh startup-v16` · `LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh`
 
-先按[快速开始](quickstart.md)启动服务。在独立测试工作区准备允许创建、执行、暂停、连接、分叉和删除的密钥。每个并发客户端至少预留两个沙箱名额。压测会占用配额，可能产生费用。在仓库根目录使用 Bash 和 Node.js 22 或以上版本执行。
+先按[快速开始](quickstart.zh-CN.md)启动服务。在独立测试工作区准备允许创建、执行、暂停、连接、分叉和删除的密钥。每个并发客户端至少预留两个沙箱名额。压测会占用配额，可能产生费用。在仓库根目录使用 Bash 和 Node.js 22 或以上版本执行。
 
 ```bash
 npm ci --prefix tests
@@ -338,7 +344,7 @@ cat startup.json
 
 OpenSandbox 扩展接口 `GET /sandboxes/{id}/lineage` 返回 `nodes`，各节点包含 id、kind、parentID、state 和创建时间。已删除的分叉点只保留来源关系，无法用于恢复。绑定单实例或单模板的密钥不能查询整棵树。设置了权限范围的密钥需要同时具备 read 和 snapshots 权限。历史实例可能缺失已删除的分叉点。
 
-检查点校验和解密完成后，支持的 runsc 可在后台加载未压缩内存页。在 Worker 设置 `OPENSANDBOX_LAZY_RESTORE=0` 可切回同步加载。文件系统支持时使用写时复制，tmpfs 工作盘仍需复制。镜像按需读取另需配置[共享存储](lazy.zh-CN.md)。
+检查点校验和解密完成后，支持的 runsc 可在后台加载未压缩内存页。在 Worker 设置 `OPENSANDBOX_LAZY_RESTORE=0` 可切回同步加载。文件系统支持时使用写时复制，tmpfs 工作盘仍需复制。跨模板复用镜像文件需要另行配置[签名镜像分发](distribution.zh-CN.md)。
 
 ## v1.4 单机实测
 
@@ -391,7 +397,7 @@ STATE_COST_FORKS=10 bash tests/accept.sh state-cost
 
 ## 同节点的模板内存共享
 
-Worker 按顺序核对 OCI 层描述和根文件系统摘要列表。配置不同但文件树相同的版本可在同一文件系统上硬链接只读文件，分别保留镜像配置。按需挂载的镜像不作为硬链接来源。索引失效或不能链接时重新解包。已有的重复目录不会就地改写。
+同一 Worker 上的沙箱映射同一份只读文件时，可共享物理页。启用[签名镜像分发](implementation/distribution.zh-CN.md)后，同一范围内的不同模板可引用 EROFS 包中内容相同的文件，各自的路径和权限保存在 ComposeFS 元数据中。内容包复用情况无法说明哪些页驻留在内存中，也不能直接推算进程共享了多少内存。
 
 在新版内置 Python 模板中，把不含秘密的静态资料放入应用制品的 `/app` 或 `/deps`。假设 `/deps/table.bin` 至少一页，下面的代码读取共享数据，并为本实例单独修改第一页。
 
@@ -410,6 +416,6 @@ with open_asset(path) as table:
 
 默认只读，`offset` 按页对齐，`length=0` 映射到文件末尾。修改仅在私有视图内可见，关闭即丢弃。要保留结果请另写工作盘。处理大块数据可用 `memoryview`，在关闭映射前先释放视图。整段切片、`read()` 和反序列化都会产生独立副本。旧模板要用新基础镜像重建。此能力不合并用户堆、密钥、工作盘或不同节点的物理内存，不降低实例配额。
 
-在独立 Linux Worker 上运行 `SHARING_FORKS=10 bash tests/accept.sh sharing`。需要能读取宿主机的 `/proc/*/smaps`。另用 `node tests/incremental-image.mjs` 验证换版文件复用和失效回退。
+在独立 Linux Worker 上运行 `SHARING_FORKS=10 bash tests/accept.sh sharing`。需要能读取宿主机的 `/proc/*/smaps`。另有 [v2 跨模板共享测试](../tests/distribution/sharing.mjs)，在同一 Worker 上从两个不同摘要的镜像分别映射 `/usr/bin/node` 的 16 MiB，比较实际物理页。
 
-[原始样本](benchmarks/sharing.json)来自两个同模板实例和其中一个实例的十个分支。每个实例读满 16 MiB，按实例取一次目标文件映射，避免重复统计 systrap 共享地址空间的任务。12 个映射的 RSS 相加为 192 MiB，按共享比例分摊的 PSS 合计约 16 MiB。修改一个字节并完整暂停恢复后，整文件私有映射仍共享 14 MiB，单页私有窗口方案保留完整的 16 MiB 共享视图。另将文件读入每个 Python 堆，12 个 cgroup 的 `memory.current` 合计增加 194.3 MiB，包含运行时开销。这是单次文件映射实验，不能按同样比例推算整机容量。
+[单模板原始样本](benchmarks/sharing.json)来自两个同模板实例和其中一个实例的十个分支。每个实例读满 16 MiB，按实例取一次目标文件映射，避免重复统计 systrap 共享地址空间的任务。12 个映射的 RSS 相加为 192 MiB，按共享比例分摊的 PSS 合计约 16 MiB。修改一个字节并完整暂停恢复后，整文件私有映射仍共享 14 MiB，单页私有窗口方案保留完整的 16 MiB 共享视图。另将文件读入每个 Python 堆，12 个 cgroup 的 `memory.current` 合计增加 194.3 MiB，包含运行时开销。这是单次文件映射实验，不能按同样比例推算整机容量。

@@ -14,13 +14,13 @@
 
 使用[原生 SDK](../sdk/README.zh-CN.md) 连接本地服务或远端 HTTPS 地址。[编程](../examples/coding_agent.py)和[浏览器](../examples/browser_agent.py)示例共用同一 API。工作区可在控制台分享配方，同时保留环境变量、私有镜像和卷的私密性。导入配方并启动测试会话后，可让部分新会话使用候选版本。指定固定版本可绕过灰度分配。[灰度测试](../tests/catalog-rollout.mjs)验证撤回与隔离。
 
-管理员信任的 OCI 布局可通过 `sudo ./opensandbox template-import --rootfs /absolute/path/to/layout example linux/amd64` 导入。guest 层加入自己的加载器，保留镜像命令并以沙箱用户启动。应用必须支持非特权运行，退出后 guest 仍继续运行。[配方目录](../deploy/templates/)提供 Dockerfile，不含预构建镜像。
+私有镜像请走[工作区导入流程](docker-images.zh-CN.md)。管理员命令 `sudo ./opensandbox template-import --rootfs /absolute/path/to/layout example linux/amd64` 仅用于获准公开使用的可信 OCI 布局。该命令会登记节点公共别名，在已配置的[镜像发布节点](distribution.zh-CN.md)上使用 `public` 范围。导入时加入客体运行时并保留原镜像命令。应用以非特权用户运行，退出后客体仍继续运行。[配方目录](../deploy/templates/)提供 Dockerfile。
 
-[隔离构建](template-builds.zh-CN.md)需要专用 rootless 构建器以及可用的扫描和签名流程。为 API 和消费进程设置 `OPENSANDBOX_ONLINE_BUILD=1`，并将 `OPENSANDBOX_BUILD_BASE` 固定到镜像摘要。在本机安装目录单独运行 `./opensandbox template-builder`。在线任务只接受受限 Dockerfile 和文本文件，不接受任意宿主构建上下文。扫描失败会阻止发布。
+[隔离构建](template-builds.zh-CN.md)需要专用 rootless 构建器以及可用的扫描和签名流程。为 API 和消费进程设置 `OPENSANDBOX_ONLINE_BUILD=1`，并将 `OPENSANDBOX_BUILD_BASE` 固定到镜像摘要。在已配置这些变量的服务端安装目录，以 root 单独运行 `./opensandbox template-builder`。在线任务只接受受限 Dockerfile 和文本文件，不接受任意宿主构建上下文。扫描失败会阻止发布。
 
 ## 检查点与维护
 
-配置共享制品端点和桶，在同一恢复池的 Worker 上使用相同且受保护的 `OPENSANDBOX_RECOVERY_KEY_FILE`。设置 `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=300` 可每五分钟请求一次恢复点，最短间隔 30 秒。采集时会短暂暂停会话，任务繁忙则延后。最多保留三个恢复点。将 `OPENSANDBOX_ARCHIVE_AFTER_SECONDS` 设为正值可在长时间暂停后清理已验证的本地缓存。远端检查点仍随会话过期。
+配置共享制品端点和桶。同一恢复池内，各 Worker 的 `OPENSANDBOX_RECOVERY_KEY_FILE` 都要指向密钥文件的绝对路径。各文件须包含相同的 64 个十六进制字符。文件须归 Worker 运行用户所有，且仅该用户可访问。镜像签名密钥和桶凭证不能代替恢复密钥。设置 `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=300` 可每五分钟请求一次恢复点，最短间隔 30 秒。采集时会短暂暂停会话，任务繁忙则延后。最多保留三个恢复点。将 `OPENSANDBOX_ARCHIVE_AFTER_SECONDS` 设为正值可在长时间暂停后清理已验证的本地缓存。远端检查点仍随会话过期。
 
 管理员可参照[恢复示例](../tests/recovery-points.mjs)采集恢复点、按 Unix 时间选择保留点或在排空 Worker 时迁移。迁移会暂停实例并在合格的新 Worker 上恢复，需要空闲容量、兼容资源和相同恢复域。外部挂载或依赖节点本地输入的会话不参与迁移。恢复会丢失所选时间点之后的更改。禁止重放结果未知的写入。PostgreSQL 租约限制并发归属，无法关闭失联主机。
 

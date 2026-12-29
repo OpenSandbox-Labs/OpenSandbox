@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) · [简体中文](README.zh-CN.md)
 
-Run these commands on the Linux host from the installed checkout. Examples use default loopback ports. Substitute your configured ports. Choose either [standalone gVisor](../quickstart.md) or [Compose](../compose.md) on these ports.
+For the [Compose release](../quickstart.md), run Docker commands from `/opt/opensandbox/current` on the Linux host with the deployment’s environment and Docker permissions. For [source installations](../deployment/README.md), use the checkout root. Substitute your configured ports for the loopback defaults. Only one installation can use those ports.
 
 ## 1. Console unreachable or create fails
 
@@ -18,7 +18,7 @@ sudo ss -ltnp | grep -E ':(18789|15432|16379|19000) '
 - If controlz fails over HTTP, inspect API, PostgreSQL and Redis below. If only readyz fails and controlz reports zero workers, restore the worker first.
 - Repeat both probes. Expect HTTP 200, status ready, postgres and redis up and workers above zero. This still leaves placement and actual execution to verify.
 
-## 2. Standalone installation stops or worker disappears
+## 2. Native installation stops or worker disappears
 
 ```bash
 uname -m
@@ -49,11 +49,13 @@ For the release, check `sudo systemctl status opensandbox-compose-worker.service
 sudo bash install.sh compose-worker
 ```
 
-Repeat section 1, run bash tests/compose.sh and then the [SDK example](../quickstart.md#run-the-sdk-example). For storage incidents retry the failed template or snapshot operation as well.
+Repeat section 1. Run `bash tests/compose.sh` from a matching source checkout if available, then run the [SDK example](../quickstart.md#run-the-sdk-example). For storage incidents retry the failed template or snapshot operation as well.
+
+If [signed image distribution](../distribution.md) is enabled, check the worker’s current report for the image digest and scope. A ready worker or a successful first command can still leave missing data. For a signature, digest or I/O error, verify the trusted public key and source objects before retrying. Keep verification enabled.
 
 ## 4. Ready but requests fail or stall
 
-Check [live diagnostics](../diagnostics.md) for an existing sandbox. Set OPENSANDBOX_URL, E2B_API_KEY and SID privately. Build the client as described there.
+Check [live diagnostics](../diagnostics.md) for an existing sandbox. Set OPENSANDBOX_URL, E2B_API_KEY and SID privately. Use a matching source checkout to build the client as described there.
 
 ```bash
 client/target/debug/opensandboxctl diagnostics "$SID" --count 3 --interval 2
@@ -82,4 +84,4 @@ See [session runtime](../implementation/runtime.md) and [backup and restore](../
 
 Open http://127.0.0.1:19090/targets on the host. For Compose check all four targets and the last scrape error. Restore the failed exporter or listener and verify the next scrape is up and metrics return. Missing data does not imply zero load.
 
-Record UTC time (date -u), revision (git rev-parse HEAD), deployment mode, failing operation, HTTP status, request ID, probe results and redacted log excerpts around the failure. Include the retest outcome. Remove tenant identifiers, destinations and payloads. Never attach .state, environment dumps, login links, headers, keys or raw logs.
+Record UTC time (`date -u`), the current release (`sudo opensandbox-release check`) or source revision (`git rev-parse HEAD`), deployment mode, failing operation, HTTP status, request ID, probe results and redacted log excerpts around the failure. Include the retest outcome. Remove tenant identifiers, destinations and payloads. Never attach .state, environment dumps, login links, headers, keys or raw logs.

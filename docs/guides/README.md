@@ -12,7 +12,7 @@ Start with [E2B](e2b.md) to run a command, then choose how your agent will use t
 
 ## Prepare the client
 
-From the repository root, run these commands in Bash on your client machine. Use Python 3.10+ or Node.js 22+. Complete [setup](../quickstart.md) first. Use HTTPS for remote hosts or forward the port over SSH. The workspace key needs metadata, lifecycle, file and execution permissions.
+From the repository root, run these commands in Bash on your client machine. Use Python 3.10+ or Node.js 22+. Complete [setup](../quickstart.md) first. Use HTTPS for remote hosts or forward the port over SSH. For SDK examples use a workspace key with metadata, lifecycle, file and execution permissions. The [MCP example](agents.md) uses a separate tool allowlist.
 
 ```bash
 export OPENSANDBOX_URL=http://127.0.0.1:18789

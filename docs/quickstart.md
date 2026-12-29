@@ -20,6 +20,7 @@ The installer starts the worker automatically and waits for readiness. Verify th
 
 ```bash
 sudo systemctl is-active opensandbox-compose-worker.service
+curl -fsS http://127.0.0.1:18790/readyz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
@@ -39,7 +40,7 @@ sudo opensandbox-release admin
 
 Open the full URL including the fragment. On a fresh installation enter the workspace owner’s email and workspace name. Save both credentials before continuing. They appear only once. The administrator token signs you into operations. Use the workspace API key for the SDK. Existing installations with business accounts skip setup.
 
-Five starting templates are `python` (Python 3.12), `node` (Node.js 22), `java` (OpenJDK 21), `go` (Go 1.22), `browser` (Chromium). The website Playground runs JavaScript locally in your browser. Use the SDK below to test the installed server.
+Available templates include `python` (Python 3.12), `node` (Node.js 22), `java` (OpenJDK 21), `go` (Go 1.22), `browser` (Chromium). The website Playground runs JavaScript locally in your browser. Use the SDK below to test the installed server.
 
 ## Run the SDK example
 
@@ -54,9 +55,11 @@ E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs
 unset E2B_API_KEY
 ```
 
-The [example](../tests/quickstart.mjs) writes three rows to a file, counts them with a shell command and stores a number in the interpreter. After pausing and reconnecting, it compares both results and prints `count=3`. It then releases the sandbox. The [SDK matrix](../protocol-support.json) lists the tested package versions and operation coverage.
+The [example](../tests/quickstart.mjs) writes three rows to a file, counts them with a shell command and stores a number in the interpreter. After pausing and reconnecting, it compares both results and prints `count=3`. It then releases the sandbox. The [compatibility matrix](../protocol-support.json) covers a separate baseline of `@e2b/code-interpreter@2.8.3` and `e2b@2.55.0`. This example uses newer clients and checks only the workflow above.
 
 ## Operate the host
+
+[Signed image distribution](distribution.md) is off by default. To share identical read-only image files across templates, configure a publisher and verify the worker’s Linux capabilities after the SDK example succeeds. Continue using the same template ID.
 
 Check the installed and latest versions, then inspect the worker logs.
 

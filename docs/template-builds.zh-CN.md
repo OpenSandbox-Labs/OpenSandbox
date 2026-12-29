@@ -2,7 +2,9 @@
 
 [返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](template-builds.md)
 
-管理员在安装好基础镜像和新版 guest 的 Linux 工程目录操作。构建机需要 buildctl、skopeo、umoci、patchelf、Syft、Grype、Cosign 2.x 和 jq。使用专属 rootless BuildKit，保留 OCI 进程隔离，按租户隔离构建节点及缓存。脚本检查 Unix socket 的属主，无法据此证明实际进程权限。部署者应另查宿主 UID、用户映射、挂载、网络和进程隔离。
+使用 `--isolated`，通过专用构建器构建完整的沙箱根文件系统并校验产物。此管理员命令会登记公共镜像别名。工作区私有镜像请使用工作区在线构建任务或 [Docker 镜像导入](docker-images.zh-CN.md)。向内置运行环境添加文件，见[受信本地构建](templates.zh-CN.md)。
+
+在安装好基础镜像和新版 Guest 的 Linux 工程目录以 root 操作。构建机需要 buildctl、skopeo、umoci、patchelf、Syft、Grype、Cosign 2.x 和 jq。使用专属 rootless BuildKit，保留 OCI 进程隔离，按租户隔离构建节点及缓存。脚本检查 Unix socket 的属主，无法据此证明实际进程权限。部署者应另查宿主 UID、用户映射、挂载、网络和进程隔离。
 
 ```bash
 export OPENSANDBOX_BUILDKIT_ADDR=unix:///run/user/1001/buildkit/buildkitd.sock
@@ -14,30 +16,34 @@ grype db status
 ./opensandbox template-build --isolated deploy/templates/python python-example linux/amd64
 ```
 
-私有仓库使用构建客户端的 Docker 凭据会话，按需指定 DOCKER_CONFIG。远程缓存可设置 OPENSANDBOX_BUILD_CACHE 为有读写权限的独立仓库标签。mode=max 导出中间层，禁止跨租户共享或把密钥写入构建层。在线任务使用独立空凭据目录和 --no-cache。签名密钥由构建客户端持有，使用绝对路径，密码由安全渠道注入 COSIGN_PASSWORD。勿把密钥放入构建上下文。
+管理员构建通过客户端的 Docker 凭据会话访问私有仓库，可按需设置 `DOCKER_CONFIG`。远程缓存可用 `OPENSANDBOX_BUILD_CACHE` 指向有读写权限的独立仓库标签。BuildKit 的 `mode=max` 会导出中间构建结果。按租户隔离这些缓存，禁止把密钥写入镜像。在线任务使用独立空凭据目录和 `--no-cache`。签名密钥放在构建上下文之外，使用绝对路径，通过安全渠道注入 `COSIGN_PASSWORD`。
 
 首次导入需要 curl 和 [Astral 的独立 CPython 发布包](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)。离线部署可预置 `.cache/cpython-3.12.16+20261215-<架构>-unknown-linux-gnu-install_only_stripped.tar.gz`，架构取 x86_64 或 aarch64。每次读取均校验脚本内固定的 SHA-256。只打包私有解释器库、标准库和实际链接依赖。
 
-构建输出单平台 OCI 目录。导入时保留原镜像层，加入 guest、私有动态加载器和 Python 运行库。镜像必须提供 /bin 目录或指向 usr/bin 的标准链接。沙箱保留 UID 1000 和只读根，允许镜像入口在 guest 内使用 Env、Entrypoint、Cmd 和 WorkingDir。直接执行 `./opensandbox template-import --rootfs SOURCE NAME` 时需主动设置 OPENSANDBOX_ATTEST=1 才会扫描验签。远端 SOURCE 使用仓库名加 @sha256 摘要。省略 --rootfs 保留旧版 /opt/imported 行为。--trust-context 仅供管理员信任的构建上下文使用。
+构建输出与本机 Guest 架构匹配的单平台 OCI 目录。导入时加入 Guest、私有动态加载器和 Python 运行库。镜像须保留 `/.opensandbox` 路径供平台使用，并提供 `/bin` 目录或指向 `usr/bin`、`/usr/bin` 的链接。沙箱使用 UID 1000 和只读根。Guest 读取镜像配置中的 `Env`、`Entrypoint`、`Cmd` 和 `WorkingDir`。
 
-隔离构建默认对注入后的镜像生成 SPDX JSON，Grype 命中 High 或 Critical 时阻止发布。通过后将 OCI 清单摘要与两份报告的 SHA-256 一起签名，验签成功才发布。证据保存在本机 `.cache/attestations/<镜像摘要>/<扫描编号>/`。使用本地公钥校验，未上传透明日志。此签名覆盖证据文件，未向 Registry 推送 OCI 签名。失败时临时报告随暂存目录清理。
+直接导入并执行扫描验签，请用 `OPENSANDBOX_ATTEST=1 ./opensandbox template-import --rootfs SOURCE NAME`。远端来源使用仓库名加 `@sha256:` 和摘要。省略 `--rootfs` 时，源镜像文件将放在 `/opt/imported` 下。
+
+隔离构建默认对注入后的镜像生成 SPDX JSON，Grype 命中 High 或 Critical 时阻止发布。通过后将 OCI 清单摘要与两份报告的 SHA-256 一起签名，验签成功才发布。证据保存在本机 `.cache/attestations/<镜像摘要>/<扫描编号>/`。使用本地公钥校验，未上传透明日志。不会向 Registry 推送 OCI 签名。扫描或验签失败时，临时报告随暂存目录清理。
+
+**构建验签与镜像分发使用不同的密钥。** Cosign 为扫描证据签名。可选的 [v2 签名分发](distribution.zh-CN.md)使用 Ed25519 绑定运行镜像摘要、共享域及只读镜像数据。配置签名发布机后，管理员构建使用 `public` 域，工作区在线构建使用所属工作区的域。只有同一域内内容相同的文件才可能[共享](implementation/distribution.zh-CN.md)。扫描通过无法说明 Worker 的缓存状态。
 
 ## 复测
 
-在测试工程执行下列脚本。两者使用临时测试密钥和已更新的本地漏洞库，构建上下文不依赖远程基础镜像。第二项需要能编译静态程序的 cc、unshare 和 chroot，成功后保留内容寻址缓存和证据，删除临时别名。
+在测试工程执行下列脚本。两者使用临时测试密钥和已更新的本地漏洞库，构建上下文不依赖远程基础镜像。第二项需要能编译静态程序的 cc、unshare 和 chroot，成功后保留镜像和证据，删除临时别名。
 
 ```bash
 bash tests/template-attest.sh
 bash tests/template-isolated.sh
 ```
 
-2026-12-25 在独立 Linux amd64 临时目录实测。工具包从各项目官方 GitHub Releases 下载并与 Release API 提供的 SHA-256 核对。BuildKit v0.35.2 运行于独立用户、挂载及网络命名空间，内部 UID 0 映射到宿主 UID 100000，使用 native 快照和 OCI sandbox 进程模式。Syft v1.58.0、Grype v0.124.0、Cosign v2.6.1，漏洞库 v6.1.11 构建于 2026-12-24 06:22 UTC。
+下表记录 2026-12-25 在独立 Linux amd64 临时目录中的实测结果。请按当前构建版本和漏洞库重新验证。工具包从各项目官方 GitHub Releases 下载并与 Release API 提供的 SHA-256 核对。BuildKit v0.35.2 运行于独立用户、挂载及网络命名空间，内部 UID 0 映射到宿主 UID 100000，使用 native 快照和 OCI sandbox 进程模式。Syft v1.58.0、Grype v0.124.0、Cosign v2.6.1，漏洞库 v6.1.11 构建于 2026-12-24 06:22 UTC。
 
 | 验证项 | 结果 | 实际边界 |
 | --- | --- | --- |
 | Dockerfile COPY、RUN、OCI 导出 | 通过 | 构建中未见 Docker socket 和签名路径变量。未连接私库或远程缓存 |
 | 缺失 BuildKit socket | 通过 | 拒绝构建，未生成别名 |
-| 干净 scratch 文件层 | 通过 | Syft 生成 SPDX，Grype 零匹配，Cosign 验签通过，改写证据后拒绝 |
+| 干净 scratch 镜像 | 通过 | Syft 生成 SPDX，Grype 零匹配，Cosign 验签通过，改写证据后拒绝 |
 | 初测，宿主 BusyBox 和旧 Python | 失败 | Grype 达到拒绝阈值，未发布别名。独立复查相同构建配方的 SBOM 匹配 BusyBox 1.36.1（1 条）、Python 3.12.3（25 条）和 systemd 255.4-1ubuntu8.18（1 条），发行版补丁回补状态尚未核实 |
 | 复测，静态探针与最小 guest | 通过 | rootless 构建、扫描、验签、别名发布、证据篡改拒绝均通过。以 UID 1000 启动 guest，实际执行 Python 3.12.16，成功导入 ssl、sqlite3、hashlib |
 | 官方模板、私库认证和远程缓存 | 未验证 | deploy/templates 的十个目录是构建配方，未逐个构建和验收 |
@@ -52,4 +58,4 @@ Grype 未匹配到 High 或 Critical，匹配 Medium 28 条、Low 2 条、Neglig
 
 在已配置专用工具、签名密钥和漏洞数据库的测试工程中，将 OPENSANDBOX_BUILD_BASE 指向按 SHA-256 固定的受信镜像。镜像需提供 /bin/sh、/bin/bash 和 grep。执行 `bash tests/template-gvisor.sh`。脚本对接在线任务使用的 deploy/template-online.sh，按私有构建导入，不生成全局别名。测试为 runsc 创建独立状态目录，退出时删除客体和目录。测试主机需有 .cache/runsc 和基础 guest。计算资源由测试主机提供，该脚本不验证 cgroup 限额。
 
-2026-12-25 实测通过。BuildKit 从专用网络命名空间内的临时 Registry 按摘要拉取镜像，执行 COPY、WORKDIR 和断网 RUN。最终镜像 `sha256:191ff0a46821f223ea497efb54ec44905c469c7975bd43dd1a67568f4768ccd5` 通过扫描与本地公钥验签，并以只读根在 runsc release-20260810.0 的 systrap 模式启动。UID 1000 通过 grep 校验 /app/hello.txt，guest RPC 成功执行 Python 3.12.16 并导入 ssl 和 sqlite3。此项未验证私库凭据、远程缓存，控制面排队和工作区隔离由 tests/template-online.mjs 另测。
+2026-12-25 的联测通过。BuildKit 从专用网络命名空间内的临时 Registry 按摘要拉取镜像，执行 COPY、WORKDIR 和断网 RUN。最终镜像 `sha256:191ff0a46821f223ea497efb54ec44905c469c7975bd43dd1a67568f4768ccd5` 通过扫描与本地公钥验签，并以只读根在 runsc release-20260810.0 的 systrap 模式启动。UID 1000 通过 grep 校验 /app/hello.txt，guest RPC 成功执行 Python 3.12.16 并导入 ssl 和 sqlite3。此项未验证私库凭据、远程缓存，控制面排队和工作区隔离由 tests/template-online.mjs 另测。

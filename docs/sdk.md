@@ -9,7 +9,7 @@ cargo add opensandbox-sdk
 cargo add tokio --features rt,macros
 ```
 
-v1.3.0 adds `s.git().clone(url, "repo").await?` for sandboxes with outbound access. See [native Git and credential rules](../sdk/README.md).
+Use `s.git().clone(url, "repo").await?` in a sandbox with outbound access to the repository. See [native Git and credential rules](../sdk/README.md).
 
 Set `OPENSANDBOX_URL` to the API origin, for example `http://127.0.0.1:18789`. Use HTTPS outside loopback. Supply `E2B_API_KEY` through your secret manager and optionally set `OPENSANDBOX_CA_CERT` to a PEM certificate bundle.
 

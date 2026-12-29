@@ -1,20 +1,26 @@
 # 按需分发签名镜像
 
-[技术文档](README.zh-CN.md) · [English](distribution.md) · [文件共享与按需读取原理](implementation/distribution.zh-CN.md) · [复现多机测试](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/tests/distribution/README.zh-CN.md) · [原始数据](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/docs/benchmarks/distribution-v2.0.0.json)
+[技术文档](README.zh-CN.md) · [English](distribution.md) · [文件共享与按需读取原理](implementation/distribution.zh-CN.md) · [复现多机测试](../tests/distribution/README.zh-CN.md) · [v2.0.0 原始样本](benchmarks/distribution-v2.0.0.json)
 
-假设编程 Agent 每次都要启动 Python，只有部分任务会加载大型数值库。冷节点可以先读解释器，稍后再取库文件。网络慢时首次读仍可能阻塞，突发流量前可预热。v2 默认关闭此功能，E2B 客户端继续使用模板 ID。
+**v2 签名分发默认关闭。** 启用后，同一共享域内的不同模板可复用内容相同的只读文件，沙箱也可以在镜像尚未下载完成时启动。E2B 客户端继续使用模板 ID。默认 OCI 路径和独立共享盘镜像见 [Worker 如何加载模板镜像](lazy.zh-CN.md)。
 
-## 从 v1.9 升级
+例如，编程 Agent 可以先启动 Python。如果后台尚未补齐大型数值库，首次导入时再取缺少的数据块。网络慢时首次读取可能阻塞。若对延迟敏感，可在突发流量前预热，等缓存补齐后再接入流量。
 
-先排空资源池，备份数据库、密钥和对象存储，再将管控与 Worker 升到同一版本。第一次启动保持分发关闭，用已有模板跑通创建和执行。随后只启用一台发布机和一个测试池，按下文发布已有 OCI 摘要并预热。旧镜像仍可走 OCI 路径。保留原始 OCI 数据，用同一模板验证重启、回退，再逐步扩大范围。
+发布机用 ComposeFS 保存各模板的文件名和属性，用不可变的 EROFS 包存放文件内容。私有镜像按工作区 ID 划分共享域，公共镜像使用独立的域。工作盘、挂载卷、快照和[会话检查点](implementation/runtime.zh-CN.md)都在此缓存之外。
 
-E2B 代码继续使用原有模板 ID。使用原生 Go SDK 时，依赖和代码中的导入路径都需改为 `github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2`。详见 [SDK 安装](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/main/sdk/README.zh-CN.md)。
+## 升级已有资源池
+
+先排空资源池，备份数据库、密钥和对象存储，再将管控与 Worker 升到同一版本。第一次启动保持分发关闭，用已有模板跑通创建和执行。随后只启用一台发布机和一个测试池，按下文从已校验的 OCI 布局发布选定的运行镜像，再预热。保留完整 OCI 镜像用于兼容和回退，用同一模板验证重启、回退，再逐步扩大范围。
+
+如果使用挂载到 `/app` 和可选的 `/deps` 的已审批应用包，先核对每个工作区都有完整归档或签名视图。只有已交付的会话恢复时缺少当前私有副本，Worker 才能校验并只读使用旧本机缓存。新建实例、快照克隆和预热都需要当前授权和已校验副本。缺少归档时，先在获批的导入节点重新导入，再测试新建。
+
+从 v1.9 升级时，E2B 代码继续使用原有模板 ID。使用原生 Go SDK 时，依赖和代码中的导入路径都需改为 `github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2`。详见 [SDK 安装](../sdk/README.zh-CN.md)。
 
 ## 先用一个模板验证
 
-1. 请管理员按下文启用发布机和一个 Worker。在发布机上[导入 Docker 镜像](docker-images.zh-CN.md)。已配置 CLI 时可运行下方命令。等到 ready，保存 templateID 和 imageDigest。注入运行组件后，摘要可能与仓库源镜像不同。
-2. 在 [E2B 客户端](guides/e2b.zh-CN.md)中使用 templateID。依次执行 `python --version` 和 `python -c "import ssl; print(ssl.OPENSSL_VERSION)"`。记录沙箱 ID、首次成功输出时间及资源池。删除沙箱后在同一节点重新创建并比较，保持构建版本和预热池配置一致。
-3. 在 **镜像缓存** 中核对摘要和资源池，请运维比较节点前后的缓存字节。节点就绪无法证明命中缓存或下载完成。预热镜像也不会预留运行中的沙箱。
+1. 按下文配置发布机和一个 Worker。测试期间，给测试池的其他 Worker 设置 `OPENSANDBOX_IMAGE_IMPORT=0` 并重启，让发布机独自领取 [Docker 镜像导入](docker-images.zh-CN.md)任务。为 CLI 设置 `OPENSANDBOX_URL`，安全注入 `E2B_API_KEY`。执行下方命令，等状态变为 `ready`。在**沙箱模板 → Docker 镜像 → 导入记录**中打开任务详情，保存 `templateID` 和 `imageDigest`。注入 Guest 后，运行镜像摘要可能与仓库源镜像不同。
+2. 在 [E2B 客户端](guides/e2b.zh-CN.md)中使用 `templateID`。依次执行 `/usr/local/bin/python --version` 和 `/usr/local/bin/python -c "import ssl; print(ssl.OPENSSL_VERSION)"`。记录沙箱 ID、首次验证输出成功的耗时及资源池。删除沙箱后在同一节点重新创建并比较，保持构建版本和预热池配置一致。
+3. 请运维在管理台的**镜像分发 → 模板镜像**中核对共享域、摘要和节点，比较每次运行前后的缓存进度。导入试跑可能已经预热发布机。测冷读时请另选没有本地副本的 Worker。预热镜像不会预留运行中的沙箱。
 
 ```bash
 opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":512}' --wait
@@ -28,7 +34,7 @@ opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":51
 
 在宿主机使用 root 终端。安装程序需要访问 apt，缺少 mkcomposefs 时会下载 ComposeFS 源码。脚本配置 NBD（256 个设备、max_part=0）、loop、dm-clone、dm-verity、EROFS 和 OverlayFS。内核须支持 OverlayFS 纯数据下层、metacopy 和 redirect_dir。脚本检查模块、工具及 nbdkit 的 curl 插件，还需要实际挂载镜像验证这些选项。
 
-使用支持 fallocate、硬链接和直接 I/O 的本地文件系统。缓存目录使用绝对路径，归 Worker 运行用户所有，权限设为 0700。冷节点首次读取前就要为**每个去重后的缺失包预留完整包长，另加每个克隆位图 16 MiB**。还要留出校验树、元数据、日志、守护进程缓存和沙箱写盘空间。发布机另需 OCI 布局、临时解包和生成包的空间。例如缺两个各 1 GiB 的包，其他开销之外至少预留 2 GiB 加 32 MiB。按需读取可以减少启动前的传输量，磁盘仍要预留。
+使用支持 fallocate、硬链接和直接 I/O 的本地文件系统。缓存目录使用不含逗号、冒号、反斜杠或换行符的绝对路径，归 Worker 运行用户所有，权限设为 0700。冷节点首次读取前就要为**每个去重后的缺失包预留完整包长，另加每个克隆位图 16 MiB**。还要留出校验树、元数据、日志、守护进程缓存和沙箱写盘空间。发布机另需为每个完整 OCI 布局、临时解包和生成包预留空间。例如缺两个各 1 GiB 的包，其他开销之外至少预留 2 GiB 加 32 MiB。按需读取可以减少启动前的传输量，磁盘仍要预留。
 
 启用 Dragonfly 后要计入临时副本。分片与正在补齐的本地包可能同时占盘，峰值接近两份。普通 Worker 的代理每 15 秒检查一次，任务闲置 90 秒后可回收，持续读写会延长保留时间。独立种子每 60 秒检查一次，保留 6 小时。守护进程各设 20 GB 阈值，不能当作预留的空闲空间。管理台的镜像清理只释放 Worker 管理的无引用包，代理缓存独立回收。可用下列命令在 Worker 上核对实际大小，避免把设备目录和只读包之间的硬链接重复计费。
 
@@ -69,7 +75,7 @@ curl -fsS http://127.0.0.1:18789/readyz
 
 快速安装的发行版保留默认 MinIO 端点，SSH 流程会将其转发到远端 Worker 的 39000 端口。独立配置源站时，两端设置 OPENSANDBOX_ARTIFACT_ENDPOINT 为不含桶路径的 HTTPS 服务地址，OPENSANDBOX_ARTIFACT_BUCKET 为同一个系统桶。通过 OPENSANDBOX_CONFIG_DIR 或状态目录中的 artifact-access 和 artifact-secret 提供服务凭据。确认发布端能写入，Range GET 返回 206 且 Content-Range 和长度正确。禁止租户访问系统桶。
 
-手工配置验证节点时执行 `bash deploy/distribution.sh install`，通过可信渠道只传 distribution.pub，比对公钥指纹，设置分发目录和公钥变量，省略签名变量。打包安装会自动安装依赖、配置随包公钥。无需互传时可直接跳至安装。
+手工配置验证节点时执行 `bash deploy/distribution.sh install`，通过可信渠道只传 `distribution.pub`，比对公钥指纹，设置分发目录和公钥变量。省略签名变量，并确认默认私钥路径下没有私钥。打包安装会自动安装依赖、配置随包公钥。无需互传时可直接跳至安装。
 
 ### 可选的节点互传
 
@@ -129,7 +135,7 @@ export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:${OPENSANDBOX_ARTIFACT_POR
 export OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 ```
 
-在发布机服务工作目录使用 root 终端，加载服务相同的环境。TEAM_ID 填准确的工作区 ID，IMAGE 填导入结果 imageDigest（64 位小写十六进制，去除 sha256:）。BIN 指向实际编译的 Rust 程序。若镜像在启用前已导入，可从 .cache/oci 中已验证的 OCI 布局显式发布，需要 umoci。
+已配置签名的发布机处理工作区导入时可以自动发布。若镜像在启用前已导入，可在发布机服务工作目录用已编译的 Rust 程序显式发布。确认 `umoci` 可用且 `.cache/oci/$IMAGE` 中有完整布局。`TEAM_ID` 填镜像所属工作区的准确 ID，`IMAGE` 填导入结果 `imageDigest` 的 64 位小写十六进制值，去掉 `sha256:` 前缀。下方命令计算共享域时不在 ID 后添加换行。
 
 ```bash
 BIN=./target/debug/opensandbox
@@ -139,9 +145,11 @@ SCOPE=$(printf %s "${TEAM_ID:?}" | sha256sum | cut -d' ' -f1)
 "$BIN" distribution status
 ```
 
-在目标节点用本机配置重复 verify 和 status。verify 验证签名清单、元数据和哈希树，无需下载所有包。public 仅用于管理员批准共享的镜像，严禁用它重新发布私有镜像。工作区哈希用于隔离缓存，无法防御不可信的宿主机管理员。
+在目标节点用本机配置重复 `verify` 和 `status`。前者验证签名清单、元数据和哈希树，无需下载所有包。后者列出本地签名清单。两者都无法证明节点已经挂载镜像或下载了全部数据。
 
-在打包安装的验证节点上设置相同的 SCOPE 和 IMAGE。保持 SSH 隧道可用，在 root 终端执行以下检查。v2 清单以可信公钥验证范围、镜像、元数据、包长度、摘要和根哈希。公钥要独立于制品桶分发。
+`public` 仅用于管理员批准共享的镜像，严禁用它重新发布私有镜像。服务端负责工作区访问控制。共享域哈希用于隔离缓存，无法防御不可信的宿主机管理员。
+
+在打包安装的验证节点上设置相同的 SCOPE 和 IMAGE。保持 SSH 隧道可用，在 root 终端执行以下检查。Worker 使用可信公钥验证 v2 清单中的共享域、镜像、元数据摘要、包长度、摘要和根哈希。公钥要独立于制品桶分发。
 
 ```bash
 cd /opt/opensandbox-worker
@@ -156,7 +164,7 @@ export OPENSANDBOX_STATE="$PWD/.state"
 
 ## 管理资源池
 
-打开管理台 **镜像分发**（`/admin/distribution`）。admin 和 ops 可查看，仅 admin 可修改。选择目标节点，按范围和镜像摘要预热，在最近命令中核对命令 ID。queued 表示已受理。预热成功表示挂载已准备好，等 cachedBytes 达到 bytes 后再验证能否脱离源站。
+打开管理台 **镜像分发**（`/admin/distribution`）。admin 和 ops 可查看，仅 admin 可修改。选择目标节点，按共享域和镜像摘要预热，在**分发任务**中核对命令 ID。`queued` 表示已受理。预热成功表示挂载已准备好。等最新上报中 `cachedBytes == bytes`，并核对 `stats.errors` 后，再验证能否脱离源站。
 
 脚本使用 HTTPS 管控地址 BASE 和短期管理员会话 SESSION，关闭 shell 跟踪。安装 jq，从首次响应选择 NODE 和 POOL。最后一次请求保留池内其他字段，将后台比例设为 20，修改前保存并检查原策略。
 
@@ -169,12 +177,16 @@ api "$url" | jq '{pools,nodes,commands}'
 body=$(jq -nc --arg image "${IMAGE:?}" --arg scope "${SCOPE:?}" '{action:"preheat",$image,$scope}')
 api "$url/nodes/${NODE:?}" -d "$body"
 api "$url" | jq '.commands'
+api "$url" | jq --arg node "$NODE" --arg scope "$SCOPE" --arg image "$IMAGE" '
+  .nodes[] | select(.id == $node) | .stats.images[]?
+  | select(.scope == $scope and .image == $image)
+  | {image, scope, cachedBytes, bytes, sharedBytes, addedBytes, packIds}'
 policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) | .policy') &&
   api -X PUT "$url/pools/$POOL" -d "$(jq '.backgroundPercent=20' <<<"$policy")"
 ```
 
 - POST 仅传 action 为 `stop` 或 `resume`，可持久暂停或恢复后台下载，前台仍可能读取缺失块。`clean` 同时带 image 和 scope 可定向清理，省略两者会请求清理全节点。先排空会话，仍被引用的共享包会保留。
-- PUT 会保存完整策略。即使只调整一个字段，也会取代自动选择。若禁止共享，应在加入节点前明确保存 p2p 和 uploads 均为 false。
+- PUT 会保存完整策略。即使只调整一个字段，也会取代自动选择。若禁止节点互传，应在加入节点前将 `p2p` 和 `uploads` 均设为 `false` 并保存。本机的文件复用仍然生效。
 
 ### 节点何时互传
 
@@ -182,7 +194,7 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 
 缺失数据先查已验证的本机内容，再轮换尝试授权对端。不同窗口可使用不同来源。maxSources 默认 4，允许 1–16，每个窗口最多依次尝试 16 个直连来源。之后仅公共包可尝试 Dragonfly，私有包绕过其缓存。最后由默认开启的 originFallback 控制是否向源站发起 Range 请求。关闭后缺块可能读失败，清单和元数据仍可能访问源站。
 
-直连来源须上报同一范围内已经完整校验的包。请求绑定双方 Worker 实例、签名清单、路径、范围和时间戳。保持时钟偏差在 15 秒内。策略超过 45 秒未刷新，Worker 停止对等传输。回源仍依赖上次的回退配置、PostgreSQL 和对象存储。
+直连互传和公共包代理都要求配置 Worker 代理与专用隧道。直连来源须上报同一共享域内已经完整校验的包，双方还需持有引用该包的同一份签名清单。请求绑定双方 Worker 实例、签名清单、路径、字节范围和时间戳。保持时钟偏差在 15 秒内。策略超过 45 秒未刷新，Worker 停止对等传输。回源仍依赖上次的回退配置、PostgreSQL 和对象存储。
 
 ### 哪些读取优先？
 
@@ -192,7 +204,7 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 | --- | --- | --- |
 | P0 | 运行中沙箱等待数据 | call、connect、browser、pause、snapshot 活跃时，后台回填按四分之一预算运行，暂缓新热点预读和主动复制。 |
 | P1 | 新沙箱启动 | start 期间后台回填按一半预算运行，若同时有 P0 则按 P0。两类前台读取均绕过回填队列，有直连来源时优先使用 256 KiB 窗口。 |
-| P2 | 历史启动热点文件 | 按范围和镜像在进程内采样，尽力向内核建议预读。最多 64 个文件，每个 1 MiB，总计 8 MiB。OPENSANDBOX_IMAGE_PREFETCH=0 可关闭。 |
+| P2 | 历史启动热点文件 | 按共享域和镜像在进程内采样，尽力向内核建议预读。最多 64 个文件，每个 1 MiB，总计 8 MiB。OPENSANDBOX_IMAGE_PREFETCH=0 可关闭。 |
 | P3 | 后台补齐整包 | 单条限速队列轮流处理各包，每步最多并发读取四个 256 KiB 块。校验和本地切换完成后才共享。 |
 | P4 | 预计即将使用的其他模板 | 由缓存规则选择副本。活跃启动、命令和资源压力会暂缓新的主动复制任务，已开始的传输可能继续。没有预测 Agent 下一次使用哪个模板的模型。 |
 
@@ -207,14 +219,14 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 
 ## 读取链路与故障恢复
 
-发布机通过 ComposeFS 元数据将文件路径关联到内容哈希，在同一范围复用已有包，将新增内容写入只读 EROFS 包。在 `distribution/v2/<scope>/` 下先上传对象，最后发布签名清单。OverlayFS 把元数据和包内容关联起来，dm-verity 按签名中的根哈希校验块。dm-clone 从只读 NBD 源向本机复制缺失区域。Worker 通过回环地址处理 Range 请求，可在后台补齐剩余数据。沙箱写入仍相互隔离。
+发布机通过 ComposeFS 元数据将文件路径关联到内容哈希，在同一共享域复用已有包，将新增内容写入只读 EROFS 包。在 `distribution/v2/<scope>/` 下先上传对象，最后发布签名清单。OverlayFS 把元数据和包内容关联起来，dm-verity 按签名中的根哈希校验块。dm-clone 从只读 NBD 源向本机复制缺失区域。Worker 通过回环地址处理 Range 请求，可在后台补齐剩余数据。沙箱写入仍相互隔离。
 
 ### 验证增量构建
 
-在同一发布机、同一范围只改一个文件并发布第二版。让同一节点保留两版，比较 images[].packIds。复用要求本地数据包、索引和哈希树仍可校验。文件内容改变会产生新对象。未变对象可复用整个旧包，即使包中有些字节已不再需要。构建器以 2 GiB 为目标分组，单个超大文件可独占一个包。为满足 256 包上限，可能重新合并复用收益较小的对象。
+在同一发布机、同一共享域只改一个文件并发布第二版。让同一节点保留两版，比较 `nodes[].stats.images[].packIds`，详见[清单对比示例](implementation/distribution.zh-CN.md)。复用要求发布机上的数据包、索引和哈希树仍可校验。即使只改一个字节，整个文件的内容摘要也会变化。未变对象可复用整个旧包，即使包中有些字节已不再需要。构建器以 2 GiB 为目标分组，单个超大文件可独占一个包。为满足 256 包上限，可能重新合并复用收益较小的对象。
 
 - sharedBytes 统计多个本地清单引用的整包字节。addedBytes 统计当前未共享的包字节。要计算从 A 到 B 的增量，用两份清单求出仅 B 引用的包 ID，再按清单中的包大小求和。
-- rawBytes 按包引用累计，uniqueBytes 在各自范围内去重，physicalBytes 统计已回填字节，allocatedBytes 根据包数据占用的磁盘块估算。元数据、哈希树和守护进程缓存另占空间。
+- rawBytes 按包引用累计，uniqueBytes 在各自范围内去重，physicalBytes 统计已回填字节，allocatedBytes 根据包数据占用的磁盘块估算。每个镜像的 OCI 布局、元数据、哈希树和守护进程缓存都不计入这些指标。
 - queue 统计未完成包数。最终校验时 cachedBytes 可能比 bytes 少 4096。等待两者相等并在 stats.packs 核对包 ID。hotBytes 统计内核接受的预读建议字节，hotCachedBytes 仅在完整缓存时计入这部分字节，两者都不能证明热点仍驻留内存。
 - mountMs 记录挂载准备时间，coldMs 和 warmMs 是按进程内历史区分的 Worker 启动样本。客户端首次有效输出耗时单独记录。
 
@@ -230,7 +242,7 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 | downloadBytes / uploadBytes | 新填充的读窗口 / 直连上传字节。uploadBps、downloadBps 单位为字节每秒。排查重试时查看 peerStats、windowHits、windowMisses、invalidBlocks。 |
 | hydrationBytes | 后台复制写入量，重复写入可能再次计数。进度看 cachedBytes。 |
 
-验证节点互传时，先让 A 完整缓存一个包并等到上报。选择缺该包的 B，在同一范围使用相同镜像。记录计数，执行预热和示例，比较 B 的 peerBytes 和 A 的 uploadBytes 增量。增量为零可能是本地复用、对端不符合条件或发生回退。验证源站离线要补齐所需的全部包，若重启宿主机还需补齐启动镜像。
+验证节点互传时，先让 A 完整缓存一个包并等到上报。选择缺该包的 B，在同一共享域使用相同镜像。记录计数，执行预热和示例，比较 B 的 peerBytes 和 A 的 uploadBytes 增量。增量为零可能是本地复用、对端不符合条件或发生回退。验证源站离线要补齐所需的全部包，若重启宿主机还需补齐启动镜像。
 
 ### 演练源站离线
 
@@ -238,13 +250,12 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 
 在隔离节点上确认签名清单、元数据、哈希树和全部所需包都已在本地。验证镜像并等待缓存完整。保持管控服务可用，隔离镜像源站和对端，新建沙箱重复 Python 测试。该实验只覆盖所选镜像，其他模板、导入、检查点和外部依赖仍可能需要联网。
 
-重启后 Worker 根据本地签名清单重新注册来源，并按持久化位图续传。status 中有记录仅能确认本地清单存在。索引缺失（HTTP 404）可回退到 OCI。验签失败、范围或摘要不符及源站请求异常会报错，应恢复可信公钥和匹配的制品后重试。
+重启后 Worker 根据本地签名清单重新注册来源，并按持久化位图续传。status 中有记录仅能确认本地清单存在。本地没有匹配清单，且工作区和公共域索引均缺失（HTTP 404）时，可使用[常规加载路径](lazy.zh-CN.md)。验签失败、范围或摘要不符及源站请求异常会报错，应恢复可信公钥和匹配的制品后重试。
 
 ### 故障定位
 
-- **磁盘不足**。先暂停后台任务并停止新调度。检查缓存所在文件系统的剩余空间和 inode。新包预留失败会回收本包新申请的文件，保留已有有效断点。容量压力下每轮最多尝试回收一个无引用镜像，跳过近 120 秒修改过的清单，保护默认和桌面镜像。手动清理可能删除闲置默认镜像，应优先按范围和摘要定向清理。活跃会话、共享包和并发挂载可能阻止空间释放。
+- **磁盘不足**。先暂停后台任务并停止新调度。检查缓存所在文件系统的剩余空间和 inode。新包预留失败会回收本包新申请的文件，保留已有有效断点。容量压力下每轮最多尝试回收一个无引用镜像，跳过近 120 秒修改过的清单，保护默认和桌面镜像。手动清理可能删除闲置默认镜像，应优先按共享域和摘要定向清理。活跃会话、共享包和并发挂载可能阻止空间释放。
 - **克隆进度停滞**。检查 `dmsetup status`、`journalctl -k` 和 Worker 日志。巡检可尝试重新连接断开的 NBD 只读源。无空闲 NBD 设备时清理未使用镜像或扩容。禁止强制断开、删除位图或在线卸载模块。若持续报损坏，排空节点，恢复可信内容后重试。
-
-- **意外走 OCI**。检查服务环境、签名索引及安装脚本 check 结果。未启用、内核能力不足或无清单时可走[原有 OCI 路径](lazy.zh-CN.md)。缺少 /dev/nbd255 时安装后安排重启，禁止在线卸载在用设备。
+- **意外走 OCI**。检查服务环境、签名索引及安装脚本 check 结果。未启用、宿主机能力预检未通过或无清单时，可走[常规加载路径](lazy.zh-CN.md)。选中签名镜像后，若挂载失败，准备过程会中止。缺少 /dev/nbd255 时安装后安排重启，禁止在线卸载在用设备。
 - **签名或读取错误**。隔离节点，核对公钥指纹、范围与摘要。检查源站对象和内核日志。恢复可信对象后清理未使用的副本并重新预热，禁止绕过校验或手动删除挂载中的文件。
 - **读取变慢或停滞**。检查上报时间、队列、剩余磁盘、WireGuard 握手、dfdaemon 和源站 Range 访问。比较 peerBytes（直连）、originBytes 和 dragonflyBytes 的增量。代理字节包含缓存流量，不能据此判定命中远端节点。重启后用 status 和新沙箱的真实命令确认恢复。回退时先排空，取消分发目录和代理变量，重启并验证 OCI 可读后再恢复调度。

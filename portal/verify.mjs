@@ -45,20 +45,21 @@ for (const lang of ['root', 'zh']) {
 console.log(
   'Verified ' + pages.length + ' pages and ' + targets.size + ' local targets',
 )
-// 侧栏是两种语言共用的产品目录，逐条检查最终生成的目标与片段。
+// 官网正文也会直达文档章节。侧栏和站外入口都要核对构建后的文件及片段。
+function verifyTarget(link) {
+  const [url, fragment] = link.split('#')
+  const file = url.endsWith('/') ? url + 'index.html' : url
+  assert.ok(fs.existsSync(file), 'Missing target: ' + link)
+  if (fragment)
+    assert.ok(
+      fs.readFileSync(file, 'utf8').includes('id="' + fragment + '"'),
+      'Missing section ' + link,
+    )
+}
 const navigation = JSON.parse(fs.readFileSync('../navigation.json', 'utf8'))
 for (const groups of Object.values(navigation)) {
   for (const { items } of groups) {
-    for (const { link } of items) {
-      const [url, fragment] = link.slice(1).split('#')
-      const file = url.endsWith('/') ? url + 'index.html' : url
-      const body = fs.readFileSync(file, 'utf8')
-      if (fragment)
-        assert.ok(
-          body.includes('id="' + fragment + '"'),
-          'Missing section ' + link,
-        )
-    }
+    for (const { link } of items) verifyTarget(link.slice(1))
   }
 }
 // 同一份手册按章节拆页，编辑链接仍须指向对应语言的原始文件。
@@ -81,7 +82,9 @@ for (const [name, ids] of Object.entries(sections)) {
 
 // 官网特性卡必须直达双语技术章节，避免页面存在但链接落在教程或页首。
 const home = fs.readFileSync('../../../site/index.html', 'utf8')
-assert.ok(home.includes('src="./docs/overview.svg"') && fs.existsSync('overview.svg'))
+assert.ok(home.includes('src="./docs/overview.svg"'))
+for (const [, link] of home.matchAll(/(?:href|src)="\.\/docs\/([^"]+)"/g))
+  verifyTarget(link)
 const cards = [...home.matchAll(/<article>.*?<h3><a href="\.\/docs\/([^"]+)"/g)]
 assert.equal(cards.length, 9)
 const targetsByName = new Set()
@@ -89,10 +92,7 @@ for (const [, link] of cards) {
   const [path, id] = link.split('#')
   assert.match(id, /^topic-/)
   assert.doesNotMatch(path, /^(manual|guides)\//)
-  for (const prefix of ['', 'zh/']) {
-    const html = fs.readFileSync(prefix + path + (path.endsWith('/') ? 'index.html' : ''), 'utf8')
-    assert.ok(html.includes('id="' + id + '"'), prefix + link)
-  }
+  verifyTarget('zh/' + link)
   targetsByName.add(link)
 }
 assert.equal(targetsByName.size, cards.length)

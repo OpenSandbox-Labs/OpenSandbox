@@ -2,11 +2,13 @@
 
 [文档中心](README.zh-CN.md) · [English](docker-images.md)
 
-已有 Linux 镜像时，可在 v1.5 及以上版本直接导入，生成工作区模板。如果手上只有源文件，请参阅[从 Dockerfile 构建](templates.zh-CN.md)。沙箱使用 gVisor，以 UID 1000 运行，根文件系统只读。镜像需要能在没有特权、Docker 套接字和宿主机设备的条件下启动。
+从镜像仓库或本地 `docker save` 归档导入 Linux 镜像，创建**工作区私有模板**。沙箱使用 gVisor，以 UID 1000 运行，根文件系统只读。镜像需要能在没有特权、Docker 套接字和宿主机设备的条件下启动。请为运行环境预留 `/.opensandbox` 路径，并提供 `/bin` 目录或指向 `usr/bin`、`/usr/bin` 的链接。
+
+管理员从源文件制作镜像，见[从 Dockerfile 构建](templates.zh-CN.md)。使用默认策略试用公开仓库镜像，可直接跳到[创建模板](#创建模板)。
 
 ## 配置导入策略
 
-从 v1.5.1 起，管理员可在管理控制台设置全局导入策略，或选择工作区覆盖部分字段。默认配置如下。
+管理员可在管理控制台设置全局导入策略，或选择工作区覆盖部分字段。下方列出默认配置。
 
 ```json
 {
@@ -24,7 +26,7 @@
 
 在[用 Compose 部署](quickstart.zh-CN.md)的主机上确认 Worker 已安装 `skopeo`、`umoci`、`patchelf`、`bubblewrap` 和 `curl`。设置 `OPENSANDBOX_IMAGE_IMPORT=0` 可强制该 Worker 退出导入，即使策略允许也不会执行。`OPENSANDBOX_REGISTRIES` 提供策略未指定仓库时的默认列表，多项用英文逗号分隔。修改环境变量后重启对应服务。
 
-使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入 `registries`，可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，能访问认证服务和镜像层下载地址。等下一次心跳后，用完整权限的工作区密钥请求 `GET /template-imports`，检查 `enabled`、`registries` 和 `policy`。若无法导入，请检查工作区的节点池权限、Worker 健康状态和可用磁盘。`minFreeGiB` 是 Worker 需预留的磁盘空间。
+使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入 `registries`，可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，能访问认证服务和镜像层下载地址。等下一次心跳后，用完整权限的工作区密钥请求 `GET /template-imports`，检查 `enabled`、`registries` 和 `policy`。若无法导入，请检查工作区的节点池权限、Worker 健康状态和可用磁盘。注入前，Worker 要求缓存所在文件系统的可用空间至少为实测展开大小的两倍，加上 `minFreeGiB`。若启用[签名分发](distribution.zh-CN.md)，还要为内容包等额外预留空间。
 
 导入默认执行镜像静态检查。若要求漏洞扫描及验签，按[构建与校验](template-builds.zh-CN.md)部署 Syft、Grype、cosign 和签名密钥，并在 Worker 上设置 `OPENSANDBOX_ATTEST=1`。不要导入含凭证的镜像，旧镜像层中也不能残留密钥。
 
@@ -47,10 +49,15 @@ client = Client()
 job = client.import_image("my-python", "python:3.12-slim", memoryMB=512)
 ready = client.wait_import(job["id"])
 with client.create(ready["templateID"]) as box:
-    print(box.run(["/usr/local/bin/python", "-V"])["stdout"].decode())
+    result = box.run(["/usr/local/bin/python", "-V"])
+    if result["exitCode"] != 0:
+        raise RuntimeError(result["stderr"].decode())
+    print(result["stdout"].decode().strip())
 ```
 
-[Python SDK](../sdk/python/README.zh-CN.md) 示例会创建实例，检查镜像内的 Python 版本，随后清理实例。模板保留，可供后续使用。导入任务的 `id` 用于追踪进度，创建实例时请传返回的 `templateID`。
+[Python SDK](../sdk/python/README.zh-CN.md) 示例会输出镜像中的 Python 版本，随后清理实例并保留模板。在导入详情中，用任务 `id` 追踪进度，用 `templateID` [创建实例](guides/e2b.zh-CN.md)，用 `imageDigest` 确认运行镜像。格式转换和注入 Guest 后，运行镜像摘要可能与仓库或归档的 `sourceDigest` 不同。
+
+发布机和 Worker 启用 [v2 签名分发](distribution.zh-CN.md)后，平台可以复用本工作区其他模板中内容相同的只读文件。私有共享域由服务端确定。导入状态 `ready` 表示模板已发布，各节点可能仍需下载数据。未启用签名分发时，Worker 可加载[完整的 OCI 镜像](lazy.zh-CN.md)。
 
 ## 上传本地镜像
 
@@ -85,19 +92,19 @@ opensandboxctl import-image my-app --archive image.tar --wait
 | `POST /template-imports/credentials` | 保存 `name`、`registry`、`username` 和 `password`。返回的凭证 ID 只用于同工作区、同仓库主机。 |
 | `DELETE /template-imports/credentials/{id}` | 删除凭证。请先停用依赖该凭证的自动检查。 |
 
-用 `cpuCount`、`memoryMB` 和 `diskSizeMB` 设置资源规格。可用 `initCommand` 做初始化，用 `readyCommand` 做就绪检查，退出码为零表示就绪。`prewarm` 可设置 0 至 2 个预热实例，`snapshot: true` 请求创建初始化快照。请为这些资源预留配额。
+用 `cpuCount`、`memoryMB` 和 `diskSizeMB` 设置资源规格。从仓库导入时，可用 `initCommand` 做初始化，用 `startCommand` 在每次启动时执行命令，用 `readyCommand` 做就绪检查，退出码为零表示就绪。`prewarm` 可设置 0 至 2 个预热实例，`snapshot: true` 请求创建初始化快照。请为这些资源预留配额。预热池、初始化快照与只读镜像缓存相互独立，详见[会话状态保留机制](implementation/runtime.zh-CN.md)。
 
 ## 查看文件页共享情况
 
-启动多个实例后，用相同的工作区权限请求任务的 `/memory` 接口。先对比成功采样数 `sampled` 与运行实例数 `instances`。最多采样 32 个运行中的实例，每个实例从 cgroup 前 64 个任务中取模板文件 RSS 最大的一份映射视图。`sharedRatio` 按 `(rssBytes - pssBytes) / rssBytes` 估计文件映射因共享而节省的比例，为空表示没有可测样本。该指标不包含匿名堆和工作盘文件。
+启动多个实例后，用相同的工作区权限请求任务的 `/memory` 接口。先对比成功采样数 `sampled` 与运行实例数 `instances`。最多采样 32 个运行中的实例，每个实例从 cgroup 前 64 个任务中取模板文件 RSS 最大的一份映射视图。`sharedRatio` 按 `(rssBytes - pssBytes) / rssBytes` 估计文件映射因共享而节省的比例，为空表示没有可测样本。该指标不包含匿名堆和工作盘文件。采样对象是此模板运行中的实例。若要了解另一个模板在磁盘上复用了多少镜像数据，请比较[签名清单](implementation/distribution.zh-CN.md)。
 
 ## 排查任务与更新模板
 
-Worker 从 PostgreSQL 领取排队任务，解析并固定镜像摘要，转换为 OCI，检查后注入 Guest 并隔离试跑。因此 `imageDigest` 和 `sourceDigest` 可能不同。对标签设置 `autoUpdate: true` 后每小时检查更新。要精确复现版本，请在镜像仓库路径后加上 `@sha256:` 和摘要，并关闭自动更新。
+Worker 从 PostgreSQL 领取排队任务，解析并固定镜像摘要，转换为 OCI，检查后注入 Guest 并隔离试跑。对标签设置 `autoUpdate: true` 后每小时检查更新。要精确复现版本，请在镜像仓库路径后加上 `@sha256:` 和摘要，并关闭自动更新。
 
 - **持续排队**。核对 Worker 和允许的仓库。核对工作区排队和执行中的任务总数上限 `concurrency`，以及 24 小时内的提交上限 `daily`。
 - **拉取或扫描失败**。检查镜像路径、架构、仓库访问权限和扫描策略。不要将凭证写入镜像地址。
-- **试跑失败**。核对镜像入口命令、工作目录和就绪检查是否支持 UID 1000。临时数据写入 `/tmp`，工作文件写入 `/home/user`。
+- **试跑失败**。核对镜像入口命令、工作目录和就绪检查是否支持 UID 1000。临时数据写入 `/tmp`，会话文件写入 `/home/user`。删除沙箱后仍需保留的数据应提前导出或写入持久卷。
 - **初始化失败**。先核对配额、节点容量及当前模板版本，再重试。重新提交前先确认是否已经生成模板。
 
 回滚前先停止自动更新，避免再次跟随标签，再查看模板历史版本。[文件映射与内存共享](benchmarks.zh-CN.md)中说明了哪些镜像数据可共享、哪些仍占用私有堆。

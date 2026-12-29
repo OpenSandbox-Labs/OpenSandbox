@@ -20,12 +20,13 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 ## Features
 
-- **[On-demand image distribution](docs/distribution.md).** Opt in to signed images and reuse unchanged files between builds. A single worker can read locally or from S3. Two eligible workers in the same pool and zone can exchange verified data over a configured WireGuard network.
+- **[Read-only image sharing](docs/implementation/distribution.md).** With [signed distribution](docs/distribution.md), templates in the same sharing scope can reuse identical files, even at different paths. Workers fetch missing blocks from local storage, eligible peers or S3.
 - **First command.** [Create and execute in one request](docs/diagnostics.md) with a bounded command and inspect its exit status.
-- **Startup and distribution.** Refill warm pools from recent demand and inspect [startup stages](docs/diagnostics.md). Configure [on-demand EROFS reads and peer caches](docs/lazy.md) for cold workers.
+- **[Image loading](docs/lazy.md) and startup.** The default loader unpacks a complete OCI image per digest. Refill warm pools from recent demand and inspect [startup stages](docs/diagnostics.md).
 - **Parallel branches.** Use E2B `fork()` to branch from the same execution point, handle per-branch failures and trace ancestry. [Benchmark startup and cloning](docs/benchmarks.md).
 - **Shared template data.** Map read-only assets across local sandboxes and Fork branches. Use a private window for edits. [Python example and memory measurements](docs/benchmarks.md#sharing-template-memory-on-one-worker).
 - **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or [import Docker images](docs/docker-images.md). Imports are enabled by default. Subject to workspace policy, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
+- **[Persistent volumes](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/volumes.html).** Each sandbox writes to its own work disk. Mount a volume to keep files beyond the life of a sandbox. Image sharing leaves these writes untouched.
 - **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
 - **Memory pressure protection.** Set CPU, memory and disk overcommit per pool. [Move idle sandboxes](docs/pressure-management.md) to a compatible worker before a node runs out of memory. Checkpoint and restore keep the sandbox ID, process state and work disk, with a brief interruption.
 - **Controlled network access.** The [egress proxy](docs/networking.md) injects credentials into matching HTTP(S) requests so agent code can call an API without reading its key.

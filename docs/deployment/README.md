@@ -25,7 +25,7 @@ export OPENSANDBOX_IMAGE=opensandbox:local
 docker compose up -d --build --wait
 docker compose ps -a
 bash tests/compose.sh
-docker compose exec api opensandbox link
+docker compose exec api opensandbox admin
 ```
 
 In a second terminal on the same host, run the following and keep it open. The worker needs root for cgroups and mounts. Stop it with Ctrl+C before shutting down Compose. Restart it after upgrades, host reboots or artifact configuration changes.
@@ -45,7 +45,7 @@ For the published Docker Hub image, follow the [Compose quickstart](../quickstar
 ```bash
 sudo bash install.sh
 sudo ./opensandbox status
-sudo ./opensandbox link
+sudo ./opensandbox admin
 # Verify changes
 sudo ./opensandbox doctor
 sudo ./opensandbox smoke
@@ -53,7 +53,7 @@ sudo ./opensandbox smoke
 
 ## Secure access and verification
 
-Keep listeners on loopback. For a remote installation, run the tunnel on the laptop and open the complete one-time link there. Keep links out of logs. For shared access use an authenticated HTTPS reverse proxy. Restrict [egress](../networking.md) before admitting untrusted jobs.
+Keep listeners on loopback. For a remote installation, run the tunnel on the laptop and open the complete one-time administrator link there. On first access, [set up the workspace](../quickstart.md#connect-from-a-laptop) and save its API key. Keep links out of logs. For shared access use an authenticated HTTPS reverse proxy. Restrict [egress](../networking.md) before admitting untrusted jobs.
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18789:127.0.0.1:18789 user@host
@@ -66,7 +66,7 @@ curl -fsS http://127.0.0.1:18789/controlz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
-In **API Keys**, issue a workspace key with metadata read, lifecycle, commands and files permissions. Avoid binding it to an existing sandbox. Run this on the client with Bash and Node.js 22+.
+Use the setup key or issue a workspace key in **API Keys** with metadata read, lifecycle, commands and files permissions. Avoid binding it to an existing sandbox. Run this on the client with Bash and Node.js 22+.
 
 ```bash
 npm ci --prefix tests --ignore-scripts
@@ -90,4 +90,5 @@ Expect **count=3**. The [E2B test](../../tests/quickstart.mjs) checks files, she
 
 - Stop writes and back up PostgreSQL, state, artifact credentials and object data together. Test restoration before upgrading. Single-host volumes cannot survive host loss on their own.
 - Start with one pool. Reserve spare capacity and test drain and restore with compatible workers, shared storage and the same protected recovery key. External mounts and node-local inputs exclude sessions from migration. Work since the selected checkpoint can be lost.
-- Check metrics and alert delivery, then repeat the SDK test. Halt expansion on errors. Verify cross-host availability with a [failover drill](../ha.md). Run the [load test](../endurance.md) separately if you need concurrency measurements.
+- For [signed image distribution](../distribution.md), test a signed image on one supported worker first. Check disk reservations, signing keys and the selected sharing scope before enabling more workers.
+- Check metrics and alert delivery, then repeat the SDK test. Halt expansion on errors. The [HA lab](../ha.md) exercises container failover on one host. Run a [separate physical host drill](../../tests/release/README.md) before relying on cross-host recovery. Run the [load test](../endurance.md) separately if you need concurrency measurements.

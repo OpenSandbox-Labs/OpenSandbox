@@ -20,12 +20,13 @@
 
 ## 核心能力
 
-- **[按需分发镜像](docs/distribution.zh-CN.md)**。启用签名镜像后，构建新版本可复用未变的文件。单机从本地或 S3 读取，同池同区的两个合格节点配置 WireGuard 和代理后可互传已验证数据。
+- **[只读镜像文件共享](docs/implementation/distribution.zh-CN.md)**。启用[签名分发](docs/distribution.zh-CN.md)后，同一共享域的模板可以复用内容相同、路径不同的文件。Worker 按需从本地、符合条件的节点或 S3 读取数据块。
 - **首条命令**。可[在创建请求中直接执行命令](docs/diagnostics.zh-CN.md)，设置超时并检查退出状态。
-- **启动与分发**。按历史创建频率补充预热池，在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。可配置 [EROFS 按需读取和跨 Worker 缓存](docs/lazy.zh-CN.md)。
+- **[镜像加载](docs/lazy.zh-CN.md)与启动**。默认按镜像摘要独立解包完整 OCI 镜像。Worker 按近期需求补充预热池，可在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
 - **环境复用**。从 Dockerfile 构建 [OCI 模板](docs/template-builds.zh-CN.md)，或[导入 Docker 镜像](docs/docker-images.zh-CN.md)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
+- **[持久卷](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/volumes.html)**。每个沙箱有独立工作盘。要在删除实例后保留文件，请把文件写入挂载卷。镜像共享不处理这两类写入。
 - **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
 - **内存压力保护**。按节点池设置 CPU、内存和磁盘超卖上限。节点内存吃紧时，[自动迁移空闲沙箱](docs/pressure-management.zh-CN.md)到兼容节点。迁移通过检查点和恢复保留沙箱 ID、进程状态和工作盘，执行会短暂停顿。
 - **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。

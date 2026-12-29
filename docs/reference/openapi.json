@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenSandbox core HTTP API",
-    "version": "1.2"
+    "version": "2.0.0"
   },
   "security": [
     {
@@ -1965,10 +1965,29 @@
           "autoPause": {
             "type": "boolean"
           },
+          "autoResume": {
+            "oneOf": [
+              { "type": "boolean" },
+              {
+                "type": "object",
+                "properties": {
+                  "enabled": { "type": "boolean" }
+                }
+              }
+            ],
+            "default": true
+          },
           "idleSeconds": {
             "type": "integer",
             "minimum": 1,
             "maximum": 604800
+          },
+          "lightSleepAfterSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 604799,
+            "default": 0,
+            "description": "Zero disables light sleep. The value must be less than idleSeconds."
           },
           "protectBackground": {
             "type": "boolean"
@@ -2013,11 +2032,19 @@
             "enum": [
               "full",
               "filesystem",
-              "disk"
+              "disk",
+              "light"
             ]
           },
           "memory": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Omit for light sleep. For other modes the value must agree with the mode."
+          }
+        },
+        "not": {
+          "required": ["mode", "memory"],
+          "properties": {
+            "mode": { "const": "light" }
           }
         }
       },
@@ -2162,7 +2189,8 @@
           "count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 8
+            "maximum": 20,
+            "default": 1
           },
           "mode": {
             "type": "string",

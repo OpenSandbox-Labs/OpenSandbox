@@ -8,16 +8,18 @@ An agent can spend seconds compiling, minutes waiting for a tool and hours waiti
 
 | Path | What the worker reuses | What remains to do |
 | --- | --- | --- |
-| Image prefetch | Verified OCI content on disk | Prepare a private workspace and start the guest. There is no running instance to claim. |
+| Image preheat | A prepared image root. A signed v2 mount can still have missing blocks. | Prepare a private work disk and start the guest. Image preheat reserves no running instance. |
 | Seed restore | A compatible blank runtime checkpoint | Initialize the new session. This checkpoint contains no prior tenant work. |
 | Warm pool | A matching, unclaimed instance held for a template build | Claim it under the scheduler's reservation rules. Idle instances consume capacity until claimed or expired. |
-| Cold start | Available local layers, with missing artifacts resolved as needed | Configure the OCI bundle, mount the work disk, start the runtime and wait for readiness. |
+| Cold start | The selected read-only image, resolved by digest | Configure the OCI bundle, mount the work disk, start the runtime and wait for readiness. |
 
 The [scheduler](../../src/scheduler.rs) handles warm claims before normal placement. The [engine](../../src/engine.rs) selects a [seed](../../src/engine/seed.rs) only when eligible. Transparent networking takes the cold path. The worker starts gVisor with `--platform=systrap`. It checks guest readiness before handing the instance to the caller. A running worker alone does not prove that a particular template can start.
 
 On supported images, the [Worker](../../src/engine/first.rs) sends small requests over the anonymous pipes that runsc supplies at launch. An unprivileged [Guest thread](../../guest/src/kernel.rs) reads one frame at a time. Commands get separate standard streams and cannot inherit the channel across exec. Independent sandboxes run in parallel. A busy or absent channel can fall back to a separate exec before sending. After a send, a timeout closes the channel and leaves the command outcome unknown. [Diagnostics](../diagnostics.md) explains how to verify the result before retrying.
 
-See [template management](../templates.md), [layer distribution](../lazy.md) and [warm pool policy](../../src/prewarm.rs).
+A cold start can still find a fully cached image. [Image loading](../lazy.md) determines how the worker gets the read-only root. Optional [file sharing](distribution.md) reuses identical contents within a sharing scope. The agent’s changes under `/home/user`, mounted volumes and [session checkpoints](../incremental.md) follow separate storage paths. Warming an image does not prepare a snapshot or restore a process.
+
+See [template builds](../templates.md) and [warm pool policy](../../src/prewarm.rs).
 
 ## What a pause preserves
 
@@ -33,7 +35,7 @@ Read `GET /sandboxes/{sandboxID}` using an authorized workspace API key. Inspect
 
 A mounted volume has a separate lifetime. Restoring an earlier session does not roll the volume back. A workflow that requires consistent versions across both should store the expected volume version in the work disk and verify it on resume.
 
-For example, these are fields of the HTTP create request, not a complete SDK invocation.
+The following example shows selected fields of an HTTP create request.
 
 ```json
 {

@@ -9,6 +9,11 @@ const repo = 'https://github.com/OpenSandbox-Labs/OpenSandbox'
 // 双语原文按二级标题拆页，稳定的 ID 也用于解析旧手册的片段链接。
 const files = JSON.parse(read('portal/sections.json'))
 const manualRoot = 'portal/manual-source/'
+// 保留旧版页面目录复制出的链接。固定的 topic-* 链接仍用于侧栏和切换语言。
+const previousFragments = {
+  'lazy#layers': ['reuse-oci-layers-across-versions', '跨版本复用-oci-层'],
+  'lazy#prefetch': ['worker-caches-and-read-ahead', 'worker-缓存与预读'],
+}
 const sources = fs
   .readdirSync('../docs', { recursive: true })
   .filter((f) => f.endsWith('.md'))
@@ -206,13 +211,11 @@ for (const zh of [false, true]) {
         if (body.split(heading).length !== 2)
           throw Error(key + ' missing unique ' + heading)
         const id = 'topic-' + anchor
-        fs.writeFileSync(
-          file,
-          body.replace(
-            heading,
-            '<span class="topic-anchor" id="' + id + '"></span>\n\n' + heading,
-          ),
-        )
+        const anchors = [id, previousFragments[route]?.[zh ? 1 : 0]]
+          .filter(Boolean)
+          .map((name) => '<span class="topic-anchor" id="' + name + '"></span>')
+          .join('')
+        fs.writeFileSync(file, body.replace(heading, anchors + '\n\n' + heading))
         link += '#' + id
       }
       return { text: zh ? cn : en, link }

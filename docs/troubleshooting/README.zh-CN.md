@@ -2,7 +2,7 @@
 
 [文档目录](../README.zh-CN.md) · [English](README.md)
 
-在 Linux 宿主机的安装仓库根目录执行。示例使用默认回环端口，改过端口请替换。同一组端口只运行[单机 gVisor](../quickstart.zh-CN.md) 或 [Compose](../compose.zh-CN.md) 其中一种部署。
+[Compose 发行版](../quickstart.zh-CN.md)请在 Linux 宿主机的 `/opt/opensandbox/current` 目录执行 Docker 命令，沿用部署时的环境变量和 Docker 权限。[源码安装](../deployment/README.zh-CN.md)使用对应仓库根目录。示例使用默认回环端口，改过端口请替换。同一组端口只运行一套部署。
 
 ## 1. 控制台打不开或创建失败
 
@@ -18,7 +18,7 @@ sudo ss -ltnp | grep -E ':(18789|15432|16379|19000) '
 - controlz 返回 HTTP 错误，按下文检查 API、PostgreSQL 和 Redis。只有 readyz 失败且 controlz 显示零个 Worker 时，先恢复 Worker。
 - 重跑两个探针。预期均为 HTTP 200，status 为 ready，postgres 和 redis 为 up，workers 大于零。仍需验证实际调度和执行。
 
-## 2. 单机安装中断或 Worker 离线
+## 2. 原生安装中断或 Worker 离线
 
 ```bash
 uname -m
@@ -49,11 +49,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:19000/minio/health/re
 sudo bash install.sh compose-worker
 ```
 
-重跑第 1 节，执行 bash tests/compose.sh，再跑 [SDK 示例](../quickstart.zh-CN.md)。存储故障还要复测原先失败的模板或快照操作。
+重跑第 1 节。有同版本源码时，可从源码目录执行 `bash tests/compose.sh`，再跑 [SDK 示例](../quickstart.zh-CN.md#运行-sdk-示例)。存储故障还要复测原先失败的模板或快照操作。
+
+启用了[签名镜像分发](../distribution.zh-CN.md)时，在 Worker 最新报告中核对镜像摘要和共享范围。Worker 就绪或首条命令成功后，镜像仍可能有数据尚未下载。遇到签名、摘要或 I/O 错误时，核对受信验签公钥和源站对象后再重试，保持校验开启。
 
 ## 4. 已就绪但请求失败或卡住
 
-已有沙箱可用[实时诊断](../diagnostics.zh-CN.md)。私下配置 OPENSANDBOX_URL、E2B_API_KEY 和 SID，按诊断文档构建客户端。
+已有沙箱可用[实时诊断](../diagnostics.zh-CN.md)。私下配置 OPENSANDBOX_URL、E2B_API_KEY 和 SID，在同版本源码目录按诊断文档构建客户端。
 
 ```bash
 client/target/debug/opensandboxctl diagnostics "$SID" --count 3 --interval 2
@@ -82,4 +84,4 @@ curl -fsS http://127.0.0.1:19101/metrics |
 
 在宿主机打开 http://127.0.0.1:19090/targets。Compose 检查四个采集目标和最近错误。恢复异常的导出器或监听端口，确认下一次采集成功且指标恢复。缺数据不能视为零负载。
 
-记录 UTC 时间（date -u）、版本（git rev-parse HEAD）、部署方式、失败操作、HTTP 状态码、请求 ID、探针结果和故障前后的脱敏日志片段。附上复测结果。移除租户标识、访问目标和请求内容。不要附带 .state、环境变量转储、登录链接、请求头、密钥或原始日志。
+记录 UTC 时间（`date -u`）、当前发行版（`sudo opensandbox-release check`）或源码版本（`git rev-parse HEAD`）、部署方式、失败操作、HTTP 状态码、请求 ID、探针结果和故障前后的脱敏日志片段。附上复测结果。移除租户标识、访问目标和请求内容。不要附带 .state、环境变量转储、登录链接、请求头、密钥或原始日志。

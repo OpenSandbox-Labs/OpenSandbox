@@ -33,7 +33,8 @@ Start with the [Docker Compose quickstart](quickstart.md). See [Compose configur
 | Question | Guides |
 | --- | --- |
 | How do I run a command or connect an editor? | [SDK examples](../sdk/README.md) · [Rust client](sdk.md) · [VS Code](vscode.md) · [Protocol coverage](../protocol-support.json) |
-| How do I prepare and distribute a template? | [Import Docker images](docker-images.md) · [Build from a Dockerfile](templates.md) · [Build and verification](template-builds.md) · [OCI layer reuse](lazy.md) · [Signed image distribution](distribution.md) |
+| How do I prepare and distribute a template? | [Import Docker images](docker-images.md) · [Build from a Dockerfile](templates.md) · [Build and verification](template-builds.md) · [How workers load images](lazy.md) · [Signed image distribution](distribution.md) |
+| Where do sandbox writes go? | [Work disks and pause](implementation/runtime.md) · [Mount a persistent volume](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/volumes.html) · [Take a snapshot](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/snapshot.html) |
 | Where does a sandbox run? | [Fleet management and worker identity](platform.md) · [Scheduling and overcommit](scheduling.md) · [Memory pressure and stateful migration](pressure-management.md) |
 | What happens between agent calls? | [Session runtime and pause modes](implementation/runtime.md) · [Memory reclamation](memory-reclaim.md) |
 | Where are credentials injected? | [Network modes, egress and credentials](networking.md) |

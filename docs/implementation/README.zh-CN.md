@@ -1,6 +1,6 @@
 # 一次沙箱请求如何执行
 
-[文档目录](../README.zh-CN.md) · [English](README.md) · [会话运行机制](runtime.zh-CN.md) · [共享镜像读取](distribution.zh-CN.md)
+[文档目录](../README.zh-CN.md) · [English](README.md) · [会话运行机制](runtime.zh-CN.md) · [只读文件如何共享](distribution.zh-CN.md)
 
 Agent 可以在一个 API 副本上创建沙箱，再通过另一个副本操作它。两个副本都从 PostgreSQL 查询同一条会话记录。负责该会话的 Worker 运行沙箱进程并持有本地文件。因此，更换 API 副本和恢复执行节点需要处理的状态不同。
 
@@ -14,6 +14,10 @@ Agent 可以在一个 API 副本上创建沙箱，再通过另一个副本操作
 2. [调度器](../../src/scheduler.rs)检查是否重复创建，核对放置约束，有匹配的预热实例时可以直接认领。冷启动时，调度器在同一事务中预留容量、写入已占用资源的 `starting` 会话，并记录 `scheduled` 事件。
 3. 事务提交后，资源目录向选定的 [Worker](../../src/worker.rs) 发送 `start` 任务。这样，启动沙箱期间无需一直持有数据库锁。代价是资源已预留时，沙箱可能还不可用。启动成功后，适配层在响应中加入访问令牌。
 4. 后续请求按工作区和沙箱 ID 查找 Worker 及其当前进程实例。适配层还处理 envd Connect JSON 和 Code Interpreter NDJSON。各方法支持情况见[协议清单](../../protocol-support.json)，执行与恢复细节见[会话运行机制](runtime.zh-CN.md)。
+
+### 模板文件从哪里来
+
+[Worker](../../src/builds/image.rs) 按摘要准备选定的运行镜像。默认使用该镜像自己的 OCI 布局。启用 [v2 签名分发](../distribution.zh-CN.md)后，同一共享域内的两个模板即使文件名不同，也可以复用[相同的只读文件内容](distribution.zh-CN.md)。Worker 另行挂载会话的可写工作盘。命中镜像缓存可以加快启动，恢复会话仍需要该会话自己的数据。
 
 ## 状态归属与并发
 

@@ -2,7 +2,9 @@
 
 [操作指南](README.zh-CN.md) · [English](agents.md)
 
-先[准备客户端](README.zh-CN.md)。先用仓库的 MCP 客户端验证连接。它会创建沙箱、执行后台任务、重连并删除沙箱。
+[准备客户端](README.zh-CN.md)时，将 `E2B_API_KEY` 设为 MCP 工具密钥。`/mcp` 会拒绝设置了 SDK 操作权限策略的密钥。示例需放行 `sandbox_create`、`file_write`、`command_run`、`command_wait`、`sandbox_pause`、`sandbox_connect`、`file_read` 和 `sandbox_delete`。MCP 工具密钥仅可访问 `/mcp`，调用常规 API 和使用 VS Code 时请换回 SDK 密钥。
+
+先用仓库的 MCP 客户端验证连接。它会创建沙箱、执行后台任务、重连并删除沙箱。
 
 ```bash
 export OPENSANDBOX_MCP_URL="$OPENSANDBOX_URL/mcp"

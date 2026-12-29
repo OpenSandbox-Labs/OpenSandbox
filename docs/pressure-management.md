@@ -1,4 +1,4 @@
-# Node memory pressure management in v1.9
+# Node memory pressure management
 
 [Home](../README.md) · [Documentation](README.md) · [简体中文](pressure-management.zh-CN.md)
 

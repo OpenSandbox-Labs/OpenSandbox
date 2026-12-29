@@ -1,4 +1,4 @@
-# OpenSandbox v1.2 参考手册
+# OpenSandbox 参考手册
 
 [文档首页](../README.zh-CN.md) · [English](README.md)
 
@@ -7,7 +7,7 @@
 | 用 curl 创建沙箱、执行代码并清理 | [HTTP API](rest.zh-CN.md) |
 | 查请求字段、响应类型和鉴权方式 | [OpenAPI 3.1](openapi.json) |
 | 使用 SDK 或命令行客户端 | [SDK](../sdk.zh-CN.md) · [opensandboxctl](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/opensandboxctl.html) |
-| 配置管控服务与执行节点 | [Compose](../compose.zh-CN.md) · [部署](../deployment/README.zh-CN.md) |
+| 配置管控服务与执行节点 | [Compose](../compose.zh-CN.md) · [部署](../deployment/README.zh-CN.md) · [签名镜像分发](../distribution.zh-CN.md) |
 
 ## 连接配置
 

@@ -2,11 +2,13 @@
 
 [Documentation](README.md) · [简体中文](docker-images.zh-CN.md)
 
-Use this workflow in v1.5 or later when you already have a Linux image. If you have source files instead, see [Build from a Dockerfile](templates.md). The import creates a workspace template. It runs the image under gVisor with UID 1000 and a read-only root filesystem. Choose an image that can start without privileged access, a Docker socket or host devices.
+Import a Linux image from a registry or a local `docker save` archive to create a **private workspace template**. The image runs under gVisor with UID 1000 and a read-only root filesystem. Choose an image that starts without privileges, a Docker socket or host devices. Leave `/.opensandbox` free for the runtime and provide `/bin` as a directory or a link to `usr/bin` or `/usr/bin`.
+
+For administrator-managed images built from source, see [Dockerfile builds](templates.md). To try a public registry image with the default import policy, skip to [Create a template](#create-a-template).
 
 ## Configure import policy
 
-Starting in v1.5.1, operators can set a global import policy in the admin console or select a workspace to override individual fields. These are the defaults.
+Operators can set a global import policy in the admin console or select a workspace to override individual fields. The default settings are shown below.
 
 ```json
 {
@@ -24,7 +26,7 @@ Use `/admin/api/import-policy` for the global policy. Append `?team=<workspace I
 
 On a [Compose installation](quickstart.md), check that the host worker has `skopeo`, `umoci`, `patchelf`, `bubblewrap` and `curl`. Set `OPENSANDBOX_IMAGE_IMPORT=0` to exclude a worker even when policy allows imports. `OPENSANDBOX_REGISTRIES` supplies a comma-separated fallback when no policy specifies registries. Restart affected services after changing environment variables.
 
-For Harbor or Alibaba Cloud ACR, add the exact host to `registries`, optionally with a port but without a scheme or path. Check that the worker trusts the certificate and can reach authentication and blob endpoints. After its next heartbeat, check `enabled`, `registries` and `policy` in `GET /template-imports` with an unrestricted workspace key. If imports are unavailable, check pool access, worker health and free disk space. The worker reserves `minFreeGiB` of free space.
+For Harbor or Alibaba Cloud ACR, add the exact host to `registries`, optionally with a port but without a scheme or path. Check that the worker trusts the certificate and can reach authentication and blob endpoints. After its next heartbeat, check `enabled`, `registries` and `policy` in `GET /template-imports` with an unrestricted workspace key. If imports are unavailable, check pool access, worker health and free disk space. Before injection the worker checks for at least twice the measured expanded size plus `minFreeGiB` on the cache filesystem. Allow additional space for [signed distribution](distribution.md) if enabled.
 
 Imports perform static image checks. To require vulnerability scanning and signature verification, provision Syft, Grype, cosign and signing keys as in [Build and verification](template-builds.md) and set `OPENSANDBOX_ATTEST=1` on the worker. Reject images containing credentials, including secrets in old layers.
 
@@ -47,10 +49,15 @@ client = Client()
 job = client.import_image("my-python", "python:3.12-slim", memoryMB=512)
 ready = client.wait_import(job["id"])
 with client.create(ready["templateID"]) as box:
-    print(box.run(["/usr/local/bin/python", "-V"])["stdout"].decode())
+    result = box.run(["/usr/local/bin/python", "-V"])
+    if result["exitCode"] != 0:
+        raise RuntimeError(result["stderr"].decode())
+    print(result["stdout"].decode().strip())
 ```
 
-The [Python SDK](../sdk/python/README.md) example starts an instance, checks the image's Python version and cleans up the instance. The template remains available. The job ID tracks the import. Use the returned `templateID` for sandbox creation.
+The [Python SDK](../sdk/python/README.md) example prints the image’s Python version and cleans up the instance. The template remains available. In the import details, use the job `id` to track progress, `templateID` to [start a sandbox](guides/e2b.md) and `imageDigest` to identify the runtime image. The registry or archive `sourceDigest` can differ after conversion and guest injection.
+
+With [signed v2 distribution](distribution.md) enabled on the publisher and worker, the platform can reuse identical read-only files from other templates in this workspace. The service assigns the private scope. A `ready` import confirms template publication, while each worker may still need to download data. Without signed distribution, workers can load [the complete OCI image](lazy.md).
 
 ## Upload a local image
 
@@ -85,19 +92,19 @@ Use `X-API-Key` and HTTPS outside loopback. These OpenSandbox extensions require
 | `POST /template-imports/credentials` | Store `name`, `registry`, `username` and `password`. Use the returned ID for the same workspace and host. |
 | `DELETE /template-imports/credentials/{id}` | Remove a credential. Stop automatic checks relying on it first. |
 
-Set `cpuCount`, `memoryMB` and `diskSizeMB` for resources. Use `initCommand` for initialization and `readyCommand` for a probe that exits with zero when ready. Set `prewarm` from 0 to 2 for idle capacity and `snapshot: true` to request an initialized snapshot. Reserve quota for these resources.
+Set `cpuCount`, `memoryMB` and `diskSizeMB` for resources. For registry imports, use `initCommand` for initialization, `startCommand` at each start and `readyCommand` for a probe that exits with zero when ready. Set `prewarm` from 0 to 2 for idle capacity and `snapshot: true` to request an initialized snapshot. Reserve quota for these resources. The warm pool and initialized snapshot are separate from the read-only image cache. See [what a session preserves](implementation/runtime.md).
 
 ## Measure shared file pages
 
-After launching multiple instances, query the job's `/memory` endpoint with the same workspace permissions. Compare `sampled` with `instances` before interpreting the result. Up to 32 running instances contribute one view each, selected by the largest template file RSS among the first 64 tasks in each cgroup. `sharedRatio` estimates the share of RSS saved from file-backed mappings using `(rssBytes - pssBytes) / rssBytes`. A null ratio means there was no measurable sample. Anonymous heaps and work files are excluded.
+After launching multiple instances, query the job's `/memory` endpoint with the same workspace permissions. Compare `sampled` with `instances` before interpreting the result. Up to 32 running instances contribute one view each, selected by the largest template file RSS among the first 64 tasks in each cgroup. `sharedRatio` estimates the share of RSS saved from file-backed mappings using `(rssBytes - pssBytes) / rssBytes`. A null ratio means there was no measurable sample. Anonymous heaps and work files are excluded. The sample is for running instances of this template. It cannot tell you how many image bytes another template reused on disk. Compare the [signed manifests](implementation/distribution.md) for that.
 
 ## Diagnose a job or update a template
 
-The worker claims a queued job from PostgreSQL, pins the source digest, converts the image to OCI, checks it, injects the guest and runs an isolated trial. The resulting `imageDigest` can differ from `sourceDigest`. Use `autoUpdate: true` on a tag to check hourly. For reproducible deployments, use a repository followed by `@sha256:` and its digest and leave automatic updates disabled.
+The worker claims a queued job from PostgreSQL, pins the source digest, converts the image to OCI, checks it, injects the guest and runs an isolated trial. Use `autoUpdate: true` on a tag to check hourly. For reproducible deployments, use a repository followed by `@sha256:` and its digest and leave automatic updates disabled.
 
 - **Queued**. Verify the worker and registry list. Check the workspace limits for outstanding jobs (`concurrency`) and submissions in 24 hours (`daily`).
 - **Pull or scan failed**. Check the repository, architecture, registry access and scanning policy. Never paste credentials into the image address.
-- **Trial failed**. Check the image entrypoint, working directory and probe under UID 1000. Write temporary data to `/tmp` and persistent work to `/home/user`.
+- **Trial failed**. Check the image entrypoint, working directory and probe under UID 1000. Write temporary data to `/tmp` and session files to `/home/user`. Export results or use a persistent volume for data that must survive sandbox deletion.
 - **Initialization failed**. Check quota, node capacity and the current template revision before retrying. Check for an existing template before submitting a second import.
 
 Review version history before rolling back. Stop automatic updates first to avoid following the tag again. See [file-backed memory sharing](benchmarks.md) for the difference between shared image files and private application heaps.
