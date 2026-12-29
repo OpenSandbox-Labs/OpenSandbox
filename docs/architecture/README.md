@@ -10,7 +10,7 @@ The [gateway](../../src/gateway.rs) and [E2B adapter](../../src/e2b.rs) handle r
 
 ## Technical documentation
 
-[Request routing and concurrency](../implementation/README.md) · [Scaling and suspension](../implementation/runtime.md) · [OCI layer reuse](../lazy.md) · [Shared image reads](../implementation/distribution.md) · [Pools and scheduling](../scheduling.md)
+[Request routing and concurrency](../implementation/README.md) · [Scaling and suspension](../implementation/runtime.md) · [Signed image distribution](../distribution.md) · [File sharing across templates](../implementation/distribution.md) · [Pools and scheduling](../scheduling.md)
 
 ## Create and retry
 
@@ -48,13 +48,15 @@ sequenceDiagram
 
 The diagram follows synchronous creation with a key. Reusing it with a changed body returns a conflict. For new work the [scheduler](../../src/scheduler.rs) first checks for a compatible warm instance. Ordinary placement checks account and workspace limits, pool eligibility and storage affinity. The [catalog](../../src/catalog.rs) dispatches startup after commit so slow image preparation does not hold placement locks. A timeout after commit can leave a real reservation. Retry with the original key and body.
 
-See [pool configuration](../scheduling.md), [request failures](../implementation/README.md) and [image distribution](../lazy.md).
+See [pool configuration](../scheduling.md) and [request failures](../implementation/README.md).
 
 ## Worker and isolation
 
 ![Architecture](../diagrams/isolation.svg)
 
 The [engine](../../src/engine.rs) clears the child environment and invokes a specific gVisor `runsc` binary with `--platform=systrap`. Guest execution needs no KVM. With `--directfs=false` and `--gofer-network-namespace=new`, the filesystem proxy runs in a separate network namespace. A missing runtime fails the operation. Guest commands never fall back to a host shell.
+
+With [signed distribution](../distribution.md) enabled, a capable worker can mount a signed image on demand. ComposeFS metadata maps paths and attributes to file contents. Templates in the same workspace scope or in the operator-managed `public` scope can reuse identical file contents in read-only EROFS packs. Each sandbox writes to its own work disk. Volumes, snapshots and checkpoints have separate storage and access rules.
 
 ## Serverless capacity and recovery
 

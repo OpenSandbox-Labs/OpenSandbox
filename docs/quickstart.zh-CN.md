@@ -20,6 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/OpenSandbox-Labs/OpenSandbox/v2.0.0
 
 ```bash
 sudo systemctl is-active opensandbox-compose-worker.service
+curl -fsS http://127.0.0.1:18790/readyz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
@@ -54,9 +55,11 @@ E2B_API_KEY="$E2B_API_KEY" node quickstart.mjs
 unset E2B_API_KEY
 ```
 
-[示例脚本](../tests/quickstart.mjs) 写入三行数据，通过 Shell 统计行数，在解释器里保存一个数值。暂停并重新连接后，脚本对比文件结果和解释器变量，输出 `count=3`，最后释放沙箱。已验证的 SDK 版本与操作范围见[兼容性矩阵](../protocol-support.json)。
+[示例脚本](../tests/quickstart.mjs) 写入三行数据，通过 Shell 统计行数，在解释器里保存一个数值。暂停并重新连接后，脚本对比文件结果和解释器变量，输出 `count=3`，最后释放沙箱。[兼容性矩阵](../protocol-support.json)的验收基线为 `@e2b/code-interpreter@2.8.3` 和 `e2b@2.55.0`。上面的示例使用较新版客户端，只检查所列流程。
 
 ## 日常操作与排障
+
+[签名镜像分发](distribution.zh-CN.md)默认关闭。需要跨模板复用内容相同的只读镜像文件时，先跑通 SDK 示例，再配置发布节点并检查 Worker 的 Linux 能力。客户端继续使用原模板 ID。
 
 检查当前版本和最新版本，查看 Worker 日志。
 

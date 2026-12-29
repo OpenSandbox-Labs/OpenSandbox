@@ -1,4 +1,4 @@
-# OpenSandbox v1.2 reference
+# OpenSandbox reference
 
 [Documentation](../README.md) · [简体中文](README.zh-CN.md)
 
@@ -7,7 +7,7 @@
 | Create a sandbox, execute code and clean up with curl | [HTTP API](rest.md) |
 | Inspect request fields, response types and authentication | [OpenAPI 3.1](openapi.json) |
 | Use an SDK or a command line client | [SDK](../sdk.md) · [opensandboxctl](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/opensandboxctl.html) |
-| Configure the control plane and worker | [Compose](../compose.md) · [Deployment](../deployment/README.md) |
+| Configure the control plane and worker | [Compose](../compose.md) · [Deployment](../deployment/README.md) · [Signed image distribution](../distribution.md) |
 
 ## Connection settings
 

@@ -382,8 +382,8 @@ function Info({ row, close, initialTab="summary" }) {
       {ops&&<div className={line}><Btn onClick={()=>go("pools",{tab:"pools",q:r.pool})}>查看资源池</Btn><Btn onClick={()=>go("accounts",{q:r.account})}>查看租户</Btn></div>}
     </>:tab==="settings"?<Facts entries={{
       环境变量:r.envNames.join("、")||"未设置",网络:r.allowInternetAccess?"允许公网访问":r.network?.allowOut?.length?"按出网规则放行":"隔离网络",存储卷:<Mounts row={r} active={!!source.data&&writable&&live&&!r.trial}/>,
-      元数据:<JsonBlock value={r.metadata}/>,来源快照:r.sourceSnapshot||undefined,模板版本:r.build||"内置",镜像摘要:r.imageDigest&&<CopyText text={r.imageDigest} code/>,
-      应用摘要:r.artifactDigest&&<CopyText text={r.artifactDigest} code/>||undefined,
+      元数据:<JsonBlock value={r.metadata}/>,来源快照:r.sourceSnapshot||undefined,模板版本:r.build||"内置",运行镜像摘要:r.imageDigest&&<CopyText text={r.imageDigest} code/>,
+      只读应用制品摘要:r.artifactDigest&&<CopyText text={r.artifactDigest} code/>||undefined,
     }}/>:tab==="snapshots"?<Table rows={r.snapshots||[]} columns={[["快照","id"],["状态",s=><Status value={s.status}/>],["大小",s=>bytes(s.size)],["到期",s=>date(s.expiresAt)]]}/>:
       tab==="monitor"?<Data source={monitor}>{d=><Trends data={d}/>}</Data>:<Data source={history}>{rows=><LogTable tab={tab} rows={rows} compact/>}</Data>}
   </Modal>

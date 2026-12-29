@@ -46,7 +46,7 @@ pub(crate) async fn manage_body(c: &Call, uid: &str, b: V, enabled: bool) -> Res
     }
     let target = if enabled {
         if !row["artifact"].is_null() {
-            return Err(Fault::bad("含应用层的模板只支持按需启动"));
+            return Err(Fault::bad("含应用制品的模板只支持按需启动"));
         }
         if row["_env"].as_object().is_some_and(|v| !v.is_empty())
             || row["volumeMounts"]

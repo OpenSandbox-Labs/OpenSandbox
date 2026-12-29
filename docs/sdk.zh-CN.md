@@ -9,7 +9,7 @@ cargo add opensandbox-sdk
 cargo add tokio --features rt,macros
 ```
 
-v1.3.0 支持在上网权限已开启的沙箱内执行 `s.git().clone(url, "repo").await?`。参见[原生 Git API 和凭据规则](../sdk/README.zh-CN.md)。
+在允许访问目标代码仓库的沙箱中，可执行 `s.git().clone(url, "repo").await?`。参见[原生 Git API 和凭据规则](../sdk/README.zh-CN.md)。
 
 将 `OPENSANDBOX_URL` 设为 API 服务地址，例如 `http://127.0.0.1:18789`。访问非回环地址时使用 HTTPS。通过密钥管理服务提供 `E2B_API_KEY`，如需自定义证书，可将 `OPENSANDBOX_CA_CERT` 指向 PEM 证书包。
 

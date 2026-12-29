@@ -98,7 +98,11 @@ async function template() {
     const index = join('.cache/oci',digest,'index.json')
     const manifest = JSON.parse(readFileSync(index,'utf8')).manifests
     assert.ok(manifest.some(m=>m.digest==='sha256:'+digest))
-    uploaded('oci/blobs/sha256/'+digest)
+    const dir = join('.cache/oci',digest,'blobs/sha256')
+    const image = JSON.parse(readFileSync(join(dir,digest),'utf8'))
+    for (const hash of [digest, ...[image.config,...image.layers].map(d=>d.digest.slice(7))]) {
+      uploaded('oci/images/'+digest+'/blobs/sha256/'+hash)
+    }
     for (const dir of dirs) evict(join(dir,digest))
     const box = await Sandbox.create(t.id,opts)
     try {

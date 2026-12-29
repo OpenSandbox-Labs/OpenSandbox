@@ -1,6 +1,6 @@
 # How a sandbox request runs
 
-[Documentation](../README.md) · [简体中文](README.zh-CN.md) · [Session runtime](runtime.md) · [Reading a shared image](distribution.md)
+[Documentation](../README.md) · [简体中文](README.zh-CN.md) · [Session runtime](runtime.md) · [How read-only files are shared](distribution.md)
 
 An agent can create a sandbox through one API replica and use it through another. Both replicas look up the same session in PostgreSQL. The worker that owns the session runs the guest and holds its local files. Replacing an API replica therefore has a different recovery cost from replacing a worker.
 
@@ -14,6 +14,10 @@ The scheduler runs inside the service. The diagram shows logical responsibilitie
 2. The [scheduler](../../src/scheduler.rs) checks for a previous create, validates placement constraints and can claim a matching prewarmed sandbox. On a cold start it reserves capacity, writes an active `starting` session and records the `scheduled` event in one transaction.
 3. After commit, the catalog sends a `start` job to the selected [worker](../../src/worker.rs). This keeps guest startup outside database locks. A committed reservation can consequently exist before a usable guest does. The adapter adds access tokens to a successful response.
 4. For subsequent jobs, the API resolves the team and sandbox ID to a worker and its current instance. The adapter also handles envd Connect JSON and Code Interpreter NDJSON. Check [protocol coverage](../../protocol-support.json) for individual methods and [session runtime](runtime.md) for execution and recovery.
+
+### Where template files come from
+
+The [worker](../../src/builds/image.rs) prepares the selected runtime image by digest. A standard deployment uses the image’s own OCI layout. With [signed v2 distribution](../distribution.md) enabled, two templates in one sharing scope can use the same [read-only file contents](distribution.md) even under different names. The worker mounts the session’s writable work disk separately. An image cache hit can speed up a start, but recovery still needs the session’s own data.
 
 ## State and concurrency
 

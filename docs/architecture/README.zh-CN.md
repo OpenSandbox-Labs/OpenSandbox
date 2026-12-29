@@ -10,7 +10,7 @@
 
 ## 技术文档索引
 
-[请求路由与并发控制](../implementation/README.zh-CN.md) · [弹性与休眠](../implementation/runtime.zh-CN.md) · [OCI 层复用](../lazy.zh-CN.md) · [共享镜像读取](../implementation/distribution.zh-CN.md) · [资源池与调度](../scheduling.zh-CN.md)
+[请求路由与并发控制](../implementation/README.zh-CN.md) · [弹性与休眠](../implementation/runtime.zh-CN.md) · [签名镜像分发](../distribution.zh-CN.md) · [跨模板文件共享](../implementation/distribution.zh-CN.md) · [资源池与调度](../scheduling.zh-CN.md)
 
 ## 创建与重试
 
@@ -48,13 +48,15 @@ sequenceDiagram
 
 图中采用带幂等键的同步创建。相同键换请求体会返回冲突。新请求进入[调度器](../../src/scheduler.rs)后，优先尝试认领匹配的预热实例。常规调度检查账号和工作区额度、资源池条件及存储亲和性。[目录服务](../../src/catalog.rs)在事务提交后才派发启动任务，避免准备镜像时长时间占用调度锁。此时请求超时，资源可能已经预留，重试时应沿用原键和请求体。
 
-详见[资源池配置](../scheduling.zh-CN.md)、[请求异常处理](../implementation/README.zh-CN.md)和[镜像分发](../lazy.zh-CN.md)。
+详见[资源池配置](../scheduling.zh-CN.md)和[请求异常处理](../implementation/README.zh-CN.md)。
 
 ## Worker 与隔离边界
 
 ![技术架构](../diagrams/isolation.zh-CN.svg)
 
 [执行引擎](../../src/engine.rs)清空子进程环境，调用指定的 gVisor `runsc`，通过 `--platform=systrap` 运行客体，无需 KVM。引擎设置 `--directfs=false` 和 `--gofer-network-namespace=new`，让文件系统代理在独立网络命名空间中运行。如果运行时缺失，操作直接失败，宿主机不会代为执行客体命令。
+
+启用[签名镜像分发](../distribution.zh-CN.md)后，具备挂载能力的 Worker 可按需读取已签名的镜像。ComposeFS 元数据记录路径、属性和文件内容的对应关系。同一工作区范围内的模板，或同属管理员指定的 `public` 范围的模板，可以复用只读 EROFS 包中内容相同的文件。每个沙箱写入自己的工作盘。卷、快照和检查点各有独立的存储与访问规则。
 
 ## 弹性容量与恢复
 

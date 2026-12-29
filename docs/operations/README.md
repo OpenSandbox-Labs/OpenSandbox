@@ -40,7 +40,7 @@ When a node reports memory pressure, use [Memory pressure and stateful migration
 
 1. Follow the [scheduling API examples](../scheduling.md) as administrator. Probe the pool, verify spare capacity, inventory volumes and snapshots and read the current revision.
 2. `POST /admin/api/nodes/{node}/drain` with revision, exact node ID in confirm and reason. Review paused, skipped and failed IDs. Wait for background jobs and retry with refreshed revision. Keep the node online until active work clears.
-3. Pause does not move data. Retain local disks for local resume. Before retiring a host verify complete remote checkpoints, matching recovery keys, same-pool destination and accessible mounts. Defer shutdown if recovery is uncertain.
+3. A pause can upload a checkpoint while the original worker retains ownership. Retain local disks for local resume. Before retiring a host verify complete remote checkpoints, matching recovery keys, same-pool destination and accessible mounts. Defer shutdown if recovery is uncertain.
 4. Verify registration, pool connectivity and storage after restart. `PATCH /admin/api/nodes/{node}` with fresh revision, mode ready and reason. Verify resumed files, process state and new placement.
 
 ## Backup and restore
@@ -60,7 +60,7 @@ sudo bash deploy/recovery/postgres.sh restore "$archive"
 
 The dump covers one schema. Restore checks directory owner and mode 0700, checksums, namespace and session.key fingerprint. It creates a new `opensandbox_restore_*` database, resets heartbeats and prints its name. Traffic stays on the original database.
 
-Encrypt and back up keys separately. Preserve configuration, templates, work disks, volumes and complete [checkpoint chains](../incremental.md). Redis, external files and WAL are excluded. Use database-native backups and WAL retention for external PostgreSQL or point-in-time recovery. Coordinate writes for a consistent recovery point.
+Encrypt and back up keys separately. Preserve configuration, templates, work disks, volumes and complete [checkpoint chains](../incremental.md). For [signed image distribution](../distribution.md), also protect the publisher’s signing key and preserve the signed manifests, metadata, verification trees and content packs. Restoring an image cannot recover sandbox writes. Redis, external files and WAL are excluded. Use database-native backups and WAL retention for external PostgreSQL or point-in-time recovery. Coordinate writes for a consistent recovery point.
 
 In isolation verify tenant boundaries, counts, quotas, fresh leases, files and process resume. Record actual data loss and recovery duration. Before cutover fence old writers, reconcile later writes and switch all replicas together. Retain the isolated original until acceptance.
 

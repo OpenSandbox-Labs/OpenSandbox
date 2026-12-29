@@ -1,4 +1,4 @@
-# v1.9 节点内存压力管理
+# 节点内存压力管理
 
 [返回首页](../README.zh-CN.md) · [文档目录](README.zh-CN.md) · [English](pressure-management.md)
 

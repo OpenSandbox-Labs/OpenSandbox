@@ -58,7 +58,6 @@ if [[ "$1" = worker-routes ]]; then
   node tests/worker-routes.mjs 8>&-
   exit
 fi
-if [[ "$1" = image-cache ]]; then export OPENSANDBOX_OCI_PEER_EXPORT=1; fi
 "$bin" worker-up 8>&-
 "$bin" api-up 8>&-
 second api-up 8>&-

@@ -203,19 +203,7 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
         .join(".cache/oci")
         .join(sha(&format!("sha256:{}", base.trim()))?);
     let out = tmp.join("runtime");
-    fs::create_dir(&out)?;
-    for file in ["oci-layout", "index.json"] {
-        fs::copy(base.join(file), out.join(file))?;
-    }
-    ensure!(
-        Command::new("cp")
-            .arg("-al")
-            .arg(base.join("blobs"))
-            .arg(&out)
-            .status()?
-            .success(),
-        "复用基础层失败"
-    );
+    image::copy_layout(&base, &out)?;
     let bundle = tmp.join("bundle");
     ensure!(
         Command::new("umoci")

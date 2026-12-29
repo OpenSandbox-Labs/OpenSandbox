@@ -79,12 +79,12 @@ for family in misc 75dpi; do
   LD_LIBRARY_PATH="$pkg/$lib" "$pkg/usr/bin/mkfontscale" -b -s -l "$dir"
   cat "$pkg"/etc/X11/fonts/"$family"/*.alias > "$dir/fonts.alias"
 done
-# 只追加桌面文件层。基础镜像保持只读，两个布局共享同一组内容寻址的基础数据。
+# 桌面模板独立保存完整的 OCI 布局，追加桌面文件时不改动基础镜像。
 chmod -R u=rwX,go=rX "$root"
 layout="$stage/layout"
 mkdir "$layout"
 cp "$cache/oci/$base"/{oci-layout,index.json} "$layout/"
-cp -al "$cache/oci/$base/blobs" "$layout/"
+cp -R --reflink=never "$cache/oci/$base/blobs" "$layout/"
 # 固定到 2000 年，兼顾可重复构建与 ZIP 的时间范围。
 tar --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner -C "$root" -cf - . |
   umoci raw add-layer --history.created 1970-01-01T00:00:00Z --image "$layout:runtime" /dev/stdin

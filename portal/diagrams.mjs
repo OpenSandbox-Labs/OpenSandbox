@@ -61,7 +61,7 @@ export function diagram(kind, zh = false) {
     recovery: 'Worker takeover|跨节点接管',
     scaling: 'Worker resource control|节点弹性控制',
     observability: 'Telemetry pipeline|可观测性链路',
-    layers: 'OCI distribution|OCI 制品分发',
+    layers: 'Template image loading paths|模板镜像加载路径',
   }
   text(26, 39, titles[kind], 24)
   text(872, 37, 'OpenSandbox', 18, grey, 600, 'end')
@@ -93,7 +93,7 @@ export function diagram(kind, zh = false) {
     line('M437 184V205')
     card(630, 116, 228, 'Redis', 'One-time tickets|一次性票据', 'stack', violet)
     card(630, 205, 228, 'PostgreSQL', 'Session ownership|会话归属与预留', 'db', violet)
-    card(630, 342, 228, 'S3 storage|S3 对象存储', 'OCI · Checkpoints|OCI 镜像 · 检查点', 'box', violet)
+    card(630, 342, 228, 'S3 storage|S3 对象存储', 'Images · Checkpoints|镜像 · 检查点', 'box', violet)
     line('M556 150H628', violet, true)
     line('M556 227H628', violet)
     line('M160 247V359')
@@ -179,6 +179,28 @@ export function diagram(kind, zh = false) {
     line('M770 322V434H140V324', teal, true)
     rect(372, 422, 180, 24, '#fafcff')
     label(462, 439, 'Next sample|下一轮采样', teal)
+  } else if (kind === 'layers') {
+    // 沿用旧图地址。三行分别表示可选的加载路径，验签失败时不能跳到另一行。
+    section(22, 70, 258, 302, 'MODE|部署方式', blue)
+    section(321, 70, 258, 302, 'WORKER|执行节点', violet)
+    section(620, 70, 258, 302, 'READ-ONLY ROOT|只读根文件系统', teal)
+    card(35, 116, 232, 'Standard OCI|标准 OCI', 'Default|默认', 'box')
+    card(334, 116, 232, 'Full image|完整镜像', 'Cache by digest|按摘要缓存', 'db', violet)
+    card(633, 116, 232, 'Local directory|本地目录', 'Unpack with umoci|用 umoci 解包', 'file', teal)
+    card(35, 200, 232, 'Signed v2|v2 签名分发', 'Optional|按需启用', 'lock')
+    card(334, 200, 232, 'Verify manifest|校验清单', 'Signature · Scope|签名 · 共享域', 'shield', violet)
+    card(633, 200, 232, 'ComposeFS', 'Read from EROFS packs|读取 EROFS 包', 'file', teal)
+    card(35, 284, 232, 'Read-only share|只读共享盘', 'Optional|按需启用', 'db')
+    card(334, 284, 232, 'Verify blocks|按块校验', 'dm-verity', 'shield', violet)
+    card(633, 284, 232, 'Standalone image|单版本独立镜像', 'SquashFS · EROFS', 'box', teal)
+    for (const y of [150, 234, 318]) {
+      line(`M267 ${y}H332`, blue)
+      line(`M566 ${y}H631`, violet)
+    }
+    rect(24, 392, 852, 76, '#edf2fa')
+    rect(24, 392, 4, 76, blue, 'none', 2)
+    text(46, 423, 'Only signed v2 shares identical file contents across templates in the same scope.|只有 v2 签名分发能在同一共享域的模板间复用内容相同的文件。', 17)
+    text(46, 449, 'Work disks, mounted volumes, snapshots and checkpoints are managed separately.|工作盘、挂载卷、快照和检查点均独立管理。', 16, grey, 450)
   } else {
     const specs = {
       routing: [
@@ -272,19 +294,6 @@ export function diagram(kind, zh = false) {
         'Stage percentiles do not add up to end-to-end latency.|各阶段的分位数不能相加得到端到端延迟。',
         'Use a single request ID to investigate a slow execution.|通过同一请求 ID 追踪慢请求的完整执行路径。',
       ],
-      layers: [
-        'PUBLISHER|制品发布',
-        'OBJECT STORAGE|对象存储',
-        'WORKER|执行节点',
-        ['Image build|镜像构建', 'OCI layers|OCI 镜像层', 'stack'],
-        ['Image version|镜像版本', 'Manifest digest|清单摘要', 'file'],
-        ['Blobs', 'SHA-256', 'box'],
-        ['Manifest|镜像清单', 'Layer references|镜像层引用', 'file'],
-        ['Local cache|本地缓存', 'Verify · Reuse|校验 · 复用', 'db'],
-        ['OCI bundle', 'umoci · runsc', 'box'],
-        'The manifest pins the contents of each layer.|镜像清单固定每一层的内容摘要。',
-        'Verified layers can be hard-linked across versions on the same filesystem.|同一文件系统上的已校验层可以通过硬链接跨版本复用。',
-      ],
     }
     const [l, m, r, a, b, c, d, e, f, cap, note] = specs[kind]
     const independent = ['network', 'checkpoint', 'credentials'].includes(kind)
@@ -307,7 +316,7 @@ export function diagram(kind, zh = false) {
     if (!independent && kind !== 'routing') line(down, teal)
     if (['placement', 'credentials'].includes(kind)) line('M450 200V252', violet)
     if (kind === 'routing' || kind === 'checkpoint') line('M678 200V227H518V252', teal, true)
-    if (kind === 'recovery' || kind === 'layers') line('M151 200V252', blue)
+    if (kind === 'recovery') line('M151 200V252', blue)
     rect(24, 392, 852, 76, '#edf2fa')
     rect(24, 392, 4, 76, blue, 'none', 2)
     text(46, 423, cap, 17)

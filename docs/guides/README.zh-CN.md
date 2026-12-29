@@ -12,7 +12,7 @@
 
 ## 准备客户端
 
-先完成[部署](../quickstart.zh-CN.md)。在客户端仓库根目录用 Bash 执行以下命令，准备 Python 3.10+ 或 Node.js 22+。远程访问用 HTTPS 或 SSH 隧道。工作区密钥需有元数据、生命周期、文件和执行权限。
+先完成[部署](../quickstart.zh-CN.md)。在客户端仓库根目录用 Bash 执行以下命令，准备 Python 3.10+ 或 Node.js 22+。远程访问用 HTTPS 或 SSH 隧道。SDK 示例使用有元数据、生命周期、文件和执行权限的工作区密钥。[MCP 示例](agents.zh-CN.md)单独使用工具白名单。
 
 ```bash
 export OPENSANDBOX_URL=http://127.0.0.1:18789

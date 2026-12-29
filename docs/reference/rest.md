@@ -1,24 +1,26 @@
-# Core HTTP API · v1.2
+# Core HTTP API
 
 [Reference](README.md) · [简体中文](rest.zh-CN.md) · [OpenAPI 3.1](openapi.json)
 
-These 42 operations cover the core [Rust dispatcher](../../src/e2b.rs). Use the [SDK](../sdk.md) for Connect process streams and file transfers. Extension routes, console sessions and administrator endpoints are outside this specification.
+These 43 operations cover the core [Rust dispatcher](../../src/e2b.rs). Use the [SDK](../sdk.md) for Connect process streams and file transfers. Extension routes, console sessions and administrator endpoints are outside this specification.
 
 ## Run a short session
 
-Run the block as a Bash script with curl, jq, an enrolled worker and a workspace key with lifecycle and execution access. Expect a stream containing 42, then the same ID in running state. The exit trap deletes the sandbox. Keep shell tracing off.
+Run the block as a Bash script with curl, jq, an enrolled worker and a workspace key with `read`, `lifecycle` and `execute` access. Use a key that is not bound to an existing sandbox. Expect a stream containing 42, then the same ID in running state. The exit trap deletes the sandbox. Keep shell tracing off.
 
 ```bash
 set -euo pipefail
 api=${E2B_API_URL:-http://127.0.0.1:18789}
 read -rsp 'Workspace API key: ' E2B_API_KEY && echo
-control() { curl -fsS -H "X-API-Key: $E2B_API_KEY" -H 'Content-Type: application/json' "$@"; }
+control() {
+  printf 'X-API-Key: %s\n' "$E2B_API_KEY" | curl -fsS -H @- -H 'Content-Type: application/json' "$@"
+}
 control "$api/capabilities" | jq '.sandbox.create'
 box=$(control -d '{"templateID":"base","timeout":300}' "$api/sandboxes")
 sid=$(jq -er '.sandboxID' <<<"$box")
 trap 'control -X DELETE "$api/sandboxes/$sid"' EXIT
 token=$(jq -er '.envdAccessToken' <<<"$box")
-curl -fsSN -H "E2B-Sandbox-ID: $sid" -H "X-Access-Token: $token" \
+printf 'X-Access-Token: %s\n' "$token" | curl -fsSN -H @- -H "E2B-Sandbox-ID: $sid" \
   -H 'Content-Type: application/json' -d '{"language":"python","code":"print(6*7)"}' "$api/execute"
 control -d '{"mode":"full"}' "$api/sandboxes/$sid/pause"
 control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,state}'
@@ -30,7 +32,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 - From `GET /health` onward in the table, send `E2B-Sandbox-ID` and `X-Access-Token` using the scoped `envdAccessToken` from creation or connection. Reading details does not issue credentials. Context calls except cancellation also accept `E2B-Traffic-Access-Token` in place of the access token.
 - Synchronous creation returns 201. For asynchronous creation send `Prefer: respond-async` and a 1–128 byte `Idempotency-Key`. Keep the key and payload unchanged on retry. Follow the 202 Location and Retry-After headers. Replay can return 200. Poll until succeeded, then connect. A pending request can be cancelled. Check the result before retrying an unknown outcome.
 - GET inputs are query parameters. For both lists, pass the response header `x-next-token` as `nextToken` with unchanged filters. Limit defaults to 100, maximum 1000 sandboxes or 100 snapshots. Sandbox state defaults to `running,paused`. Encode metadata as form data inside the query value. Metrics use Unix seconds, a default six-hour range and a 14-day maximum.
-- Other inputs are JSON fields except Prefer and Idempotency-Key headers. Lease timeout is 1–604800 seconds, default 300 on creation. Use full or filesystem mode for pause and snapshot. Fork returns 1–8 individual outcomes. Inspect each for errors. Both deletion paths with a tag target a snapshot.
+- Other inputs are JSON fields except Prefer and Idempotency-Key headers. Lease timeout is 1–604800 seconds, default 300 on creation. Pause and snapshot support `full` or `filesystem`. Pause also accepts `mode: "light"` with `memory` omitted. Fork accepts `count` from 1 to 20, default 1. Inspect each result for errors. Both deletion paths with a tag target a snapshot.
 - Execution accepts up to 64 KiB of code and either language or context_id. Read newline-delimited JSON until EOF and inspect error events even on HTTP 200. For cancellation use the execution request’s `x-request-id` as execution_id. Workspace metrics return Prometheus text.
 
 ## Operations
@@ -40,7 +42,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `GET /capabilities` | Discover limits and placement | — | 200 |
 | `GET /operations/{operationID}` | Poll creation | — | 200 |
 | `DELETE /operations/{operationID}` | Cancel pending creation | — | 200/202 |
-| `POST /sandboxes` | Create sandbox | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, visibility, envVars, autoPause, idleSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
+| `POST /sandboxes` | Create sandbox | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, visibility, envVars, autoPause, autoResume, idleSeconds, lightSleepAfterSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
 | `GET /sandboxes` | List sandboxes | state, template, metadata, limit, nextToken | 200 |
 | `GET /sandboxes/{sandboxID}` | Inspect sandbox | — | 200 |
 | `PATCH /sandboxes/{sandboxID}` | Replace metadata | metadata, expectedRevision | 200 |

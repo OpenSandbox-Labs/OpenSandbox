@@ -2,7 +2,9 @@
 
 [Guides](README.md) · [简体中文](agents.zh-CN.md)
 
-[Prepare the client](README.md) first. Run the repository MCP client before configuring a model. It creates a sandbox, runs a background command, reconnects and deletes the sandbox.
+[Prepare the client](README.md) with an MCP key in `E2B_API_KEY`. The gateway rejects keys with an SDK action policy on `/mcp`. For the example, allow `sandbox_create`, `file_write`, `command_run`, `command_wait`, `sandbox_pause`, `sandbox_connect`, `file_read` and `sandbox_delete`. MCP tool keys only work on `/mcp`. Switch back to the SDK key for ordinary API calls and VS Code.
+
+Run the repository MCP client before configuring a model. It creates a sandbox, runs a background command, reconnects and deletes the sandbox.
 
 ```bash
 export OPENSANDBOX_MCP_URL="$OPENSANDBOX_URL/mcp"

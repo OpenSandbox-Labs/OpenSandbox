@@ -1,6 +1,4 @@
 //! 只接收调度器已授权的清单摘要。镜像由 umoci 构建和解包，租户命令不进入宿主 shell。
-#[path = "incremental.rs"]
-mod incremental;
 #[path = "lazy.rs"]
 mod lazy;
 
@@ -39,8 +37,9 @@ fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
-fn key(id: &str) -> String {
-    format!("oci/blobs/sha256/{id}")
+// OCI 只保留可独立还原的完整版本。跨模板的文件去重由签名分发构建器负责。
+fn prefix(id: &str) -> String {
+    format!("oci/images/{id}/blobs/sha256")
 }
 
 fn children(manifest: &Value) -> Result<Vec<&str>> {
@@ -66,29 +65,39 @@ fn umoci(layout: &Path, op: &str, args: &[&str]) -> Result<()> {
 
 fn publish(layout: &Path, id: &str) -> Result<()> {
     let blobs = layout.join("blobs/sha256");
-    let manifest = read(&blobs.join(id))?;
+    let manifest = read(&blobs.join(sha(id)?))?;
+    let prefix = prefix(id);
     // 清单最后发布，避免其他执行节点拉取到只上传了一部分的镜像。
     for hash in children(&manifest)?.into_iter().chain([id]) {
-        if !artifact::exists(&key(hash))? {
-            ensure!(
-                artifact::put(&key(hash), &blobs.join(hash))? == hash,
-                "镜像内容与清单不匹配"
-            );
+        let key = format!("{prefix}/{hash}");
+        if !artifact::exists(&key)? {
+            artifact::put_verified(&key, &blobs.join(hash), hash)?;
         }
     }
     Ok(())
 }
 
-fn pull(cache: &Path, layout: &Path, id: &str) -> Result<()> {
+fn pull(layout: &Path, id: &str) -> Result<()> {
     let blobs = layout.join("blobs/sha256");
     fs::create_dir_all(&blobs)?;
     let path = blobs.join(id);
-    incremental::fetch(cache, &blobs, id, None)?;
-    // 清单从可信源取回并验证后，才允许按其指定的长度和摘要读取其他节点的配置和层。
+    let mut prefix = prefix(id);
+    // 旧版快照仍可能指向升级前的清单。仅在新清单不存在时读旧格式，禁止逐层混用。
+    if !artifact::exists(&format!("{prefix}/{id}"))? {
+        prefix = "oci/blobs/sha256".into();
+    }
+    artifact::get_bounded(&format!("{prefix}/{id}"), &path, id, 4 << 20)?;
     let manifest = read(&path)?;
     let layers = manifest["layers"].as_array().context("缺少 OCI 层")?;
     for child in layers.iter().chain([&manifest["config"]]) {
-        incremental::fetch(cache, &blobs, descriptor(child)?, child["size"].as_u64())?;
+        let hash = descriptor(child)?;
+        let size = child["size"].as_u64().context("缺少 OCI 对象大小")?;
+        let dest = blobs.join(hash);
+        // 同一份清单可以多次引用一个对象，临时目录由本次下载独占。
+        if !dest.try_exists()? {
+            artifact::get_bounded(&format!("{prefix}/{hash}"), &dest, hash, size)?;
+        }
+        ensure!(dest.metadata()?.len() == size, "OCI 对象大小不符");
     }
     // 索引只指向已验证的指定清单，不能让桶内可变标签决定实际执行的版本。
     fs::write(
@@ -131,10 +140,6 @@ fn bootstrap_image(cache: &Path, id: &str) -> Result<()> {
     if layout.is_dir() {
         publish_verified("public", id)?;
     }
-    // 安装包解压好的基础镜像会跳过 prepare 的冷路径，也要让后续远端版本能找到它。
-    if let Ok(key) = root_key(cache, id) {
-        remember_root(cache, &key, id);
-    }
     Ok(())
 }
 
@@ -150,50 +155,19 @@ pub async fn prefetch(team: String, id: String) -> bool {
         .is_ok_and(|r| r.is_ok())
 }
 
-// 同一节点的多个版本可以只改 OCI 配置。只有层描述（顺序、编码、摘要）和
-// 解压后的 diff_ids 都一致时才复用只读文件；不把标签、挂载或工作盘当作共享依据。
-fn root_key(cache: &Path, id: &str) -> Result<String> {
-    let blobs = cache.join("oci").join(sha(id)?).join("blobs/sha256");
-    let verified = |hash: &str| -> Result<Value> {
-        let bytes = fs::read(blobs.join(hash))?;
-        ensure!(
-            crate::model::digest(&bytes) == hash,
-            "本地镜像元数据摘要不一致"
-        );
-        Ok(serde_json::from_slice(&bytes)?)
-    };
-    let manifest = verified(id)?;
-    let config = verified(descriptor(&manifest["config"])?)?;
-    let layers = manifest["layers"].as_array().context("缺少镜像层")?;
-    let root = &config["rootfs"];
+// 无论只改标签还是导入上游文件树，新版本都必须可以独立校验和删除。
+pub(crate) fn copy_layout(base: &Path, layout: &Path) -> Result<()> {
+    fs::create_dir(layout)?;
     ensure!(
-        manifest["schemaVersion"] == 2
-            && root["type"] == "layers"
-            && root["diff_ids"]
-                .as_array()
-                .is_some_and(|ids| ids.len() == layers.len()),
-        "无效根文件系统"
+        Command::new("cp")
+            .args(["-R", "--reflink=never"])
+            .args(["index.json", "oci-layout", "blobs"].map(|name| base.join(name)))
+            .arg(layout)
+            .status()?
+            .success(),
+        "复制 OCI 镜像失败"
     );
-    Ok(crate::model::digest(serde_json::to_vec(&(layers, root))?))
-}
-
-fn remember_root(cache: &Path, key: &str, id: &str) {
-    let keys = cache.join("oci-roots");
-    // 可重建的提示，不因只读缓存或索引写入失败影响启动。
-    let _ = fs::create_dir_all(&keys).and_then(|_| fs::write(keys.join(key), id));
-}
-
-fn link_root(cache: &Path, id: &str, dest: &Path) -> bool {
-    let source = cache.join("images").join(id);
-    if cache.join("lazy-pins").join(id).exists() || !lazy::ready(&source) {
-        return false;
-    }
-    Command::new("cp")
-        .arg("-al")
-        .arg(source)
-        .arg(dest)
-        .status()
-        .is_ok_and(|s| s.success())
+    Ok(())
 }
 
 fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
@@ -226,24 +200,11 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     let layout = tmp.path().join("layout");
     if !base.exists() {
         ensure!(remote(), "缺少本地 OCI 镜像");
-        pull(cache, &layout, id)?;
+        pull(&layout, id)?;
         fs::rename(&layout, &base)?;
     }
     let target = if let Some(rev) = build {
-        // 只变更版本标签，共享只读层。环境密文和挂载卷在实例启动时单独注入。
-        fs::create_dir(&layout)?;
-        for name in ["index.json", "oci-layout"] {
-            fs::copy(base.join(name), layout.join(name))?;
-        }
-        ensure!(
-            Command::new("cp")
-                .arg("-al")
-                .arg(base.join("blobs"))
-                .arg(&layout)
-                .status()?
-                .success(),
-            "无法复用镜像层"
-        );
+        copy_layout(&base, &layout)?;
         umoci(
             &layout,
             "config",
@@ -275,36 +236,12 @@ fn prepare(cache: &Path, id: &str, build: Option<&str>) -> Result<String> {
     };
     if !lazy::ready(&roots.join(&target)) {
         let bundle = tmp.path().join("bundle");
-        // 索引只作提示。锁内重新验证候选版本，索引失效、跨盘或硬链接数到限时正常解包。
-        let keys = cache.join("oci-roots");
-        let key = root_key(cache, &target).ok();
-        let linked = key.as_ref().is_some_and(|key| {
-            let peer = if build.is_some() && lazy::ready(&roots.join(id)) {
-                Some(id.to_owned())
-            } else {
-                fs::read_to_string(keys.join(key)).ok()
-            };
-            peer.is_some_and(|peer| {
-                peer != target
-                    && root_key(cache, &peer).as_ref().ok() == Some(key)
-                    && link_root(cache, &peer, &bundle)
-            })
-        });
-        if linked {
-            fs::rename(&bundle, roots.join(&target))?;
-        } else {
-            // 失败的 cp 可能留下部分文件；禁止二次合并到已有目录。
-            let bundle = tmp.path().join("unpack");
-            umoci(
-                &layouts.join(&target),
-                "unpack",
-                &[bundle.to_str().context("镜像缓存路径无效")?],
-            )?;
-            fs::rename(bundle.join("rootfs"), roots.join(&target))?;
-        }
-        if let Some(key) = key {
-            remember_root(cache, &key, &target);
-        }
+        umoci(
+            &layouts.join(&target),
+            "unpack",
+            &[bundle.to_str().context("镜像缓存路径无效")?],
+        )?;
+        fs::rename(bundle.join("rootfs"), roots.join(&target))?;
     }
     Ok(target)
 }
@@ -368,6 +305,19 @@ pub fn install(id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "由 tests/incremental-image.mjs 准备独立 OCI 布局和 HTTP 计量端点"]
+    fn transfer_fixture() -> Result<()> {
+        let tmp = std::env::var("IMAGE_TRANSFER_ROOT")?;
+        let tmp = Path::new(&tmp);
+        let id = std::env::var("IMAGE_TRANSFER_ID")?;
+        if std::env::var_os("IMAGE_TRANSFER_PUBLISH").is_some() {
+            publish(&tmp.join("layout"), &id)?;
+        }
+        prepare(&tmp.join("worker"), &id, None)?;
+        Ok(())
+    }
 
     #[test]
     fn invalid_manifest_paths() {

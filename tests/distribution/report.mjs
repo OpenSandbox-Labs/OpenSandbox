@@ -84,5 +84,5 @@ for(const zh of [false,true]){
   const links=zh?'[测试方法与限制](tests/distribution/README.zh-CN.md) · [原始样本]('+raw+')':'[Method and limitations](tests/distribution/README.md) · [Raw samples]('+raw+')'
   update('README'+suffix+'.md',summary(zh)+' '+links)
 }
-update('site/index.html',`<div class="measure"><strong>${cold} ms</strong><div><b>On-demand first command · v2.0.0</b><p>Native P50 over ${n} serial trials. One worker started with an empty distribution cache and two peers had the image. The first command checked the size of a 10 GiB file. P95 was ${p95} ms. <a href="./docs/distribution.html">How it works ↗</a> · <a href="${url}">Raw samples ↗</a></p></div></div>`)
+update('site/index.html',`<div class="measure"><strong>${cold} ms</strong><div><b>On-demand first command · v2.0.0</b><p>Native P50 over ${n} serial trials. The test worker started with an empty distribution cache. Two other workers had a full copy. The first command checked the size of a 10 GiB file. P95 was ${p95} ms. <a href="./docs/distribution.html">How it works ↗</a> · <a href="${url}">Raw samples ↗</a></p></div></div>`)
 console.log('PASS v2.0.0 distribution benchmarks')

@@ -1,5 +1,4 @@
-//! 导入源层 仍使用原目录。只对 Worker 分发副本做回收。
-mod peer;
+//! 未启用签名视图时，每台 Worker 按工作区和完整清单保存、校验和回收应用副本。
 use super::{Artifact, layout, sha};
 use crate::{
     model::*,
@@ -7,6 +6,7 @@ use crate::{
 };
 use serde_json::Value;
 use std::{
+    collections::HashSet,
     ffi::CString,
     fs, io,
     path::{Path, PathBuf},
@@ -16,49 +16,43 @@ fn replicas() -> PathBuf {
     run_root().join("worker").join(node_id()).join("oci")
 }
 
+fn replica_key(team: &str, manifest: &str) -> String {
+    // 工作区 ID 和清单均不含 NUL。相同清单授权给不同工作区时也不共用实体目录。
+    digest(format!("{team}\0{manifest}"))
+}
+
 impl Artifact {
-    pub(super) fn local_root(&self) -> anyhow::Result<PathBuf> {
-        let copy = replicas().join(sha(&self.digest)?);
-        Ok(if copy.try_exists()? {
-            copy
-        } else {
-            run_root().join("oci")
-        })
+    pub(super) fn local_mounts(&self, team: &str, legacy: bool) -> anyhow::Result<Vec<Value>> {
+        let copy = replicas().join(replica_key(team, &self.digest));
+        // 只有升级前已交付的实例唤醒时可能缺少私有副本。旧挂载只能只读校验，
+        // 新建、快照克隆和预热必须使用当前授权下准备的副本。
+        if legacy
+            && copy
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        {
+            let old = replicas().join(sha(&self.digest)?);
+            let root = if old.try_exists()? {
+                old
+            } else {
+                run_root().join("oci")
+            };
+            return layout::mounts_at(self, &root, true);
+        }
+        layout::mounts_at(self, &copy, false)
     }
 
     fn publish(&self, archive: &[u8], dst: &Path) -> anyhow::Result<()> {
         let repair = dst.symlink_metadata().is_ok();
         let mut parent = replicas();
         if repair {
-            parent = parent.join("retired").join(sha(&self.digest)?);
+            parent = parent.join("retired").join(dst.file_name().unwrap());
         }
         fs::create_dir_all(&parent)?;
         let stage = tempfile::tempdir_in(parent)?;
-        let mut input = archive;
-        self.receive_layers(&mut input, stage.path())?;
-        anyhow::ensure!(input.is_empty(), "制品归档存在尾随内容");
-        let next = stage.path().join("oci");
-        // 归档和层同批发布、同批回收。可选缓存写入失败不影响本节点使用已验证的层。
-        if std::env::var("OPENSANDBOX_OCI_PEER_EXPORT").as_deref() == Ok("1")
-            && crate::artifact::enabled()
-            && crate::disk::space(&next)
-                .is_ok_and(|(_, free)| free >= MIN_FREE + archive.len() as u64)
-        {
-            use std::{io::Write, os::unix::fs::OpenOptionsExt};
-            let path = next.join("archive");
-            if fs::File::options()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(&path)
-                .and_then(|mut file| file.write_all(archive))
-                .is_err()
-            {
-                let _ = fs::remove_file(path);
-            }
-        }
+        self.unpack_archive(archive, stage.path())?;
         if !repair {
-            fs::rename(next, dst)?;
+            fs::rename(stage.path(), dst)?;
         } else {
             // 交换后隔离旧树，不能随临时目录递归删除，存量 bind mount 仍引用其 inode。
             let path = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
@@ -67,7 +61,7 @@ impl Artifact {
                     libc::AT_FDCWD,
                     path(dst).as_ptr(),
                     libc::AT_FDCWD,
-                    path(&next).as_ptr(),
+                    path(stage.path()).as_ptr(),
                     libc::RENAME_EXCHANGE,
                 )
             } != 0
@@ -91,13 +85,14 @@ async fn lock(st: &Store) -> Result<Tx<'_>> {
 }
 
 pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> {
-    let dst = replicas().join(sha(digest)?);
+    sha(digest)?;
+    let dst = replicas().join(replica_key(team, digest));
     let mut tx = lock(st).await?;
-    // 即使按内容共享本机目录，也必须先检查调用方工作区的当前授权。
-    let (source, value): (String, Value) = sqlx::query_as(
-        "SELECT node,artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE")
+    // 本机命中也必须先检查调用方工作区的当前授权。
+    let value: Value = sqlx::query_scalar(
+        "SELECT artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE")
         .bind(team).bind(digest).fetch_optional(&mut *tx).await?
-        .ok_or_else(|| Fault::conflict("此工作区未发布该应用层或授权已撤回"))?;
+        .ok_or_else(|| Fault::conflict("此工作区未发布该应用制品或授权已撤回"))?;
     let artifact: Artifact = serde_json::from_value(value.clone())?;
     if artifact.digest != digest {
         return Err(Fault::worker("制品清单摘要不一致"));
@@ -107,25 +102,16 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
     let owner = team.to_owned();
     if tokio::task::spawn_blocking(move || view.view_mounts(&owner))
         .await
-        .map_err(|_| Fault::worker("应用层准备中断"))?
-        .map_err(|_| Fault::worker("签名应用层校验失败"))?
+        .map_err(|_| Fault::worker("应用制品准备中断"))?
+        .map_err(|_| Fault::worker("签名应用制品校验失败"))?
         .is_some()
     {
         tx.commit().await?;
         return Ok(true);
     }
-    // 有远端归档时导入节点也走可回收副本，不能依赖导入时的临时目录。
-    let source_local = source == st.node && !crate::artifact::enabled();
-    if source_local && layout::mounts_at(&artifact, &run_root().join("oci")).is_err() {
-        return Err(Fault::worker("导入节点的受信应用层校验失败"));
-    }
-    let hit = if dst.symlink_metadata().is_ok() {
-        layout::mounts_at(&artifact, &dst).is_ok()
-    } else {
-        source_local
-    };
+    let hit = layout::mounts_at(&artifact, &dst, false).is_ok();
     if !hit {
-        // 单次应用层解包有硬上限，留出执行节点的最低可用空间再开始传输。
+        // 单次应用制品解包有硬上限，留出执行节点的最低可用空间再开始传输。
         if crate::disk::space(&run_root())?.1 < MIN_FREE + 2 * layout::LIMIT {
             return Err(Fault::capacity());
         }
@@ -137,24 +123,19 @@ pub async fn ensure_local(st: &Store, team: &str, digest: &str) -> Result<bool> 
         .bind(value)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| Fault::worker("缺少共享制品，请在导入节点重新导入"))?;
-        // 旧记录仍从数据库读取。已有对象指针时必须验证该版本，不能退回空归档。
+        .ok_or_else(|| Fault::worker("缺少工作区制品归档，请在导入节点重新导入"))?;
+        // 归档要么在数据库内，要么由当前工作区的对象指针指定，不能从其他节点旁路读取。
         if let Some(hash) = hash {
-            // 只有当前工作区授权且归档摘要已绑定的版本可以读取 peer。
-            archive = if let Some(bytes) = peer::load(digest, &hash).await {
-                bytes
-            } else {
-                let tmp = tempfile::NamedTempFile::new_in(run_root())?;
-                crate::artifact::get_limited_async(
-                    &super::archive_key(team, &hash),
-                    tmp.path(),
-                    &hash,
-                    peer::LIMIT,
-                )
-                .await
-                .map_err(|_| Fault::worker("应用层归档下载或摘要校验失败"))?;
-                fs::read(tmp.path())?
-            };
+            let tmp = tempfile::NamedTempFile::new_in(run_root())?;
+            crate::artifact::get_limited_async(
+                &super::archive_key(team, &hash),
+                tmp.path(),
+                &hash,
+                2 * layout::LIMIT + 8,
+            )
+            .await
+            .map_err(|_| Fault::worker("应用制品归档下载或摘要校验失败"))?;
+            archive = fs::read(tmp.path())?;
         }
         artifact
             .publish(&archive, &dst)
@@ -169,35 +150,45 @@ pub async fn evict(st: &Store) -> Result<()> {
         return Ok(());
     }
     let mut tx = lock(st).await?;
-    let keep: Vec<String> = sqlx::query_scalar(
-        "SELECT digest FROM image_cache_entries WHERE node=$1 AND digest<>''
-         UNION SELECT doc #>> '{cfg,artifact,digest}' FROM sessions
+    let refs: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT team,digest,false FROM image_cache_entries WHERE node=$1 AND digest<>''
+         UNION SELECT team,doc #>> '{cfg,artifact,digest}',true FROM sessions
          WHERE node=$1 AND state<>'deleted' AND doc #>> '{cfg,artifact,digest}' IS NOT NULL",
     )
     .bind(&st.node)
     .fetch_all(&mut *tx)
     .await?;
+    let mut live = HashSet::new();
+    let mut keep = HashSet::new();
+    for (team, manifest, active) in refs {
+        let key = replica_key(&team, &manifest);
+        if active {
+            live.insert(key);
+            // 旧版 Worker 使用清单摘要作为目录名，存量会话清退后才能删除。
+            live.insert(sha(&manifest)?.to_owned());
+        } else {
+            keep.insert(key);
+        }
+    }
     let retired = replicas().join("retired");
     if retired.try_exists()? {
-        let live: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT doc #>> '{cfg,artifact,digest}' FROM sessions
-             WHERE node=$1 AND state<>'deleted' AND doc #>> '{cfg,artifact,digest}' IS NOT NULL",
-        )
-        .bind(&st.node)
-        .fetch_all(&mut *tx)
-        .await?;
         sweep(&retired, &live)?;
     }
+    keep.extend(live);
     sweep(&replicas(), &keep)?;
     tx.commit().await?;
     Ok(())
 }
 
-fn sweep(root: &Path, keep: &[String]) -> Result<()> {
+fn sweep(root: &Path, keep: &HashSet<String>) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        let digest = format!("sha256:{}", entry.file_name().to_string_lossy());
-        if sha(&digest).is_ok() && !keep.contains(&digest) && entry.file_type()?.is_dir() {
+        let name = entry.file_name();
+        let key = name.to_string_lossy();
+        if crate::distribution::check_digest(&key).is_ok()
+            && !keep.contains(key.as_ref())
+            && entry.file_type()?.is_dir()
+        {
             fs::remove_dir_all(entry.path())?;
         }
     }

@@ -4,7 +4,7 @@
 
 使用专用 x86-64 Linux 主机，安装 Docker Engine 和 Compose v2.40 或更高版本，至少准备 8 GiB 内存。在与发行版本匹配的检出目录中运行命令。服务使用 Linux 宿主网络，监听回环地址。PostgreSQL、Redis 和 MinIO 仅向回环地址发布端口。请勿在默认端口上同时运行原生安装服务。
 
-按 [v1.2 发行版快速入门](quickstart.zh-CN.md)完成安装、网页初始化和 SSH 扩容。发行版目录为 `/opt/opensandbox/current`，配置文件为 `/etc/opensandbox/opensandbox.env`，Worker 状态保存在 `/var/lib/opensandbox/compose-worker`。下文源码目录和前台 Worker 命令仅用于源码部署。
+按 [发行版快速入门](quickstart.zh-CN.md)完成安装、网页初始化和 SSH 扩容。发行版目录为 `/opt/opensandbox/current`，配置文件为 `/etc/opensandbox/opensandbox.env`，Worker 状态保存在 `/var/lib/opensandbox/compose-worker`。下文源码目录和前台 Worker 命令仅用于源码部署。
 
 ## 从源码构建
 
@@ -21,7 +21,7 @@ bash tests/compose.sh
 
 ## 连接服务
 
-运行 `docker compose exec api opensandbox link` 生成一次性用户链接，或运行 `docker compose exec api opensandbox admin` 生成管理员链接。请妥善保管。可从笔记本运行 `ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host` 转发端口。对外访问请使用带认证的 TLS 反向代理。
+运行 `docker compose exec api opensandbox admin` 生成管理员链接，打开管理台完成首次初始化。`docker compose exec api opensandbox link` 生成的是演示工作区的一次性链接。请妥善保管。可从笔记本运行 `ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host` 转发端口。对外访问请使用带认证的 TLS 反向代理。
 
 | 服务 | 回环端口 | 检查方法 |
 | --- | ---: | --- |
@@ -51,16 +51,18 @@ Compose 为 MinIO 和 mc 使用按摘要固定的 [pgsty 社区构建](https://h
 
 ### 存储布局与恢复
 
-Worker 使用 [umoci](https://github.com/opencontainers/umoci) 创建 OCI 镜像布局、解包根文件系统并为各模板版本生成独立清单。[gVisor](https://gvisor.dev/docs/user_guide/quick_start/oci/) 运行生成的 OCI 运行时包。启动命令、挂载权限和凭证仍在运行时配置。此流程不负责导入任意 Docker 镜像。
+[导入 Docker 或 OCI 镜像](docker-images.zh-CN.md)可为模板提供根文件系统。默认安装可以从本地解包的镜像启动。[签名镜像分发](distribution.zh-CN.md)需单独启用，准备发布节点、签名清单和支持所需 Linux 设备与文件系统的 Worker。同一范围内的模板可复用只读 EROFS 包中内容相同的文件。ComposeFS 元数据记录每个镜像的路径和属性。
+
+下列对象前缀各有用途。镜像文件共享不改变工作盘和挂载卷各自的存储方式。
 
 | 对象前缀 | 内容 |
 | --- | --- |
-| `oci/blobs/sha256/` | 按摘要寻址的共享层、配置和清单 |
-| `oci/<workspace-hash>/` | 已授权的应用层归档 |
-| `checkpoints/<session>/<generation>/` | 深度暂停时加密的工作区、可选内存和清单 |
-| `snapshots/<id>/` | 用于克隆的命名快照 |
+| `distribution/v2/<scope>/` | 启用后保存镜像签名清单、ComposeFS 元数据、EROFS 内容包和校验树。范围为工作区哈希或管理员批准的 `public` |
+| `checkpoints/<session>/<generation>/` | 深度暂停时的工作盘、可选内存和清单。启用增量存储后，加密部件使用分块索引 |
+| `snapshots/<id>/` | 用于创建新沙箱的命名快照 |
+| `blocks/v1/` | 启用[增量检查点与快照](incremental.zh-CN.md)后写入的密封块 |
 
-浅暂停将进程保留在 Worker 上。深度暂停先上传密封文件再提交暂停状态。缓存未命中时，Worker 按已保存的摘要核验目标对象。恢复内存仍要求兼容的 gVisor、Worker 密钥和存储。请保留原密钥环。此流程不迁移远端密钥，不自动回收无引用镜像块，也不会补传已有本地快照。原生安装默认使用本地存储。
+浅暂停将进程保留在 Worker 上。深度暂停先上传密封文件再提交暂停状态。缓存未命中时，Worker 按已保存的摘要核验目标对象。恢复内存仍要求兼容的 gVisor、Worker 密钥和存储。请保留原密钥环。[检查点垃圾回收](incremental.zh-CN.md)不处理镜像对象。已有的本地快照不会自动补传。原生安装默认使用本地存储。
 
 在一次性测试环境中，启动 Compose 和 Worker 前设置非默认 API 端口及以 `osci` 开头的唯一 `COMPOSE_PROJECT_NAME`。用 `npm ci --prefix tests --ignore-scripts` 安装 SDK 依赖，以 Worker 所属用户执行 `node tests/compose-artifacts.mjs`。测试会移除自己创建的本地缓存条目以验证远程恢复。
 
@@ -73,10 +75,10 @@ Worker 使用 [umoci](https://github.com/opencontainers/umoci) 创建 OCI 镜像
 
 ## 自动发布
 
-[CI 工作流](../.github/workflows/ci.yml)在拉取请求、推送 main、手动触发和正式发布时运行。它构建控制台、检查协议覆盖、运行 Rust 测试并重建 Compose 服务。依赖宿主环境的 gVisor 测试由原生测试套件执行。
+[CI 工作流](../.github/workflows/ci.yml)在拉取请求、推送 main、手动触发和正式发布时运行。它构建控制台、检查协议覆盖、运行 Rust 测试并重建 Compose 服务。拉取请求和正式发布还会安装宿主机 Worker，连接到已测试的管控服务，检查沙箱启动并运行 Agent 示例。[多机镜像分发测试](../tests/distribution/README.zh-CN.md)需单独执行。
 
-维护者在仓库 Actions 中设置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，使用有权写入 `opensandboxlabs/opensandbox` 的 Docker ID 和读写令牌。发布 GitHub Release 时采用兼容 Docker 的标签，例如 `v0.1`。发布任务用发行标签推送已测试的 Linux amd64 产物，该示例还会添加 `0.1` 标签。仅非预发布版本更新 `latest`。拉取请求不会执行发布任务。
+维护者在仓库 Actions 中设置 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，使用有权写入 `opensandboxlabs/opensandbox` 的 Docker ID 和读写令牌。发布 GitHub Release 时采用兼容 Docker 的标签，例如 `v2.0.0`。发布任务用发行标签推送已测试的 Linux amd64 产物，该示例还会添加 `2.0.0` 标签。仅非预发布版本更新 `latest`。拉取请求不会执行发布任务。
 
 ### 原生 Worker
 
-通过 SSH 注册时，在管控服务和源 Worker 设置相同的制品端点与桶。将两份桶凭证放入各自的私有状态目录，先启动源 Worker 发布内置镜像。可使用可达的 HTTPS 端点或明确指定端口的 127.0.0.1 本机 HTTP 端点。后者通过 SSH 反向转发到 Worker 回环端口 39000。启用制品存储后，注册归档只包含镜像摘要和受限凭证，省去镜像层。请限制 Worker 安装目录的访问权限。
+通过 SSH 注册时，在管控服务和源 Worker 设置相同的制品端点与桶。将两份桶凭证放入各自的私有状态目录，先启动源 Worker 发布内置镜像。可使用可达的 HTTPS 端点或明确指定端口的 127.0.0.1 本机 HTTP 端点。后者通过 SSH 反向转发到 Worker 回环端口 39000。启用制品存储后，注册归档包含镜像摘要和服务凭证，Worker 另行获取缺失的镜像数据。已配置签名分发时，归档还会携带验签公钥。签名私钥仅保留在发布节点上。请限制 Worker 安装目录的访问权限。

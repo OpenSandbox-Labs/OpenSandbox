@@ -2,9 +2,15 @@
 
 [简体中文](benchmarks.zh-CN.md)
 
+## v2.0 signed image distribution
+
+In the [v2.0.0 trials](benchmarks/distribution-v2.0.0.json), two workers already held the signed image. A third started with an empty distribution cache. The first command checked a synthetic 10 GiB file’s size and returned verified output. It did not load the file into memory. See the [multi-host test procedure](../tests/distribution/README.md) for both runs, transfer counters and the offline read check. `node tests/distribution/report.mjs --check` checks the stored results without running the cluster tests.
+
+These trials require [signed distribution](distribution.md) on supported workers. The earlier release measurements below cover different workloads. Compare results only within the stated test profile.
+
 ## Generating release measurements
 
-Both READMEs, the charts, the website and release notes use the same [timing index](benchmarks/measurements.json). Each series retains observed milliseconds. P50 and P95 use nearest rank. Native single-request and E2B two-request paths stay separate. The first complete run supplies the main table. Repeats appear separately in chronological order. The importer rejects failed, missing or unclean startup trials. Keep failure evidence with the acceptance report. Density reports retain failed levels.
+For the runtime and density results, both READMEs, the charts, the website and release notes use the same [timing index](benchmarks/measurements.json). Each series retains observed milliseconds. P50 and P95 use nearest rank. Native single-request and E2B two-request paths stay separate. The first complete run supplies the main table. Repeats appear separately in chronological order. The importer rejects failed, missing or unclean startup trials. Keep failure evidence with the acceptance report. Density reports retain failed levels.
 
 From the repository root, group `startup-v16.json` and `inline-startup.json` from each batch in one directory. Supply the initial and optional repeat directories in time order. Use `package` for installed artifacts or `source` for source builds. Import all density reports for the batch together. The variables below identify the measured version, initial and repeat directories, and density report.
 
@@ -228,7 +234,7 @@ We used 4 or 26 running sandboxes across two workspaces and sent batches of 10, 
 | 4 | 100 | 17 | 83 | 0 | 138.11 |
 | 26 | 100 | 100 | 0 | 0 | 333.29 |
 
-## Reproduce the measurements
+## Reproduce the v1.8 measurements
 
 To test the published Worker, start with a clean `v1.8.0` checkout on a dedicated Ubuntu 24.04 amd64 host with Docker Compose, Node.js 22, curl, libpython3.12 and umoci. From the repository root, run the following as root to verify the Worker, unpack its OCI image and start test dependencies.
 
@@ -338,7 +344,7 @@ For periodic traffic, configure a template's prewarm settings. A 60-second deman
 
 `GET /sandboxes/{id}/lineage` is an OpenSandbox extension. Each entry in `nodes` has an id, kind, parentID, state and creation time. A deleted branch point records ancestry only. It cannot restore data. Keys scoped to one sandbox or template cannot read the tree. Scoped keys need both read and snapshots actions. Older sessions may lack a deleted parent.
 
-On supported hosts runsc can load uncompressed pages in the background after checkpoint verification and decryption. Set `OPENSANDBOX_LAZY_RESTORE=0` on the worker for synchronous loading. Reflinks depend on filesystem support. Work disks on tmpfs still require copies. [Image distribution](lazy.md) covers the separate shared-storage path for on-demand image reads.
+On supported hosts runsc can load uncompressed pages in the background after checkpoint verification and decryption. Set `OPENSANDBOX_LAZY_RESTORE=0` on the worker for synchronous loading. Reflinks depend on filesystem support. Work disks on tmpfs still require copies. For file sharing across templates, configure [signed image distribution](distribution.md) separately.
 
 ## v1.4 single-host results
 
@@ -391,7 +397,7 @@ Stable releases run 12 serial cycles on GitHub Actions using installed artifacts
 
 ## Sharing template memory on one worker
 
-Workers compare the ordered OCI layer descriptors and root filesystem digest lists. Versions with different configurations can hard-link identical read-only root files on the same filesystem while keeping separate configurations. Lazy mounts are excluded as link sources. Workers unpack normally if the index is stale or linking fails. Existing duplicate directories are left intact.
+Sandboxes mapping the same read-only file on one worker can share physical pages. With [signed distribution](implementation/distribution.md), different templates in the same scope can reference the same file contents in an EROFS pack. ComposeFS metadata keeps the path and permissions for each image. A reused pack alone tells you neither which pages are resident nor how much RAM the processes share.
 
 In a newly built bundled Python template, place non-secret static data in the application artifact under `/app` or `/deps`. The following example reads a shared file at least one page long and edits a private view of its first page.
 
@@ -410,6 +416,6 @@ with open_asset(path) as table:
 
 Mappings default to read-only. Align `offset` to a page boundary. A `length` of zero maps through EOF. Only the private view sees edits. Closing the view discards them. Save persistent results to the work disk. For large ranges use a `memoryview` and release it before closing the mapping. Full slices, `read()` and deserialization create private copies. Rebuild old templates on the updated base image. This does not merge user heaps, secrets, work disks or physical memory across hosts. Quotas stay unchanged.
 
-Run `SHARING_FORKS=10 bash tests/accept.sh sharing` on an isolated Linux worker with access to host `/proc/*/smaps`. Run `node tests/incremental-image.mjs` to verify file reuse across revisions and stale index fallback.
+Run `SHARING_FORKS=10 bash tests/accept.sh sharing` on an isolated Linux worker with access to host `/proc/*/smaps`. For a separate cross-template check, the [v2 page-sharing test](../tests/distribution/sharing.mjs) maps 16 MiB of `/usr/bin/node` from two distinct image digests on one worker and compares physical pages.
 
-[Raw sample](benchmarks/sharing.json) from two instances of one template and ten forks of the first instance. Each touched all 16 MiB. We counted one file mapping per instance to avoid counting systrap tasks sharing an address space twice. Aggregate RSS was 192 MiB and proportional set size (PSS) totaled about 16 MiB. After a one-byte edit and full pause and restore, the full private mapping retained 14 MiB of shared pages. A separate single-page edit window preserved the complete 16 MiB shared view. Additionally reading the file into each Python heap increased aggregate cgroup `memory.current` by 194.3 MiB including runtime overhead. This single file-level experiment does not predict host capacity.
+The [single-template sample](benchmarks/sharing.json) covers two instances of one template and ten forks of the first instance. Each touched all 16 MiB. We counted one file mapping per instance to avoid counting systrap tasks sharing an address space twice. Aggregate RSS was 192 MiB and proportional set size (PSS) totaled about 16 MiB. After a one-byte edit and full pause and restore, the full private mapping retained 14 MiB of shared pages. A separate single-page edit window preserved the complete 16 MiB shared view. Additionally reading the file into each Python heap increased aggregate cgroup `memory.current` by 194.3 MiB including runtime overhead. This single file-level experiment does not predict host capacity.

@@ -1,32 +1,48 @@
-# Worker image distribution
+# How workers load template images
 
-[Home](../README.md) · [Documentation](README.md) · [简体中文](lazy.zh-CN.md)
+[Documentation](README.md) · [简体中文](lazy.zh-CN.md) · [Configure signed distribution](distribution.md) · [How file sharing works](implementation/distribution.md)
 
-[Distribute signed images on demand](distribution.md). Fetch blocks as workers read them and reuse identical files across versions. Off by default.
+Choose how a worker gets the **read-only root filesystem** for a template. Sandbox clients keep using the same template ID. The worker resolves a specific runtime image digest for each build.
 
-This page covers the existing OCI and shared filesystem paths.
+| Deployment | How a cold worker starts | What to provision |
+| --- | --- | --- |
+| Standard OCI (default) | Fetch the selected image if needed, then unpack the complete layout with `umoci`. | A local OCI layout or access to the configured object store. Budget for each image and its unpacked files. |
+| Signed v2 distribution (opt-in) | Verify the manifest, metadata and hash trees, then mount and read missing blocks on demand. | A trusted publisher, a verification key and compatible Linux devices. Use [the operator guide](distribution.md) for setup and disk reservations. |
+| Read-only shared filesystem (optional) | Mount one complete SquashFS or EROFS image from the share. The kernel reads and verifies blocks on access. | A read-only share, a trusted pin per image and the host tools below. Each version is built independently. |
 
-Remote workers normally use object storage and umoci. Add shared storage for startup before the entire image downloads. The scheduler pins the OCI manifest digest on both paths.
+To reuse identical files between templates, enable signed v2 distribution. Within one sharing scope, ComposeFS maps each template’s paths to file contents stored in immutable EROFS packs. The shared filesystem option below also supports EROFS, but produces a standalone image per version. Neither path stores sandbox work disks, mounted volumes, snapshots or checkpoints.
 
-## Reuse OCI layers across versions
+**When upgrading**, update workers that read images before updating publishers. New fallback images each have their own `oci/images/<digest>/` prefix. Workers read the old `oci/blobs/sha256/` layout only if the new manifest is absent. A missing or corrupt object in the new layout fails the load. Keep old objects until the last template and snapshot that needs them has migrated or expired. Budget for the transfer and disk space of each complete OCI copy separately from signed packs.
 
-![Architecture](./diagrams/layers.svg)
+## Which path did my worker use?
 
-The publisher checks SHA-256 objects, uploads missing layers and configs, then publishes the manifest. At first use or prewarming the worker reads the manifest and looks up digests under `.cache/oci-blobs/sha256`. Verified hits are hard-linked into the version's OCI directory. Missing or corrupt blobs download into temporary files and replace cache entries atomically after verification. Both directories require hard-link support on the same filesystem.
+![Template image loading paths](diagrams/layers.svg)
 
-Keep large dependencies in stable base layers. Overlay small file changes in new layers to transfer only the new layer, config and manifest. Repacking one large layer changes its digest and forces retransmission. Existing layouts are never automatically imported. Monitor persistent node cache space and inodes. Standard OCI unpacking requires all referenced layers first.
+For a normal launch the worker tries signed distribution first when enabled and supported. If it is disabled, the host fails the initial capability check or no matching signed manifest exists, the worker can use its existing local root. If the local root is missing, the worker tries a configured shared filesystem mount before unpacking OCI. Builds that need a new OCI revision still require a complete layout.
 
-Install Node.js, Rust, tar and umoci on Linux and run as root from the checkout.
+A bad signature, an unexpected scope or digest, or an error reading a signed manifest stops preparation. A failure to mount the standalone shared image below can fall back to OCI. After a successful mount, read errors reach the caller. Check the worker logs and mount type before interpreting startup times.
 
-```sh
-node tests/incremental-image.mjs
+On the worker, load the [service environment](distribution.md) and run this from its working directory. Set `IMAGE` to the runtime image digest without `sha256:` and `SCOPE` to the workspace scope or `public`.
+
+```bash
+root=".cache/images/${IMAGE:?}"
+if [ -n "${OPENSANDBOX_DISTRIBUTION_DIR:-}" ]; then
+  for scope in "${SCOPE:?}" public; do
+    path="$OPENSANDBOX_DISTRIBUTION_DIR/scoped/$scope/roots/$IMAGE"
+    findmnt -n -M "$path" -o TARGET,FSTYPE || true
+    [ "$scope" != public ] || break
+  done
+fi
+if ! findmnt -n -M "$root" -o TARGET,FSTYPE && [ -x "$root/bin/opensandbox-guest" ]; then
+  printf 'OCI %s\n' "$root"
+fi
 ```
 
-The test generates an 8 MiB random file and a version file, then replaces only the version file. Real publish and pull code uses a local HTTP storage substitute. Counts include PUT and GET bodies and exclude HEAD, headers and TLS. Version two must transfer exactly three new objects under 64 KiB total in each direction. Both unpacked layouts must be correct and share a base layer inode. Cloud authentication and throughput remain untested.
+An `overlay` mount under `scoped` identifies a signed root. A SquashFS or EROFS mount at `.cache/images/$IMAGE` comes from the standalone share. A local guest executable at that path without a mount indicates an unpacked image. Multiple copies can coexist. Use the worker logs and the scope for the actual launch to interpret the result.
 
 ## Read SquashFS on demand
 
-Install jq, umoci, squashfs-tools and cryptsetup-bin on the publisher. Give only the publisher write access and mount the share read-only on workers. Build SquashFS and a dm-verity hash tree from trusted local OCI cache.
+Use a root shell in the publisher’s working directory. Install jq, umoci, squashfs-tools and cryptsetup-bin. Give only the publisher write access and mount the share read-only on workers. Build SquashFS and a dm-verity hash tree from trusted local OCI cache.
 
 ```sh
 id=$(cat .cache/image)
@@ -35,11 +51,9 @@ bash deploy/lazy-image.sh .cache "$id" /mnt/shared
 
 Distribute `.cache/lazy-pins/$id` to the same worker path over a separate trusted configuration channel. It binds the OCI digest to the root hash. Never load it directly from an untrusted share. Keep object storage configured, set `OPENSANDBOX_LAZY_DIR=/mnt/shared` and provide root mount permissions, loop, dm-verity, SquashFS, mount and veritysetup. The share must support loop backing files.
 
-An unpacked local cache takes precedence. Cold nodes locate the image by root hash, create a read-only verification device and mount at `.cache/images/$id`. The kernel verifies accessed data and metadata blocks. Building new tags still requires a complete OCI layout. Missing configuration, device creation failure or mount failure falls back to OCI. After mounting, read and verification failures propagate to callers to prevent live filesystem swaps. Share outages can block I/O. Configure mount timeouts and node removal procedures.
+Cold workers locate the image by root hash, create a read-only verification device and mount at `.cache/images/$id`. The kernel verifies accessed data and metadata blocks. Share outages can block I/O. Configure mount timeouts and node removal procedures.
 
 Each SquashFS version is built independently. Publication traffic may exceed the changed data size. Retain versions still in use. Drain instances and stop affected workers before `umount ".cache/images/$id"`. Deferred removal releases the verification device after its last reference.
-
-Run `bash tests/lazy-image.sh` as Linux root with the required kernel features. The test corrupts a middle block in a random cold file. Mounting and hot reads must succeed while the cold read fails. A local directory simulates shared storage, so cross-host transfer volume remains unmeasured.
 
 ## EROFS and first-command verification
 
@@ -52,29 +66,20 @@ bash deploy/lazy-image.sh .cache "$id" /mnt/shared erofs
 
 The publisher creates `root.erofs` and `root.verity`. Distribute the `erofs:<root hash>` pin over the trusted channel described above. Only the local pin selects the filesystem. Omit the fourth argument or specify `squashfs` to publish a legacy bare hash for older workers. Changing a pin leaves existing mounts in place. Drain and unmount as described above before switching. EROFS mount failures fall back to full OCI. Corrupt reads after mounting fail in place.
 
-The full test requires both filesystems and their image tools, the Rust toolchain, GNU coreutils, ldd, findmnt and `.cache/runsc` (or set `RUNSC` or install runsc on PATH). Run `LAZY_ROUNDS=10 bash tests/lazy-image.sh` as Linux root. The default is three rounds per format. Each round creates a fresh verification device while retaining the host page cache. Timing runs from starting the mount fixture until gVisor exits after running `/bin/cat /hot`. It includes mounting and runtime startup and teardown, excluding compilation, publication, scheduling and API time. The test checks command output, absence of a worker OCI layout, fewer bytes read from the dm device than the image size, and rejection of the corrupted cold file. Device counters exclude hash tree traffic. Nearest-rank p50 and p99 on small samples are for regression testing only.
+The full test requires both filesystems and their image tools, the Rust toolchain, GNU coreutils, ldd, findmnt and `.cache/runsc` (or set `RUNSC` or install runsc on PATH). The first test below uses a local directory as the share and corrupts a block in a cold file. The default is three rounds per format. Each round creates a fresh verification device while retaining the host page cache. Timing runs from starting the mount fixture until gVisor exits after running `/bin/cat /hot`. It includes mounting and runtime startup and teardown, excluding compilation, publication, scheduling and API time. The test checks command output, absence of a worker OCI layout, fewer bytes read from the dm device than the image size, and rejection of the corrupted cold file. Device counters exclude hash tree traffic and do not measure cross-host traffic. Nearest-rank p50 and p99 on small samples are for regression testing only.
 
-## Worker caches and read-ahead
+## Startup file read-ahead
 
-OCI layers with identical digests already share a local blob. Mount each source directory read-only on the destination worker. Keep tenants out of these directories. These settings are independent.
+On Linux 5.6 or newer, the worker can use inotify to learn which files open in common boot directories during startup. It keeps up to 64 profiles in memory, each with at most 64 files. The key is the image digest, plus the sharing scope for signed images. Concurrent starts can contribute to one profile. Restarting the worker clears it.
 
-| Worker setting | Behavior |
-| --- | --- |
-| `OPENSANDBOX_BLOB_PEERS=/mnt/a/oci-blobs:/mnt/b/oci-blobs` | Mount each source worker’s `.cache/oci-blobs`. On a local miss, use the verified manifest to check sizes and digests of peer layers and configs. The manifest still comes from object storage. |
-| `OPENSANDBOX_OCI_PEER_EXPORT=1` | The source retains an extra copy of newly distributed application archives with mode 0600 when space permits. Budget for the extra disk usage. |
-| `OPENSANDBOX_OCI_PEERS=/mnt/a/oci:/mnt/b/oci` | Mount each source’s runtime `worker/<node>/oci` directory. The destination first checks workspace authorization and requires a recorded archive digest. |
-| `OPENSANDBOX_IMAGE_PREFETCH=0` | Disable file read-ahead, which is enabled by default. |
-
-Use colon-separated absolute paths configured by the operator. A miss, unsafe link, checksum failure or three-second timeout falls back to object storage. Operators provision these mounts and grant read access only to trusted workers. There is no automatic peer discovery.
-
-On Linux 5.6 or newer, the worker observes file opens in common boot directories with inotify during a cold start. It keeps up to 64 files per digest and 64 digests in memory. Restarting the worker clears the history. Concurrent opens on the same version can contribute to the same profile. On later starts, up to four background tasks issue fadvise hints for at most 1 MiB per file and 8 MiB per start. Symlinks, special files and nested mounts are skipped. The kernel can ignore these hints.
+On later starts, up to four background tasks issue `fadvise` hints for at most 1 MiB per file and 8 MiB per start. Symlinks, special files and nested mounts are skipped. The kernel can ignore the hints. Set `OPENSANDBOX_IMAGE_PREFETCH=0` to disable this optimization. This setting leaves image distribution and the warm pool unchanged.
 
 ## Verify on a disposable Linux host
 
 Follow the [deployment guide](quickstart.md) and install the source test dependencies. Run these checks as root. The storage suite uses a temporary MinIO container. The last command also requires rclone, FUSE and EROFS tools.
 
 ```bash
-node tests/incremental-image.mjs
+LAZY_ROUNDS=10 bash tests/lazy-image.sh
 bash tests/image-prefetch.sh
 LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 ```

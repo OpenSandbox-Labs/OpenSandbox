@@ -132,7 +132,7 @@ pub async fn reconcile(st: &Store) -> Result<()> {
                     if e.reason == "capacity" {
                         "可用磁盘空间不足"
                     } else {
-                        "应用层未授权、拉取或校验失败"
+                        "应用制品未授权、拉取或校验失败"
                     }
                 })
         } else {

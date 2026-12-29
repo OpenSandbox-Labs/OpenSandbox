@@ -2,7 +2,7 @@
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash,randomBytes} from 'node:crypto'
 import {once} from 'node:events'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs'
 import {createServer} from 'node:net'
 import {createServer as httpServer,request} from 'node:http'
 import {request as secureRequest} from 'node:https'
@@ -49,8 +49,12 @@ try{
   }else assert.equal(archiveSha,null)
   rmSync(src,{recursive:true})
   rmSync(layout,{recursive:true})
-  const caches=dirs.map(dir=>join(dir,'oci',digest.slice(7)))
-  const file=join(caches[1],artifact.layers[0].diffId.slice(7),'proof')
+  const key=createHash('sha256').update(team+'\0'+digest).digest('hex')
+  const caches=dirs.map(dir=>join(dir,'oci',key))
+  const file=join(caches[1],'app','proof')
+  const originalFile=join(caches[0],'app','proof')
+  const oldLayer=join(state,'runs',ns,'oci',artifact.layers[0].diffId.slice(7))
+  assert.ok(!existsSync(oldLayer),'导入遗留了全局层目录')
   const r=await tenant.ui('templates',{name,cpuCount:0.5,artifactDigest:digest})
   template='templates/'+r.id
   assert.equal(r.status,'ready',r.lastError)
@@ -86,7 +90,7 @@ try{
   if(env.OPENSANDBOX_ARTIFACT_ENDPOINT) credentials.push('artifact-access','artifact-secret')
   for(const key of credentials)
     writeFileSync(join(tmp,key),readFileSync(join(state,key)),{mode:0o600})
-  const peerEnv={}
+  const workerEnv={}
   if(archiveSha){
     const upstream=new URL(env.OPENSANDBOX_ARTIFACT_ENDPOINT)
     const forward=upstream.protocol==='https:'?secureRequest:request
@@ -102,11 +106,9 @@ try{
     })
     proxy.listen(0,'127.0.0.1')
     await once(proxy,'listening')
-    peerEnv.OPENSANDBOX_ARTIFACT_ENDPOINT='http://127.0.0.1:'+proxy.address().port
-    peerEnv.OPENSANDBOX_OCI_PEERS=join(dirs[0],'oci')
-    assert.equal(createHash('sha256').update(readFileSync(join(caches[0],'archive'))).digest('hex'),archiveSha)
+    workerEnv.OPENSANDBOX_ARTIFACT_ENDPOINT='http://127.0.0.1:'+proxy.address().port
   }
-  worker=spawn(bin,['worker'],{env:{...env,...peerEnv,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
+  worker=spawn(bin,['worker'],{env:{...env,...workerEnv,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,
     OPENSANDBOX_NODE:target,OPENSANDBOX_WORKER_PORT:String(port),OPENSANDBOX_POOL_ID:original.pool},stdio:'inherit'})
   await until(async()=>{
     assert.equal(worker.exitCode,null,'第二个 Worker 提前退出')
@@ -114,31 +116,32 @@ try{
   },'新执行节点注册')
   const all=await wait('all',2)
   assert.deepEqual(all.nodes.filter(n=>n.status==='ready').map(n=>n.node).sort(),[source,target].sort())
+  assert.ok(caches.every(dir=>!existsSync(join(dir,'archive'))),'Worker 不应另存可供其他节点下载的归档')
+  assert.equal(readFileSync(originalFile,'utf8'),name)
   assert.equal(readFileSync(file,'utf8'),name)
+  if(archiveSha)assert.ok(originReads>0,'空盘节点必须读取当前工作区的对象归档')
+  const initialReads=originReads
   const inode=statSync(file).ino
   await configure('all')
   await wait('all',2)
   assert.equal(statSync(file).ino,inode)
-  if(archiveSha){
-    assert.equal(originReads,0,'空盘 Worker 应先从授权 peer 读取')
-    // 两端同时损坏，强制新规则触发重验，必须重新从真实对象存储拉取。
-    writeFileSync(join(caches[0],'archive'),'corrupt')
-    writeFileSync(file,'corrupt')
-    await configure('replicas',2)
-    await wait('replicas',2)
-    assert.equal(readFileSync(file,'utf8'),name)
-    assert.ok(originReads>0,'错误摘要必须回源')
-    const reads=originReads
-    const peerFile=join(caches[0],'archive')
-    rmSync(peerFile)
-    symlinkSync(join(tmp,'archive'),peerFile)
-    writeFileSync(file,'corrupt')
-    await configure('all')
-    await wait('all',2)
-    assert.equal(readFileSync(file,'utf8'),name)
-    assert.ok(originReads>reads,'即使链接目标摘要正确也必须拒绝并回源')
-    console.log('PASS 两个 Worker 首次复用归档零回源、损坏与符号链接各自触发重新下载并校验')
-  }else console.log('SKIP peer 归档测试需要配置对象存储')
+  assert.equal(originReads,initialReads)
+  // 只有目标副本被篡改。重验必须回源修复，不能沿链接借用另一节点上的有效文件。
+  writeFileSync(file,'corrupt')
+  assert.equal(readFileSync(originalFile,'utf8'),name)
+  await configure('replicas',2)
+  await wait('replicas',2)
+  assert.equal(readFileSync(file,'utf8'),name)
+  if(archiveSha)assert.ok(originReads>initialReads,'错误摘要必须回源')
+  const reads=originReads
+  rmSync(file)
+  symlinkSync(originalFile,file)
+  await configure('all')
+  await wait('all',2)
+  assert.ok(lstatSync(file).isFile())
+  assert.equal(readFileSync(file,'utf8'),name)
+  if(archiveSha)assert.ok(originReads>reads,'即使链接目标摘要正确也必须拒绝并回源')
+  console.log('PASS 空盘节点从工作区归档准备独立副本，损坏与符号链接各自触发修复和校验')
   await configure('replicas',1)
   const selected=(await wait('replicas',1)).nodes.find(n=>n.status==='ready').node
   // 两个节点均有余量时，只有一个副本就绪，优先派给该节点。
@@ -182,7 +185,7 @@ try{
   await tenant.remove(sid)
   sid=null
   await until(async()=> (await tenant.ui(path)).mode==='off'&&caches.every(p=>!existsSync(p)),'关闭规则后回收两端镜像副本',60)
-  assert.equal(readFileSync(join(state,'runs',ns,'oci',artifact.layers[0].diffId.slice(7),'proof'),'utf8'),name)
+  assert.ok(!existsSync(oldLayer))
   // 两台节点各一个实例，无显式缓存规则。按同模板活跃实例亲和排序，应胜过节点名。
   const active=[]
   try{
@@ -201,7 +204,7 @@ try{
   }finally{
     for(const [owner,id] of active)await owner.remove(id)
   }
-  save('image-cache',{peerFallbackReads:archiveSha?originReads:null,digest,all:all.nodes,smart:smart.desired,startup:box.startup.imageCache,usage:before})
+  save('image-cache',{archiveReads:archiveSha?originReads:null,digest,all:all.nodes,smart:smart.desired,startup:box.startup.imageCache,usage:before})
   console.log('PASS 源节点停调后新节点命中并读取应用文件、损坏后修复、智能模式保留一份、在用保护、关闭后物理回收')
 }finally{
   try{

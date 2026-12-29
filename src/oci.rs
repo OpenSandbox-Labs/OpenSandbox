@@ -97,24 +97,26 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
     let existing:Option<V>=sqlx::query_scalar("SELECT artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND (node IS NULL OR node=$3) FOR UPDATE")
         .bind(team).bind(digest).bind(&st.node).fetch_optional(&mut *tx).await?
         .ok_or_else(||anyhow::anyhow!("此工作区和摘要未获批准，或已绑定其他节点"))?;
-    let (artifact, reused) = layout::import(layout.as_ref(), digest)?;
-    // 先上传内容寻址的不可变归档，再随授权事务发布指针，回滚不会覆盖旧版。
-    let mut archive = Vec::new();
-    artifact.send_from(&crate::store::run_root().join("oci"), &mut archive)?;
+    // 只在本次导入的私有目录解包。跨版本共享由签名视图按文件内容处理。
+    let run = crate::store::run_root();
+    std::fs::create_dir_all(&run)?;
+    let stage = tempfile::tempdir_in(&run)?;
+    let (artifact, mut archive) = layout::import(layout.as_ref(), digest, stage.path())?;
     let descriptor = json!(artifact);
     anyhow::ensure!(
         existing.is_none_or(|v| v == descriptor),
-        "已发布的同摘要应用层不可替换"
+        "已发布的同摘要应用制品不可替换"
     );
-    let mut archive = artifact.publish_view(team, archive).await?;
+    artifact.publish_view(team, stage).await?;
     let artifact = descriptor;
+    // 先上传工作区内不可变的完整归档，再随授权事务发布指针。
     let archive_sha = if crate::artifact::enabled() {
         let hash = crate::model::digest(&archive);
-        let tmp = tempfile::NamedTempFile::new_in(crate::store::run_root())?;
+        let tmp = tempfile::NamedTempFile::new_in(&run)?;
         std::fs::write(tmp.path(), &archive)?;
         archive.clear();
         let uploaded = crate::artifact::put_async(&archive_key(team, &hash), tmp.path()).await?;
-        anyhow::ensure!(uploaded == hash, "应用层上传摘要不一致");
+        anyhow::ensure!(uploaded == hash, "应用制品上传摘要不一致");
         Some(hash)
     } else {
         None
@@ -143,7 +145,7 @@ pub async fn import(args: &[String]) -> anyhow::Result<()> {
     tx.commit().await?;
     println!(
         "{}",
-        json!({"team":team,"artifact":artifact,"reusedLayers":reused,"archiveSha":archive_sha})
+        json!({"team":team,"artifact":artifact,"archiveSha":archive_sha})
     );
     Ok(())
 }
@@ -161,7 +163,7 @@ pub async fn lookup(
     sha(value)?;
     let (node,artifact):(String,V)=sqlx::query_as("SELECT node,artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE")
         .bind(team).bind(value).fetch_optional(&mut **tx).await?
-        .ok_or_else(||Fault::conflict("此工作区未发布该应用层或授权已撤回"))?;
+        .ok_or_else(||Fault::conflict("此工作区未发布该应用制品或授权已撤回"))?;
     Ok((Some(node), Some(serde_json::from_value(artifact)?)))
 }
 
@@ -180,7 +182,7 @@ pub async fn pin(
     }
     let (node, artifact) = lookup(tx, team, &json!(digest)).await?;
     if artifact != cfg.artifact {
-        return Err(Fault::conflict("模板应用层与发布记录不一致"));
+        return Err(Fault::conflict("模板应用制品与发布记录不一致"));
     }
     // 旧版导入只有源节点可用。共享归档存在后才解除硬绑定，卷与快照依旧锁定原节点。
     if sqlx::query_scalar::<_, bool>(
@@ -200,14 +202,20 @@ impl Artifact {
     pub fn digest(&self) -> &str {
         &self.digest
     }
-    pub fn mounts(&self, team: &str) -> Result<Vec<V>> {
+    pub fn mounts(&self, team: &str, resuming: bool, bundle: &std::path::Path) -> Result<Vec<V>> {
+        // 只允许升级前创建的实例唤醒时识别旧挂载。新版副本丢失不能被误判为旧实例。
+        let scoped = bundle.join("artifact-scoped-v1");
+        if !resuming {
+            std::fs::File::create(&scoped)?;
+        }
         if let Some(mounts) = self
             .view_mounts(team)
-            .map_err(|_| Fault::worker("签名应用层校验失败"))?
+            .map_err(|_| Fault::worker("签名应用制品校验失败"))?
         {
             return Ok(mounts);
         }
-        layout::mounts(self).map_err(|_| Fault::worker("节点缺少受信应用层或只读内容校验失败"))
+        self.local_mounts(team, resuming && !scoped.try_exists()?)
+            .map_err(|_| Fault::worker("节点缺少受信应用制品或只读内容校验失败"))
     }
 }
 pub(crate) use import::scan_import;
