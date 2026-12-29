@@ -253,6 +253,7 @@ export const sections = [
       ['Worker', 'Worker', 'implementation/runtime'],
       ['E2B request routing', 'E2B 请求路由', 'implementation/index#request', 'Follow a create request', '从创建到执行'],
       ['OCI layer distribution', 'OCI 镜像分发', 'lazy#layers', 'Reuse OCI layers across versions', '跨版本复用 OCI 层'],
+      ['Shared image reads', '共享镜像读取', 'implementation/distribution#image-read', 'Files, packs and blocks', '先区分文件、包和块'],
       ['Credential injection', '出站凭证注入', 'architecture/index#credentials', 'Credential injection at the proxy', '出站代理如何注入凭证'],
       ['Cross-host recovery', '跨节点接管', 'architecture/index#recovery', 'Recovery after worker loss', 'Worker 失联后如何接管'],
       ['Observability', '可观测性', 'architecture/index#observability', 'From a request to a dashboard', '从单次请求到监控大盘'],
