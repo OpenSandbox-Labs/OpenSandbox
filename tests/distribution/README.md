@@ -65,6 +65,9 @@ run offline
 node tests/distribution/sharing.mjs "$C" "$template" "$SAMPLER"
 node tests/distribution/offline.mjs "$C" "$template" "$ORIGIN_HOOK"
 node tests/distribution/origin.mjs "$C" "$image"
+# Preserve the 100-request report. This interrupts peer and origin reads across the pool.
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/partial" run concurrent 1
+node tests/distribution/partial.mjs "$C" "$template"
 ```
 
 For a separate fault run, use `run concurrent 100` again. On C, with the same test environment and namespace, execute `bash tests/distribution/recovery.sh "$PACK" "$TEST_UNIT"` while at least 1 GiB is missing. PACK is the digest of the large EROFS pack, not the image digest. The script checks the NBD PID and restart cursor. On the management host, run `run read` to verify four independent file offsets. Restore the pool limits and decommission the cluster.

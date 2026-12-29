@@ -234,6 +234,8 @@ To check a peer transfer, fully cache one pack on A and wait for its report. On 
 
 ### Test origin outages safely
 
+**What happens before the download finishes?** If all sources disappear, the application can still use local data. Reading a missing block may return an I/O error. Once a source is available again, retry the failed read in the application and check the result. OpenSandbox never substitutes zeroes for missing data or automatically replays a command. Treat a version as ready for offline use only when all required packs have passed verification.
+
 On an isolated worker, check that the signed manifest, metadata, trees and every required pack are local. Verify the image and wait for complete cache coverage. Keep the control plane available, isolate the image origin and peers, then repeat the Python test with a new sandbox. This checks the selected image path only. Other templates, imports, checkpoints and external services may still need connectivity.
 
 After restart the worker re-registers sources from signed local manifests and resumes partial copies with saved bitmaps. A status entry only confirms a local manifest. A missing index (HTTP 404) can allow OCI fallback. A bad signature, a scope or image mismatch and origin errors are failures. Restore the trusted key and matching artifacts before retrying.

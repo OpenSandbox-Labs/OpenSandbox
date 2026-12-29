@@ -65,6 +65,9 @@ run offline
 node tests/distribution/sharing.mjs "$C" "$template" "$SAMPLER"
 node tests/distribution/offline.mjs "$C" "$template" "$ORIGIN_HOOK"
 node tests/distribution/origin.mjs "$C" "$image"
+# 独立报告目录保留上面的百并发样本。短时禁用整个池的互传和回源。
+OPENSANDBOX_REPORT_DIR="$PWD/.cache/partial" run concurrent 1
+node tests/distribution/partial.mjs "$C" "$template"
 ```
 
 另起一轮 `run concurrent 100` 注入故障。趁剩余量超过 1 GiB，在 C 上使用相同测试环境和命名空间，执行 `bash tests/distribution/recovery.sh "$PACK" "$TEST_UNIT"`。PACK 填大 EROFS 包的摘要。脚本会校验 NBD 进程身份，并核对重启前后的续传位置。回到管理机运行 `run read` 验证四处内容。完成后恢复节点池配置并释放测试资源。

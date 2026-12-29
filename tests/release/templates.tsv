@@ -204,6 +204,7 @@ OCI页面	层详情	查看应用与依赖层及只读状态	oci-web	浏览器按
 按需启动	目标机全冷	清空目标分发缓存，连续十次核对首命令和网卡流量	distribution-empty	"n":10
 按需启动	冷缓存并发	一百次并发两包均缺失，只有两个任务	distribution-concurrent-empty	"successful":100,"jobs":2,"uniquePacks":2
 按需启动	增量包并发	一百次并发基础包已缓存，只有一个任务	distribution-concurrent	"successful":100,"jobs":1,"uniquePacks":2
+按需启动	未补齐时断源	已读块可用，缺失块报错，恢复传输后原实例重读成功	distribution-partial	服务来源停用后已读块可用
 按需启动	离线复用	补齐后停止源站和分发，已有及新建实例均可读取不同偏移的数据	distribution-offline	分发流量增量为零
 资源调度	前台优先	交替运行八组前台命令，核对后台进度与 P99 影响	distribution-latency	"change":
 资源调度	两个供数源	比较独立回源和双节点补齐的完整回源流量	distribution-origin	两个热节点共同供数
