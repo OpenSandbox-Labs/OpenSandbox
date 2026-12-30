@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -226,11 +227,11 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
     let tree = tmp.join("tree");
     fs::create_dir_all(tree.join("opt"))?;
     fs::rename(bundle.join("rootfs"), tree.join("opt/imported"))?;
-    // scratch 镜像没有根目录元数据，解包器会沿用宿主 umask。仅开放挂载入口，保留镜像内部权限。
-    fs::set_permissions(
-        tree.join("opt/imported"),
-        <fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
-    )?;
+    // 最小基础镜像可能没有 /opt。显式归档两级入口，避免解包时继承发布机的 077 掩码。
+    // 不递归改权限，用户镜像内部的私有文件仍按原权限访问。
+    for path in ["opt", "opt/imported"] {
+        fs::set_permissions(tree.join(path), fs::Permissions::from_mode(0o755))?;
+    }
     for entry in walkdir::WalkDir::new(&tree) {
         let ty = entry?.file_type();
         ensure!(
@@ -253,7 +254,7 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
             .arg(&tree)
             .arg("-cf")
             .arg(&tar)
-            .arg("opt/imported")
+            .arg("opt")
             .status()?
             .success(),
         "导入层归档失败"

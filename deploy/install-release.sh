@@ -213,9 +213,20 @@ if [[ -z $current || ! -x /usr/local/sbin/opensandbox-release ]]; then
   probe() {
     local key
     key=$(docker compose exec -T api cat /state/demo.key </dev/null)
-    printf 'X-API-Key: %s\n' "$key" | curl -fsS --max-time 45 -H @- "$@"
+    printf 'X-API-Key: %s\n' "$key" | curl -sS --fail-with-body --max-time 45 -H @- "$@"
   }
-  sid=$(probe -H 'Content-Type: application/json' -d '{"templateID":"python","timeout":30,"autoPause":false}' "$endpoint" | jq -er '.sandboxID')
+  # 心跳先于完整准入采样就绪。只重试明确未分配实例的容量拒绝，超时和执行异常不能重放创建。
+  for attempt in {1..15}; do
+    if probe -H 'Content-Type: application/json' -d '{"templateID":"python","timeout":30,"autoPause":false}' "$endpoint" >"$tmp/probe.json"; then
+      break
+    fi
+    jq -c '{code,reason,metric,message}' "$tmp/probe.json" >&2 || true
+    if (( attempt == 15 )) || ! jq -e '.code == 503 and .reason == "capacity"' "$tmp/probe.json" >/dev/null; then
+      fail '安装后创建沙箱失败，请检查 opensandbox-compose-worker.service 日志'
+    fi
+    sleep 2
+  done
+  sid=$(jq -er '.sandboxID' "$tmp/probe.json")
   [[ $sid =~ ^rl-[a-zA-Z0-9_-]+$ ]]
   probe -X DELETE "$endpoint/$sid" >/dev/null
 fi
