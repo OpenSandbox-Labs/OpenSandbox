@@ -54,6 +54,7 @@ jobs:
         run: |
           npm ci --prefix web --ignore-scripts
           npm run --prefix web build
+          npm ci --prefix tests --ignore-scripts
           OPENSANDBOX_CHROME="$(command -v google-chrome)" node tests/unified-volumes-web.mjs
           node tests/protocol.mjs
           npm install --prefix "$RUNNER_TEMP/sql" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.4

@@ -71,6 +71,7 @@ cp "$release"/deploy/{worker-pack.sh,worker-install.sh,distribution.sh,volumes.s
 cp "$release"/deploy/compose/juicefs-client.sh deploy/compose/
 ln -s "$repo/tests/node_modules" tests/node_modules
 cp "$repo"/tests/{accept.sh,manual-examples.mjs,worker-artifacts.sh,worker-clean.sh,worker-takeover.sh,worker-takeover.mjs,recovery-points.mjs,runtime.mjs} tests/
+cp "$repo"/tests/{volume-workers.sh,volume-scheduling.mjs,retain-volume.mjs} tests/
 cp "$repo/examples/recovery/index.mjs" examples/recovery/
 # 同机接管和手册用例共用完整包。本机的按需端口已由上面的真实服务占用。
 export OPENSANDBOX_STATE="$work/.state" OPENSANDBOX_EXECUTOR=local OPENSANDBOX_DISTRIBUTION_MODE=local
@@ -88,6 +89,12 @@ for key in pg-user redis-token session.key worker.key artifact-access artifact-s
   api cat "/state/$key" > ".state/$key"
   test -s ".state/$key"
 done
+# 一个客户端沿用发行版已挂载的 JuiceFS，另一个独立挂载。两个 Worker 只操作随机测试命名空间。
+install -m600 "$state/juicefs-pg" .state/juicefs-pg
+OPENSANDBOX_JUICEFS_ROOT="$state/juicefs" \
+  OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=${OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:-/etc/opensandbox/distribution.pub} \
+  bash tests/volume-workers.sh
+bash tests/accept.sh retain-volume
 bash tests/worker-artifacts.sh offline
 echo 'Running examples/recovery'
 node examples/recovery/index.mjs
