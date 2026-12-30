@@ -17,7 +17,7 @@ stage=$(mktemp -d "$cache/desktop/build.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 packages=(
   xvfb evilwm nedit xdotool scrot x11-xkb-utils xkb-data x11-common libx11-data
-  xfonts-utils xfonts-encodings xfonts-base xfonts-75dpi
+  xfonts-utils xfonts-encodings xfonts-base xfonts-75dpi fonts-dejavu-core
   libxm4 libxdo3 libxkbcommon0 libxtst6 libimlib2t64 libxcomposite1 libxfixes3
   libx11-xcb1 libxcb-shm0 libgl1 libglx0 libglvnd0 libice6 libsm6 libx11-6
   libxau6 libxdmcp6 libxext6 libxfont2 libxft2 libxinerama1 libxmu6 libxrandr2
@@ -72,7 +72,9 @@ cp "$pkg/$lib/imlib2/loaders/png.so" "$root/$lib/imlib2/loaders/"
 cp -a "$pkg"/usr/share/X11/{xkb,locale,XErrorDB} "$root/usr/share/X11"
 cp -L "$pkg"/etc/X11/rgb.txt "$root/usr/share/X11/"
 cp -a "$pkg/usr/share/fonts/X11" "$root$fonts"
-mkdir -p "$root/etc/fonts"
+mkdir -p "$root/etc/fonts" "$root/usr/share/fonts"
+# NEdit 需要可缩放字体。关闭浏览器构建时，基础镜像不会提供这份字体。
+cp "$pkg/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" "$root/usr/share/fonts/"
 cp "$pkg/etc/fonts/fonts.conf" "$root/etc/fonts/"
 for family in misc 75dpi; do
   dir="$root$fonts/$family"
