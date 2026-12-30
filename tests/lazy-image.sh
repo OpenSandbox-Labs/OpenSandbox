@@ -40,9 +40,25 @@ mv layout "publisher/.cache/oci/$id"
 # 只允许一次性发布机接触构建源和私钥，随后在断网、无 OCI 的 Worker 上挂载。
 openssl genpkey -algorithm ED25519 -out publisher/key
 openssl pkey -in publisher/key -pubout -out "$OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY"
-(cd publisher && OPENSANDBOX_REMOTE_WORKER=0 OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=$PWD/key "$bin" distribution migrate public "$id")
-rm -rf publisher
 dir=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public
+(
+  cd publisher
+  export OPENSANDBOX_REMOTE_WORKER=0 OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=$PWD/key
+  "$bin" distribution migrate public "$id" >/dev/null
+  "$bin" distribution mount public "$id" >/dev/null
+  # 模拟发布机换盘后只有签名包和挂载，索引没有随源站下发。新版本应只打包新增文件。
+  rm -rf "$dir/indexes"
+  echo change >extra
+  tar -cf - extra | umoci raw add-layer --image ".cache/oci/$id:runtime" /dev/stdin
+  next=$(jq -er '.manifests[0].digest | split(":")[1]' ".cache/oci/$id/index.json")
+  mv ".cache/oci/$id" ".cache/oci/$next"
+  "$bin" distribution migrate public "$next" >/dev/null
+  "$bin" distribution verify-packs public "$id" >base.json
+  "$bin" distribution verify-packs public "$next" |
+    jq -e --slurpfile base base.json '(.packs|length)==2 and any(.packs[]; .id==$base[0].packs[0].id)' >/dev/null
+)
+bash "$cleanup_script"
+rm -rf publisher
 root=$dir/roots/$id
 manifest=$(RUST_LOG=off "$bin" distribution verify-packs public "$id")
 pack=$(jq -er 'select((.packs|length)==1) | .packs[0].id' <<<"$manifest")

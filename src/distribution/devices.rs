@@ -817,6 +817,24 @@ impl<'a> Device<'a> {
         Ok(())
     }
 }
+pub(super) fn mounted_objects(dir: &Path, pack: &Pack) -> Result<Option<Vec<String>>> {
+    let d = Device::new(dir, pack)?;
+    // 只认属于当前域、设备号匹配且通过 dm-verity 的只读 EROFS。普通目录不可作为内容索引。
+    if !d.mounted()? || d.work.join("invalid").exists() {
+        return Ok(None);
+    }
+    let mut objects = Vec::new();
+    for entry in fs::read_dir(&d.target)? {
+        let entry = entry?;
+        let id = entry.file_name().to_string_lossy().into_owned();
+        check_digest(&id)?;
+        ensure!(entry.file_type()?.is_file(), "invalid EROFS content object");
+        objects.push(id);
+    }
+    objects.sort_unstable();
+    Ok(Some(objects))
+}
+
 pub(super) fn verify_local(dir: &Path, pack: &Pack) -> Result<()> {
     let d = Device::new(dir, pack)?;
     d.require_local()?;
@@ -937,6 +955,22 @@ fn verity_valid(status: &str, bytes: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn publisher_ignores_unmounted_object_directory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let pack = Pack {
+            id: "1".repeat(64),
+            bytes: 8192,
+            verity: "2".repeat(64),
+            root: "3".repeat(64),
+        };
+        let target = dir.path().join("mounts").join(&pack.id);
+        fs::create_dir_all(&target)?;
+        fs::write(target.join("a".repeat(64)), b"fake")?;
+        assert!(mounted_objects(dir.path(), &pack)?.is_none());
+        Ok(())
+    }
+
     #[test]
     fn complete_clone_becomes_an_offline_pack_without_a_second_copy() -> Result<()> {
         let dir = tempfile::tempdir()?;

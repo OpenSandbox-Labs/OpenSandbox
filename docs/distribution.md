@@ -369,7 +369,7 @@ Change one file and publish a second version on the same publisher in the same s
 <details>
 <summary>When packs can be reused and how to read cache metrics</summary>
 
-The publisher must still have valid packs, indexes and hash trees. Changing one byte changes the whole file digest. Unchanged objects may retain an entire old pack, including unused bytes. The builder targets 2 GiB per pack, allows one oversized file per pack and may regroup smaller contributions to stay within 256 packs.
+When replacing a publisher, mount A and wait for full download before building B. The builder can rebuild a missing file index from the verified local pack. Changing one byte changes the whole file digest. Unchanged objects may retain an entire old pack, including unused bytes. The builder targets 2 GiB per pack, allows one oversized file per pack and may regroup smaller contributions to stay within 256 packs.
 
 - `sharedBytes` counts full packs referenced by multiple local manifests. `addedBytes` counts unshared pack bytes at observation time.
 - rawBytes counts pack references, uniqueBytes deduplicates within each scope, physicalBytes counts hydrated bytes and allocatedBytes estimates disk blocks allocated for pack data. These metrics exclude build inputs, metadata, trees and daemon caches.

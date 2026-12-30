@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, BufWriter, Write},
     os::unix::{
@@ -191,26 +191,17 @@ fn groups(objects: Objects, limit: u64) -> Vec<Objects> {
     result
 }
 
-fn reuse(dir: &Path, tree: &mut Tree) -> Result<(Vec<Pack>, Vec<Objects>)> {
+fn save_index(dir: &Path, index: &Index) -> Result<()> {
+    let data = serde_json::to_vec(index)?;
+    let sum = hex::encode(Sha256::digest(&data));
+    super::trust::atomic(&dir.join(format!("indexes/{sum}.json")), &data)
+}
+
+fn reuse(dir: &Path, scope: &str, tree: &mut Tree) -> Result<(Vec<Pack>, Vec<Objects>)> {
     let mut packs = Vec::new();
-    let mut paths = fs::read_dir(dir.join("indexes"))?.collect::<io::Result<Vec<_>>>()?;
-    paths.sort_by_key(|e| e.file_name());
-    for entry in paths {
-        if tree.objects.is_empty() {
-            break;
-        }
-        let path = entry.path();
-        if path.extension().is_none_or(|x| x != "json") {
-            continue;
-        }
-        let bytes = fs::read(&path)?;
-        ensure!(
-            entry.file_name() == format!("{}.json", hex::encode(Sha256::digest(&bytes))).as_str(),
-            "invalid pack index checksum"
-        );
-        let Index { pack, objects } = serde_json::from_slice(&bytes)?;
+    let mut consider = |tree: &mut Tree, Index { pack, objects }: Index| -> Result<()> {
         if !objects.iter().any(|o| tree.objects.contains_key(o)) {
-            continue;
+            return Ok(());
         }
         check_digest(&pack.id)?;
         check_digest(&pack.verity)?;
@@ -219,7 +210,7 @@ fn reuse(dir: &Path, tree: &mut Tree) -> Result<(Vec<Pack>, Vec<Objects>)> {
         let verity = dir.join(format!("verity/{}.verity", pack.verity));
         // 索引可比本机缓存活得更久。只复用仍可完整校验并上传的包。
         if !data.try_exists()? || !verity.try_exists()? {
-            continue;
+            return Ok(());
         }
         ensure!(
             verified(dir, &data, &pack.id)? == pack.bytes,
@@ -235,6 +226,62 @@ fn reuse(dir: &Path, tree: &mut Tree) -> Result<(Vec<Pack>, Vec<Objects>)> {
             }
         }
         packs.push((saved, pack, matched));
+        Ok(())
+    };
+    let mut paths = fs::read_dir(dir.join("indexes"))?.collect::<io::Result<Vec<_>>>()?;
+    paths.sort_by_key(|e| e.file_name());
+    // 已下载的内容包不一定由本机构建，源站不分发本地索引。
+    let mut missing = HashSet::new();
+    if dir.join("mounts").is_dir() {
+        for entry in fs::read_dir(dir.join("mounts"))? {
+            let id = entry?.file_name().to_string_lossy().into_owned();
+            if dir.join(format!("packs/{id}.erofs")).is_file() {
+                missing.insert(id);
+            }
+        }
+    }
+    for entry in paths {
+        if tree.objects.is_empty() {
+            break;
+        }
+        let path = entry.path();
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let bytes = fs::read(&path)?;
+        ensure!(
+            entry.file_name() == format!("{}.json", hex::encode(Sha256::digest(&bytes))).as_str(),
+            "invalid pack index checksum"
+        );
+        let index: Index = serde_json::from_slice(&bytes)?;
+        missing.remove(&index.pack.id);
+        consider(tree, index)?;
+    }
+
+    // 只从同域签名清单和已挂载的完整内容包补索引，构建不会触发按需下载。
+    let manifests = dir.join("manifests");
+    if !missing.is_empty() && manifests.is_dir() {
+        for entry in fs::read_dir(manifests)? {
+            if missing.is_empty() || tree.objects.is_empty() {
+                break;
+            }
+            let name = entry?.file_name();
+            let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".json")) else {
+                continue;
+            };
+            let Some(manifest) = super::trust::local(dir, scope, id)? else {
+                continue;
+            };
+            for pack in manifest.packs {
+                if missing.remove(&pack.id)
+                    && let Some(objects) = super::devices::mounted_objects(dir, &pack)?
+                {
+                    let index = Index { pack, objects };
+                    save_index(dir, &index)?;
+                    consider(tree, index)?;
+                }
+            }
+        }
     }
     plan(packs, std::mem::take(&mut tree.objects))
 }
@@ -327,13 +374,13 @@ fn pack(dir: &Path, tmp: &Path, objects: Objects) -> Result<Pack> {
     };
     fs::rename(data, dir.join(format!("packs/{}.erofs", pack.id)))?;
     fs::rename(tree, dir.join(format!("verity/{}.verity", pack.verity)))?;
-    let index = serde_json::to_vec(&Index {
-        pack: pack.clone(),
-        objects: objects.into_keys().collect(),
-    })?;
-    let sum = hex::encode(Sha256::digest(&index));
-    fs::write(tmp.join("index"), index)?;
-    fs::rename(tmp.join("index"), dir.join(format!("indexes/{sum}.json")))?;
+    save_index(
+        dir,
+        &Index {
+            pack: pack.clone(),
+            objects: objects.into_keys().collect(),
+        },
+    )?;
     Ok(pack)
 }
 
@@ -352,7 +399,7 @@ pub(super) fn build(dir: &Path, scope: &str, image: &str, rootfs: &Path) -> Resu
         .arg(dump)
         .arg(&cfs))?;
     let metadata = hash(&cfs)?;
-    let (mut packs, batches) = reuse(dir, &mut tree)?;
+    let (mut packs, batches) = reuse(dir, scope, &mut tree)?;
     for batch in batches {
         packs.push(pack(dir, tmp.path(), batch)?);
     }
