@@ -2,13 +2,13 @@
 
 [Home](../README.md) · [Documentation](README.md) · [简体中文](compose.zh-CN.md)
 
-Use a dedicated x86-64 Linux host with Docker Engine, Compose v2.40 or later and at least 8 GiB RAM. Run commands from the checkout matching your release. The services use Linux host networking and listen on loopback. PostgreSQL, Redis and MinIO publish only to loopback. Do not run the native installer alongside this stack on the default ports.
+For a first install, use the [Docker Compose release](quickstart.md). It starts the worker for you. If your team already runs OpenSandbox, [run the SDK example](quickstart.md#run-the-sdk-example) with your gateway URL and workspace API key.
 
-Follow the [release quickstart](quickstart.md) for installation, web setup and SSH enrollment. The release uses `/opt/opensandbox/current`, `/etc/opensandbox/opensandbox.env` and worker state in `/var/lib/opensandbox/compose-worker`. The checkout and foreground worker commands below apply to source builds only.
+The steps below build the API from source and run a foreground gVisor worker. Use a separate host to avoid sharing ports or volumes with a release or native install.
 
 ## Build from source
 
-Run from a fresh checkout. Remove any legacy `OPENSANDBOX_IMAGE` override first.
+**Server terminal A.** Use Ubuntu 24.04 x86-64 with systemd, cgroup v2 and at least 8 GiB RAM. Have sudo, internet access, Docker Engine, Compose v2.40+, Bash, curl and jq available. Start in the root of a fresh checkout. Remove any old `OPENSANDBOX_IMAGE` override.
 
 ```bash
 export OPENSANDBOX_IMAGE=opensandbox:local
@@ -17,68 +17,113 @@ docker compose ps
 bash tests/compose.sh
 ```
 
-The verification script requires Bash, curl and jq. The one-shot services init-config and init-artifacts exit after provisioning volumes and the private bucket.
+`Compose checks passed` means the control plane, storage and monitoring passed their checks. `workers` can still be 0. If a service fails, use `docker compose ps -a` and `docker compose logs --tail 80 api pg redis minio`. Both `init-config` and `init-artifacts` exit on success.
 
 ## Connect
 
-Run `docker compose exec api opensandbox admin` to generate an administrator link. Open it to complete first-time setup. `docker compose exec api opensandbox link` generates a one-time link for the demo workspace. Keep these links private. Forward ports from a laptop with `ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host`. Use an authenticated TLS reverse proxy for external access.
+**Laptop terminal.** Replace `user@host` with your SSH destination and keep the tunnel open. Skip this step if the browser and SDK run on the server.
 
-| Service | Loopback port | Check |
+```bash
+ssh -N -L 18789:127.0.0.1:18789 -L 13000:127.0.0.1:13000 user@host
+```
+
+**Server terminal A.** Generate a single-use administrator link.
+
+```bash
+docker compose exec api opensandbox admin
+```
+
+Open the full URL, including `#login=`, in your laptop browser within 60 seconds. Enter the owner’s email and workspace name. Save the workspace API key and administrator token before leaving. They appear only once. The SDK uses the workspace key and `http://127.0.0.1:18789`.
+
+Services listen on loopback by default. Use an authenticated TLS reverse proxy for external access. Keep sign-in links private. `docker compose exec api opensandbox link` opens the demo workspace only.
+
+<details>
+<summary>Ports and monitoring</summary>
+
+| Service | Default port | Check |
 | --- | ---: | --- |
 | API and consoles | 18789 | `/controlz` checks PostgreSQL and Redis. `/readyz` also requires a live worker. |
+| Host worker | 18790 | `/readyz` returns the node and pool. |
 | Grafana | 13000 | Sign in as `opensandbox-admin`. Read the initial password privately with `docker compose exec grafana cat /config/grafana.key`. |
-| Prometheus | 19090 | Open `/targets` to check four scrape targets. |
-| Alertmanager | 19093 | Routes firing and resolved events to the API using a generated bearer token. |
+| Prometheus | 19090 | Expect four healthy targets at `/targets`. |
+| Alertmanager | 19093 | Sends firing and resolved events to the API with a generated bearer token. |
 | Application and node exporters | 19101, 19100 | `/metrics` |
 | MinIO S3 | 19000 | `/minio/health/ready` returns 200. Anonymous bucket listing returns 403. |
 | PostgreSQL, Redis | 15432, 16379 | `docker compose ps` |
 
+</details>
+
 ## Run sandboxes
 
-On the same Ubuntu 24.04 host, start a foreground worker in another terminal. The installer downloads dependencies, builds the local runtime and starts gVisor. The worker needs root for cgroup v2 and filesystem management. Keep the terminal open. Stop it with Ctrl+C before stopping the control plane. Re-run the command after a host restart or version upgrade.
+**Server terminal B.** Run this in the same checkout on the same host. Leave it running. The worker needs root for cgroups and mounts. Never mount the Docker socket into the API container.
 
 ```bash
 sudo bash install.sh compose-worker
 ```
 
-Wait for `curl -fsS http://127.0.0.1:18789/readyz` to report a worker, then follow the [SDK quickstart](quickstart.md#run-the-sdk-example). Never expose the Docker socket to the API.
+**Back in terminal A**, wait for the worker to build and register.
+
+```bash
+curl -fsS http://127.0.0.1:18789/readyz
+```
+
+When `workers` is at least 1, [run the SDK example](quickstart.md#run-the-sdk-example) on your laptop. Expect `count=3`. If `/controlz` passes but `/readyz` fails, [check startup logs](troubleshooting/README.md) in terminal B.
+
+To stop, press Ctrl+C in terminal B before running `docker compose down` in terminal A. **Adding `-v` destroys the volumes.** Restart the foreground worker after host restarts and upgrades.
 
 ## Artifact storage
 
-Compose uses a digest-pinned [pgsty community build](https://hub.docker.com/r/pgsty/minio) for both MinIO and mc. It starts a single MinIO server with a private `opensandbox` bucket. Set `OPENSANDBOX_ARTIFACT_PORT` in `.env` before startup to change its loopback port. The API and host worker share `OPENSANDBOX_ARTIFACT_ENDPOINT` (default `http://127.0.0.1:19000`) and `OPENSANDBOX_ARTIFACT_BUCKET`. The worker launcher copies these settings and the generated `artifact-access` and `artifact-secret` files from the API. Restart it after changing settings.
+Compose runs one MinIO server with a private `opensandbox` bucket using a digest-pinned [pgsty build](https://hub.docker.com/r/pgsty/minio). Data survives container replacement. There is no replica for host failover.
 
-The application identity can list the bucket, read its location and read, write or delete its objects. Keep it out of sandboxes. The root password stays in the separate `artifact-config` volume. Back up that volume, `artifact-data`, `state` and PostgreSQL together with writes stopped. This single-host deployment provides persistence across container replacement but no replication or host failover.
+- **Change the port** in `.env` with `OPENSANDBOX_ARTIFACT_PORT` before starting a source build. The worker copies `OPENSANDBOX_ARTIFACT_ENDPOINT` (default `http://127.0.0.1:19000`), `OPENSANDBOX_ARTIFACT_BUCKET` and credentials from the API at startup. Restart it after changes.
+- **Protect credentials.** The `artifact-access` and `artifact-secret` pair can list the bucket, read its location and read, write or delete objects. Never pass it to a sandbox. The root password stays in the separate `artifact-config` volume.
 
 ### Storage layout and recovery
 
-[Docker and OCI imports](docker-images.md) supply the template filesystem. The default installation can start from a locally unpacked image. [Signed image distribution](distribution.md) is optional. It requires a publisher, a signed manifest and a worker with the required Linux devices and filesystem support. Within one scope, templates can reuse identical read-only file contents in EROFS packs. ComposeFS metadata describes each image’s paths and attributes.
-
-The following object prefixes serve different purposes. Image file sharing leaves work disks and mounted volumes independent.
-
 | Object prefix | Contents |
 | --- | --- |
-| `distribution/v2/<scope>/` | Signed image manifests, ComposeFS metadata, EROFS packs and verification trees when enabled. The scope is a workspace hash or `public` for operator-approved images. |
-| `checkpoints/<session>/<generation>/` | Work disk, optional memory and manifest for a deep pause. With incremental storage the encrypted components use block indexes. |
-| `snapshots/<id>/` | Named snapshots for creating new sandboxes |
-| `blocks/v1/` | Sealed chunks for [incremental checkpoints and snapshots](incremental.md) when enabled |
+| `checkpoints/<session>/<generation>/` | Work disk, optional memory and manifest uploaded during a deep pause |
+| `snapshots/<id>/` | Named snapshots for new sandboxes. Existing local snapshots are not uploaded automatically. |
+| `blocks/v1/` | Sealed chunks for [incremental checkpoints and snapshots](incremental.md) |
+| `distribution/v2/<scope>/` | Manifests, ComposeFS metadata, EROFS packs and verification trees for [signed image distribution](distribution.md) |
 
-A light pause keeps the process on the worker. Deep pause uploads sealed files before committing the paused state. On a cache miss the worker verifies the selected objects against stored digests. Memory restore still needs compatible gVisor, worker keys and storage. Keep the original keyring. [Checkpoint garbage collection](incremental.md) leaves image objects untouched. Existing local snapshots are not retroactively uploaded. The native installer retains local storage by default.
+A light pause keeps the process on the worker. Deep pause commits after upload. On a cache miss, the worker verifies object digests. Restoring memory requires compatible gVisor, the original keyring and accessible storage. Native installs default to local storage.
 
-For a disposable test deployment set a non-default API port and a unique `COMPOSE_PROJECT_NAME` beginning with `osci` before starting Compose and the worker. Install SDK dependencies with `npm ci --prefix tests --ignore-scripts` and run `node tests/compose-artifacts.mjs` as the worker owner. The test removes its own local cache entries to verify remote recovery.
+[Imported Docker or OCI images](docker-images.md) can start from a local unpacked copy. Signed distribution shares read-only content within a workspace or an operator-approved public scope. Work disks and mounted volumes stay independent. Checkpoint cleanup leaves image objects untouched.
+
+<details>
+<summary>Test remote recovery on a disposable deployment</summary>
+
+Before starting Compose and the worker, set a non-default API port and a unique `COMPOSE_PROJECT_NAME` beginning with `osci`. Run `npm ci --prefix tests --ignore-scripts`, then `node tests/compose-artifacts.mjs` as the worker owner. The test removes its own local cache entries to verify recovery from the bucket.
+
+</details>
 
 ## Data and tuning
 
-- PostgreSQL has a 2 GiB container limit, 256 MiB shared buffers, 100 connections, 4 MiB per sort or hash operation and 64 MiB maintenance memory. The 768 MiB effective cache size is a planner estimate. Budget memory across concurrent queries before raising connection or work memory limits. WAL compression and spread checkpoints reduce write bursts.
-- Redis caps data at 256 MiB inside a 512 MiB container. AOF uses one-second fsync. The no-eviction policy protects live keys and rejects new writes at capacity. Monitor memory and rejected commands before increasing the limit.
-- Prometheus retains up to 15 days or 5 GB of blocks. Allow extra space for WAL and active data. Grafana loads runtime, capacity and tenant dashboards on startup.
-- Keep named volumes, including generated secrets, together with the host worker's `.state/compose-worker`. Back up PostgreSQL and worker data before upgrades. `docker compose down` preserves volumes. Adding `-v` destroys them. Stop writes before changing versions and use the same release for worker and control plane.
+Before upgrading, drain workloads and stop writes. Back up PostgreSQL, named volumes (including `state`, `artifact-data` and `artifact-config`), worker state and the keyring together. Keep the control plane and worker on the same version.
 
-## Release automation
+| Deployment | Working directory | [Configuration](reference/README.md) | Worker state |
+| --- | --- | --- | --- |
+| Release | `/opt/opensandbox/current` | `/etc/opensandbox/opensandbox.env` | `/var/lib/opensandbox/compose-worker` |
+| Source | Checkout root | `.env` | `.state/compose-worker` |
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, main pushes, manual dispatch and published releases. It builds the console, checks protocol coverage, runs Rust tests and recreates the Compose stack. Pull requests and releases also install the host worker with the tested control plane, check sandbox startup and run agent examples. Run the [multi-host image tests](../tests/distribution/README.md) separately.
+<details>
+<summary>Database and monitoring defaults</summary>
 
-Maintainers set the repository Actions secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` using a Docker ID with write access to `opensandboxlabs/opensandbox` and a read/write access token. Publish a GitHub Release with a Docker-compatible tag such as `v2.0.0`. The release job pushes the tested Linux amd64 artifact under the release tag, adds `2.0.0` for that version, and updates `latest` only for non-prereleases. Pull requests never run the publish job.
+- PostgreSQL has a 2 GiB limit, 100 connections, 256 MiB shared buffers, 4 MiB per sort or hash operation and 64 MiB maintenance memory. The 768 MiB effective cache size is a planner estimate. Budget for concurrent queries before increasing limits.
+- Redis caps data at 256 MiB in a 512 MiB container. AOF syncs every second. At capacity Redis rejects new writes and preserves existing keys.
+- Prometheus retains up to 15 days or 5 GB of blocks. Allow extra space for WAL and active data. Grafana includes runtime, capacity and tenant dashboards.
+
+</details>
 
 ### Native workers
 
-For native SSH enrollment, set the same artifact endpoint and bucket on the control plane and source worker. Provision the two bucket credentials in their private state directories and start the source worker first to publish the built-in images. Use a reachable HTTPS endpoint or a local HTTP endpoint on 127.0.0.1 with an explicit port. The latter uses SSH reverse forwarding to worker loopback port 39000. With artifact storage enabled, the enrollment archive includes image digests and service credentials. The worker retrieves missing image data separately. If signed distribution is configured, the archive also carries the verification public key. Keep the signing key on the publisher and the worker installation directory private.
+For SSH enrollment, use the same endpoint and bucket on the control plane and source worker. Store matching bucket credentials in their private state directories. Start the source worker first to publish built-in images. Use HTTPS or an HTTP endpoint on `127.0.0.1` with an explicit port. SSH forwards the latter to worker loopback port 39000.
+
+With artifact storage enabled, the enrollment archive carries image digests and service credentials. The worker fetches missing image data separately. Signed distribution adds the verification public key. Keep the signing key on the publisher and restrict access to the worker installation directory.
+
+## Release automation
+
+[CI](../.github/workflows/ci.yml) checks docs, protocol coverage, Rust tests and Compose services. Pull requests and releases also install the worker and run agent examples. Run [multi-host image tests](../tests/distribution/README.md) separately.
+
+Maintainers set `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in Actions using a Docker ID with write access to `opensandboxlabs/opensandbox` and a read/write token. Publishing a GitHub Release such as `v2.0.0` pushes the tested Linux amd64 image with tags `v2.0.0` and `2.0.0`. Only stable releases update `latest`. Pull requests never publish.

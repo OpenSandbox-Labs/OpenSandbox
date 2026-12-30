@@ -82,7 +82,7 @@ for (const zh of [false, true]) {
       }
     }
     let diagram = 0
-    const body = markdown
+    let body = markdown
       .split(/(^```[^]*?^```\s*$)/gm)
       .map((part, i) => {
         if (i % 2) {
@@ -174,6 +174,21 @@ for (const zh of [false, true]) {
         .replace(/(\]\()\/(?!\/)/g, '$1https://opensandbox-labs.github.io/OpenSandbox/docs/')
       fs.mkdirSync('generated/public/markdown' + path.dirname(route), { recursive: true })
       fs.writeFileSync('generated/public/markdown' + route + '.txt', copy)
+    }
+    // 目录保留普通 Markdown 链接，筛选控件仅在网页上显示。
+    if (route === prefix + 'manual/index.md' || route === prefix + 'configuration/index.md') {
+      const filter = route.endsWith('/manual/index.md') ? '<DirectoryFilter manual />' : '<DirectoryFilter />'
+      body = body.replace(/^## /m, filter + '\n\n## ')
+    } else if (route.startsWith(prefix + 'manual/')) {
+      // 折叠可选管理接口，保留章节锚点和上方完整的可复制示例。
+      const label = zh ? '查看调用示例' : 'Show request example'
+      body = body.split(/(?=^## )/m).map(section => {
+        const [heading, ...content] = section.split('\n')
+        if (!/^## (使用 OpenSandbox 管理 API（可选）|Us(e|ing) the OpenSandbox management API \(optional\))$/.test(heading))
+          return section
+        return [heading, '', '<details>', '<summary>' + label + '</summary>', '',
+          content.join('\n').trim(), '', '</details>', '', ''].join('\n')
+      }).join('')
     }
     const meta = '---\nsource: ' + JSON.stringify(file) + '\n'
     fs.writeFileSync(

@@ -41,7 +41,7 @@ export function languages(id, body, zh, read) {
     return body.trimEnd() + '\n\n## ' + heading + '\n\n' + note + '\n\n::: code-group\n\n' + group.join('\n\n') + '\n\n:::\n'
   }
   if (id !== 'e2b' && body.includes('from sandbox_config import opts')) {
-    const note = zh ? '使用 Python 时，先[配置 sandbox_config.py](#e2b)，再将 Python 标签中的代码保存为同目录下的 `example.py`，运行 `python example.py`。Python 超时参数以秒为单位。' : 'For Python, [prepare sandbox_config.py](#e2b), save the Python tab as `example.py` alongside it, then run `python example.py`. Timeouts are in seconds.'
+    const note = zh ? 'Python 在 [sandbox_config.py](#e2b) 同目录运行 `python example.py`，超时单位为秒。' : 'Run `python example.py` beside [sandbox_config.py](#e2b). Python timeouts use seconds.'
     body = body.replace('::: code-group',note+'\n\n::: code-group')
   }
   return body

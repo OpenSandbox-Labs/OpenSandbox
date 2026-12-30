@@ -21,6 +21,26 @@ export const manualGroups = [
 // 两种语言共用路由和片段名。最后两列只用于匹配原文标题，翻译变化时构建直接报错。
 export const sections = [
   [
+    'Getting Started',
+    '快速入门',
+    [
+      ['Install with Compose', '用 Compose 安装', 'quickstart'],
+      ['Get an API key', '获取 API Key', 'manual/prepare'],
+      ['Run a first command', '运行第一条命令', 'manual/sdk'],
+      ['Connect Your AI Agent', '连接 AI 智能体', 'guides/agents'],
+    ],
+  ],
+  [
+    'Configuration',
+    '配置',
+    [
+      ['Find a setting', '配置速查', 'configuration/index'],
+      ['SDK and sandbox', 'SDK 与沙箱', 'configuration/sandbox'],
+      ['Console and roles', '控制台与权限', 'configuration/console'],
+      ['Host and ports', '主机与端口', 'configuration/host'],
+    ],
+  ],
+  [
     'Introduction',
     '介绍',
     [
@@ -42,16 +62,6 @@ export const sections = [
       ['Architecture', '系统架构', 'architecture/index'],
       ['Startup and fork benchmarks', '启动与分支性能测试', 'benchmarks'],
       ['E2B Compatibility', 'E2B 兼容性', 'manual/compat'],
-    ],
-  ],
-  [
-    'Getting Started',
-    '快速入门',
-    [
-      ['Installation', '安装', 'quickstart'],
-      ['Create Your First Sandbox', '创建第一个沙箱', 'guides/e2b'],
-      ['Configure API Keys', '配置 API 密钥', 'manual/keys'],
-      ['Connect Your AI Agent', '连接 AI 智能体', 'guides/agents'],
     ],
   ],
   [
@@ -331,6 +341,8 @@ export const sections = [
     '参考',
     [
       ['REST API', 'REST API', 'reference/rest'],
+      ['API key permissions', 'API Key 权限', 'manual/keys'],
+      ['E2B quickstart', 'E2B 快速入门', 'guides/e2b'],
       [
         'Python SDK',
         'Python SDK',
@@ -348,7 +360,7 @@ export const sections = [
       ['Go SDK', 'Go SDK', 'topics/clients#go-client', 'Go', 'Go'],
       ['Rust SDK', 'Rust SDK', 'sdk'],
       ['CLI', '命令行工具', 'manual/opensandboxctl'],
-      ['Configuration', '配置', 'reference/index'],
+      ['API and SDK reference', 'API 与 SDK 参考', 'reference/index'],
       ['Errors', '错误处理', 'manual/errors'],
     ],
   ],

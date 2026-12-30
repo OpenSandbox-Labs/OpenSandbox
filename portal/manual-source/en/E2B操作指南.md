@@ -1,16 +1,23 @@
 ## Manage sandboxes with the E2B SDK
 
-Use the official JavaScript / TypeScript or Python SDK to create sandboxes, run tools, save progress and resume a task in a later session. This example requires only `e2b`. You can run it without signing in to the console or writing HTTP requests.
+New here? [Run your first sandbox](#sdk). For examples that import `opts`, complete step 1.
 
 ### Step 1. Configure the SDK
 
-Follow [Set up a workspace and credentials](#prepare) to set `OPENSANDBOX_URL` and `E2B_API_KEY`. Use Node.js 22 or Python 3.12. Your key must allow metadata reads, lifecycle management, file reads and writes, and command execution. Run the following in your project directory.
+[Set `OPENSANDBOX_URL` and `E2B_API_KEY` locally](#prepare). The key needs metadata, lifecycle, file and execution permissions.
+
+Install the packages once in your project directory with Node.js 22 or Python 3.12.
 
 ```bash
 npm install --save-exact e2b@2.55.0 @e2b/code-interpreter@2.8.3
 ```
 
-Save the configuration as `e2b.mjs` (Node.js) or `sandbox_config.py` (Python). Later examples reuse this file for connection settings only. Each script imports `Sandbox` from the official package. Route management requests, commands and file operations through your OpenSandbox gateway.
+Keep the configuration and scripts in one directory. `opts` uses one gateway for all requests and reads the key from the environment.
+
+| Language | Save as | Import in later scripts |
+| --- | --- | --- |
+| Node.js | `e2b.mjs` | `import { opts } from './e2b.mjs'` |
+| Python | `sandbox_config.py` | `from sandbox_config import opts` |
 
 ```js
 const { OPENSANDBOX_URL: url, E2B_API_KEY: apiKey } = process.env
@@ -20,7 +27,7 @@ export const opts = { apiKey, apiUrl: url, sandboxUrl: url, requestTimeoutMs: 24
 
 ### Step 2. Run a task and resume the session
 
-Save the following as `session.mjs` in the same directory and run `node session.mjs`. For Python save it as `session.py` and run `python session.py`. The script automatically releases the temporary instance when it finishes.
+Save as `session.mjs` and run `node session.mjs`. For Python, save as `session.py` and run `python session.py`.
 
 ```js
 import { Sandbox } from 'e2b'
@@ -44,11 +51,18 @@ try {
 }
 ```
 
-Look for `Items 2`, `After pause paused` and `After resume true apple,pear`. In your application, store the instance ID with the task and call `kill` only when the task ends. To preserve interpreter variables, see [Multi-turn tasks](#resume).
+Expect two items and a paused state. `After resume true apple,pear` (`Restored True apple,pear` in Python) confirms the same sandbox still has the file.
+
+`finally` releases the instance. For [multi-turn tasks](#resume), save the sandbox ID and call `kill` when finished.
 
 ### Step 3. Find and connect to an existing instance
 
-Save this code as `list.mjs` and run `node list.mjs`. For Python save it as `list.py` and run `python list.py`. The previous script released its instance. The list will be empty unless other instances are running.
+The previous script released its sandbox. An empty list means no running instances are visible. [Create one that stays running](#new) if needed.
+
+| Order | Node.js | Python |
+| --- | --- | --- |
+| List | `list.mjs` → `node list.mjs` | `list.py` → `python list.py` |
+| Connect | `connect.mjs` → `node connect.mjs` | `connect.py` → `python connect.py` |
 
 ```js
 import { Sandbox } from 'e2b'
@@ -59,7 +73,9 @@ while (pages.hasNext) {
 }
 ```
 
-For examples that use `process.env.SANDBOX_ID`, run `export SANDBOX_ID=your-instance-id` first. Save the following as `connect.mjs` and run `node connect.mjs`. For Python save it as `connect.py` and run `python connect.py`. Connecting can wake a paused instance. Use `Sandbox.getInfo(id, opts)` to check its status without waking it.
+Copy an ID from the list or **Sandbox instances**. Run `export SANDBOX_ID='your-instance-id'` before the connection script.
+
+> Connecting can wake a paused sandbox. To check status only, use `Sandbox.getInfo(id, opts)` or `Sandbox.get_info(id, **opts)` in Python.
 
 ```js
 import { Sandbox } from 'e2b'
@@ -70,21 +86,19 @@ const box = await Sandbox.connect(id, opts)
 console.log('Connected', box.sandboxId, (await box.commands.run('pwd')).stdout.trim())
 ```
 
-This script keeps the instance for the next turn. After you finish the task and retrieve your files, [release the sandbox](#delete).
+Expect the ID and working directory. The sandbox keeps running. Retrieve your files and [release it](#delete).
 
 ### Find SDK methods by task
 
-For parameter types and return values, see the [E2B JavaScript / TypeScript SDK reference](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox). For supported options, see [E2B compatibility](#compat).
+| Task | JavaScript methods |
+| --- | --- |
+| [Create, list and renew](#create) | `Sandbox.create`, `Sandbox.list`, `box.setTimeout` |
+| [Pause, wake](#pause) and [release](#delete) | `box.pause`, `Sandbox.connect`, `box.kill` |
+| [Background jobs and terminals](#commands) | `box.commands.run`, `box.commands.connect`, `box.pty.create` |
+| [Read and write files](#files) | `box.files.write`, `box.files.read`, `box.files.list` |
+| [Run code](#code) | Use `Sandbox` from `@e2b/code-interpreter` for `box.runCode` |
+| [Reuse snapshots](#snapshot) | `box.createSnapshot`, `Sandbox.create` |
+| [Monitor usage](#monitor) | `box.getMetrics` |
+| [Preview an app](#preview) | `box.getHost` generates an address. Access requires separate authorization. |
 
-| Task | Official SDK methods | Guide |
-| --- | --- | --- |
-| Create, list and renew | `Sandbox.create`, `Sandbox.list`, `box.setTimeout` | [Create a sandbox](#create) |
-| Pause, wake and release | `box.pause`, `Sandbox.connect`, `box.kill` | [Pause and resume](#pause) · [Release](#delete) |
-| Background jobs and terminals | `box.commands.run`, `box.commands.connect`, `box.pty.create` | [Commands](#commands) |
-| Upload, download and list files | `box.files.write`, `box.files.read`, `box.files.list` | [Files](#files) |
-| Run successive code cells | Import `Sandbox` from `@e2b/code-interpreter` and call `box.runCode` | [Code interpreter](#code) |
-| Save and reuse environments | `box.createSnapshot`, `Sandbox.create` | [Snapshots](#snapshot) |
-| Check resource usage | `box.getMetrics` | [Monitoring](#monitor) |
-| Connect to an app | `box.getHost` generates an address only. Authorize access separately. | [Preview](#preview) |
-
-E2B has no methods for workspace invitations, quota approvals or resource scaling policies. Each guide covers the SDK operations available after configuration. To automate administration, see [OpenSandbox extensions](#setup).
+[SDK parameters](https://docs.e2b.dev/sdk-reference/js-sdk/v2.0.0/sandbox) · [Compatibility](#compat) · [Extensions for members and quotas](#setup)

@@ -21,6 +21,22 @@ pages = Sandbox.list(query=SandboxQuery(state=[SandboxState.RUNNING]), limit=${l
 while pages.has_next:
     for row in pages.next_items():
         print(row.sandbox_id, row.state)`
+// e2b 2.68.1 的指标模型要求 timestampUnix，当前网关返回 ISO 时间 timestamp。
+// 直接读取同一路由，同时避免为了查指标而连接或唤醒实例。
+export const metrics = `import os
+from urllib.parse import quote
+import httpx
+from sandbox_config import opts
+
+sid = os.environ["SANDBOX_ID"]
+
+def metrics(seconds=21600):
+    url = opts["api_url"].rstrip("/") + "/sandboxes/" + quote(sid, safe="") + "/metrics"
+    response = httpx.get(url, params={"range": seconds},
+                         headers={"X-API-Key": opts["api_key"]}, timeout=opts["request_timeout"])
+    response.raise_for_status()
+    return response.json()
+`
 export default {
   lifecycle: [String.raw`import os
 from uuid import uuid4
@@ -74,11 +90,9 @@ box.files.write("/home/user/public/check.html",
 data = box.files.read("/home/user/input.txt")
 box.files.write("/home/user/result.txt", data.strip())`],
   images: [info],
-  cost: [`from datetime import datetime, timedelta, timezone
-${connect}
-end = datetime.now(timezone.utc)
-for row in box.get_metrics(start=end - timedelta(minutes=1), end=end):
-    print(row.timestamp, row.cpu_used_pct, row.mem_used, row.disk_used)`],
+  cost: [`${metrics}
+for row in metrics(60):
+    print(row["timestamp"], row["cpuUsedPct"], row["memUsed"], row["diskUsed"])`],
   keys: [`from e2b import Sandbox
 from sandbox_config import opts
 
