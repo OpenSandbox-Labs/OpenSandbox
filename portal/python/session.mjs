@@ -1,3 +1,5 @@
+import { metrics } from './start.mjs'
+
 export default {
   create: [
     String.raw`from e2b import Sandbox, SandboxQuery
@@ -39,28 +41,19 @@ print(resumed.commands.run("pwd").stdout)`,
     null
   ],
   auto: [
-    String.raw`import os
-from datetime import datetime, timedelta, timezone
-from e2b import Sandbox
-from sandbox_config import opts
-
-box = Sandbox.connect(os.environ["SANDBOX_ID"], **opts)
-end = datetime.now(timezone.utc)
-for sample in box.get_metrics(start=end - timedelta(minutes=1), end=end):
-    print(sample.timestamp, sample.cpu_used_pct, sample.cpu_count, sample.mem_total / 1048576)`,
+    String.raw`${metrics}
+for row in metrics(60):
+    print(row["timestamp"], row["cpuUsedPct"], row["cpuCount"], row["memTotal"] / 1048576)`,
     null
   ],
   resize: [
-    String.raw`import os
-from e2b import Sandbox
-from sandbox_config import opts
+    String.raw`from e2b import Sandbox
+${metrics}
 
-sid = os.environ["SANDBOX_ID"]
 info = Sandbox.get_info(sid, **opts)
 print(info.state)
 if info.state == "running":
-    box = Sandbox.connect(sid, **opts)
-    samples = box.get_metrics()
+    samples = metrics()
     print(samples[-1] if samples else None)`,
     null, null
   ],
@@ -82,17 +75,39 @@ try:
     print(box.commands.run("pwd").stdout)
 finally:
     box.kill()`,
-    String.raw`import httpx
+    // 工作区密钥只供 SDK 使用，控制台接口通过邮箱登录后沿用选定工作区的租户会话。
+    String.raw`import atexit
+import os
+from getpass import getpass
+from urllib.parse import urlsplit
+import httpx
 from e2b import Sandbox
 from sandbox_config import opts
 
+origin = opts["api_url"].rstrip("/")
+url = urlsplit(origin)
+if (not url.hostname or url.username is not None or url.path or url.query or url.fragment or
+        not (url.scheme == "https" or url.scheme == "http" and url.hostname in ("127.0.0.1", "::1"))):
+    raise ValueError("Use an HTTPS gateway origin or local loopback HTTP")
+headers = {}
+
 def request(method, path, **kwargs):
     response = httpx.request(
-        method, opts["api_url"].rstrip("/") + path,
-        headers={"X-API-Key": opts["api_key"]}, timeout=opts["request_timeout"], **kwargs
+        method, origin + path,
+        headers=headers, timeout=opts["request_timeout"], follow_redirects=False, **kwargs
     )
     response.raise_for_status()
     return response.json() if response.content else None
+
+email = input("Email: ").strip()
+challenge = request("POST", "/console/login/code", json={"email": email})
+login = request("POST", "/console/login", json={
+    "email": email, "challengeID": challenge["challengeID"], "code": getpass("Email code: ").strip()
+})
+headers["X-OpenSandbox-Session"] = login["session"]
+if os.getenv("OPENSANDBOX_TEAM"):
+    headers["X-OpenSandbox-Team"] = os.environ["OPENSANDBOX_TEAM"]
+atexit.register(request, "DELETE", "/ops/login")
 
 first = request("POST", "/console/templates", json={
     "name": "report-base", "base": "base", "cpuCount": 1, "memoryMB": 512, "diskSizeMB": 64,
@@ -107,8 +122,9 @@ try:
     print(check.commands.run("cat reports/status").stdout)
 finally:
     check.kill()`,
+    // 构建失败后旧版本仍可用，模板状态可能仍是 ready。
     String.raw`updated = request("PATCH", path, json={"startCommand": "echo ready-v2 > reports/status"})
-if updated["status"] != "ready":
+if updated["status"] != "ready" or updated.get("lastError"):
     raise RuntimeError(updated.get("lastError") or updated["status"])
 versions = request("GET", path + "/versions")
 current = versions["current"]
@@ -116,11 +132,11 @@ print(current, [v["build"] for v in versions["versions"]])
 trial = request("POST", "/sandboxes", json={
     "templateID": first["id"], "templateVersion": first["build"]
 })
-test = Sandbox.connect(trial["sandboxID"], **opts)
 try:
+    test = Sandbox.connect(trial["sandboxID"], **opts)
     print(test.commands.run("cat reports/status").stdout)
 finally:
-    test.kill()`,
+    request("DELETE", "/sandboxes/" + trial["sandboxID"])`,
     null
   ],
   pool: [
@@ -286,13 +302,9 @@ sid = response.json()["sandboxID"]
 print("Sandbox ID", sid)
 sbx = Sandbox.connect(sid, timeout=600, **opts)
 print(sbx.commands.run("pwd").stdout.strip())`,
-    String.raw`import os
-from e2b import Sandbox
-from sandbox_config import opts
-
-box = Sandbox.connect(os.environ["SANDBOX_ID"], **opts)
-for sample in box.get_metrics():
-    print(sample.timestamp, sample.cpu_count, sample.mem_total / 1048576)`,
+    String.raw`${metrics}
+for row in metrics():
+    print(row["timestamp"], row["cpuCount"], row["memTotal"] / 1048576)`,
     String.raw`import os
 from e2b import Sandbox
 from sandbox_config import opts

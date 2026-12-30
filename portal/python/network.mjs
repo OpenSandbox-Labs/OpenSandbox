@@ -1,3 +1,5 @@
+import { metrics } from './start.mjs'
+
 export default {
   'network': [String.raw`from e2b import Sandbox
 from sandbox_config import opts
@@ -103,15 +105,10 @@ try:
     print(child.files.list("/home/user"))
 finally:
     child.kill()`, null, null],
-  'monitor': [String.raw`from datetime import datetime, timedelta, timezone
-import os
-from e2b import Sandbox
-from sandbox_config import opts
-
-box = Sandbox.connect(os.environ["SANDBOX_ID"], **opts)
-end = datetime.now(timezone.utc)
-for m in box.get_metrics(start=end - timedelta(minutes=1), end=end):
-    print(m.timestamp, m.cpu_used_pct, m.mem_used, m.mem_total, m.disk_used, m.disk_total)`, null, null, null],
+  'monitor': [String.raw`${metrics}
+for row in metrics(60):
+    print(row["timestamp"], row["cpuUsedPct"], row["memUsed"], row["memTotal"],
+          row["diskUsed"], row["diskTotal"])`, null, null, null],
   'events': [null, String.raw`import os
 from e2b import Sandbox
 from sandbox_config import opts

@@ -6,6 +6,7 @@ const pages = fs
   .readdirSync('.', { recursive: true })
   .filter((file) => file.endsWith('.html') && file !== '404.html')
 const targets = new Set()
+const sectionsLinked = new Set()
 for (const file of pages) {
   const counterpart = file.startsWith('zh/') ? file.slice(3) : 'zh/' + file
   assert.ok(fs.existsSync(counterpart), 'Missing translation: ' + counterpart)
@@ -16,16 +17,16 @@ for (const file of pages) {
   )
   // 同时检查主题导航、语言切换、脚本和静态图片，补足正文链接以外的覆盖。
   for (const [, link] of html.matchAll(
-    /(?:href|src)="\/OpenSandbox\/docs\/([^"#?]*)/g,
+    /(?:href|src)="\/OpenSandbox\/docs\/([^"?]*)/g,
   )) {
     const target = decodeURI(link)
-    targets.add(
-      !target || target.endsWith('/') ? target + 'index.html' : target,
-    )
+    targets.add(target.split('#')[0] || 'index.html')
+    // 页面存在也可能跳不到指定配置项，尤其是中文标题里的标点发生变化时。
+    if (target.includes('#')) sectionsLinked.add(target)
   }
 }
-for (const file of targets)
-  assert.ok(fs.existsSync(file), 'Missing target: ' + file)
+for (const target of targets) verifyTarget(target)
+for (const link of sectionsLinked) verifyTarget(link)
 for (const lang of ['root', 'zh']) {
   assert.ok(
     fs
@@ -48,7 +49,7 @@ console.log(
 // 官网正文也会直达文档章节。侧栏和站外入口都要核对构建后的文件及片段。
 function verifyTarget(link) {
   const [url, fragment] = link.split('#')
-  const file = url.endsWith('/') ? url + 'index.html' : url
+  const file = !url || url.endsWith('/') ? url + 'index.html' : url
   assert.ok(fs.existsSync(file), 'Missing target: ' + link)
   if (fragment)
     assert.ok(

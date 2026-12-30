@@ -84,7 +84,7 @@ Try the [pause and reconnect example](tests/quickstart.mjs) to verify that files
 
 ## Architecture
 
-[Technical documentation](https://opensandbox-labs.github.io/OpenSandbox/docs/architecture/) · [User guide](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/)
+[Technical documentation](https://opensandbox-labs.github.io/OpenSandbox/docs/architecture/) · [User guide](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/) · [Configuration](https://opensandbox-labs.github.io/OpenSandbox/docs/configuration/)
 
 <img src="docs/diagrams/overview.svg" alt="OpenSandbox runtime architecture" width="900">
 

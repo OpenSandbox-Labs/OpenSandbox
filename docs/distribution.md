@@ -1,51 +1,42 @@
 # Distribute signed images on demand
 
-[Documentation](README.md) · [简体中文](distribution.zh-CN.md) · [How a sandbox reads a shared image](implementation/distribution.md) · [Reproduce the multi-host tests](../tests/distribution/README.md) · [v2.0.0 samples](benchmarks/distribution-v2.0.0.json)
+[Documentation](README.md) · [简体中文](distribution.zh-CN.md)
 
-**Signed v2 distribution is off by default.** Enable it to share identical read-only files across templates in the same scope and start a sandbox before every image block arrives. Existing E2B clients keep using the template ID. For the default OCI path and standalone shared filesystem images, see [how workers load images](lazy.md).
+**Signed v2 distribution is off by default.** Enable it to reuse identical files across templates or start a large image before the download finishes. Small images can use [standard OCI loading](lazy.md). E2B clients keep the same template ID.
 
-For example, a coding agent can start Python before it needs a large numerical library. If background copying has not reached that library, the first import fetches the missing blocks. The first read can stall on a slow network. Before a burst, preheat and wait for complete cache coverage if predictable latency matters.
+| Goal | Shortest path |
+| --- | --- |
+| Try one host | [Check the host and disk](#host-and-disk-checks) → [configure the publisher](#one-host) → [try one template](#try-one-template). Use the built-in MinIO service without a peer network. |
+| Share images across hosts | Start with one host, [share the S3 origin](#multiple-workers-with-an-s3-origin) and [enroll workers](#install-a-packaged-worker). For peer transfers, set up the [dedicated network](#optional-peer-network) before packaging. |
+| Use an existing pool or template | [Check the upgrade steps](#upgrade-an-existing-pool) → [publish an existing image](#publish-and-inspect) → [preheat a worker](#operate-the-pool). |
 
-The publisher uses ComposeFS for each template’s file names and attributes, and immutable EROFS packs for the file contents. Private images use a scope derived from the workspace ID. Public images have a separate scope. Work disks, mounted volumes, snapshots and [session checkpoints](implementation/runtime.md) are outside this cache.
-
-## Upgrade an existing pool
-
-Upgrade the controller and workers together after draining the pool and backing up the database, signing material and object storage. Leave distribution disabled for the first start. Verify an existing template, then enable one publisher and a test pool. Publish the selected runtime image from its verified OCI layout before preheating it. Retain complete OCI images for compatibility and rollback. Test a restart and a rollback with the same template before switching the rest of the pool.
-
-If you use approved application packages mounted at `/app` and optionally `/deps`, check that each workspace has a complete archive or signed view. A worker can consult the old local cache only when resuming an existing session without a current private copy. New sandboxes, snapshot clones and preheating require current authorization and a verified copy. Reimport missing archives on the approved source node before testing new starts.
-
-When upgrading from v1.9, E2B code keeps its existing template ID. For the native Go SDK, update both the dependency and imports to `github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2`. See [SDK installation](../sdk/README.md).
-
-## Try one template
-
-1. Configure a publisher and a worker as described below. For this test, let only the publisher claim [Docker image imports](docker-images.md) in the test pool by setting `OPENSANDBOX_IMAGE_IMPORT=0` on its other workers and restarting them. Set `OPENSANDBOX_URL` and supply `E2B_API_KEY` securely to the CLI. Run the command below and wait for `ready`. Under **Sandbox templates → Docker images → Import history**, open the job and save `templateID` and `imageDigest`. The runtime digest can differ from the registry digest after guest injection.
-2. Pass `templateID` to [your E2B client](guides/e2b.md). Run `/usr/local/bin/python --version`, then `/usr/local/bin/python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. Record the sandbox ID, time to first verified output and pool. Delete the sandbox and repeat on the same worker with the same build and warm pool settings.
-3. Ask the operator to match the scope, digest and node under **Image distribution → Template images** and compare cache progress before and after each run. An import trial may already have warmed the publisher. To measure cold reads, use a separate worker with no local copy. Preheating an image reserves no running sandbox.
-
-```bash
-opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":512}' --wait
-```
+**Check the result** under **Operations → Image distribution → Template images**. Match the node, scope and digest. [Check the worker](lazy.md#which-path-did-my-worker-use) for an `overlay` mount and run a command in a new sandbox. Full cache coverage requires `cachedBytes == bytes`. [Missing reports or still using OCI?](#troubleshooting)
 
 ## Choose the deployment
 
-Follow the [quickstart](quickstart.md) on a dedicated Ubuntu 24.04 x86-64 host. Verify the local worker and /readyz first. For one host use the publisher steps only. For several workers add an origin, then optionally add the peer network **before** packaging. Use the same v2 build throughout. Drain existing workloads before changing kernel modules or restarting a worker.
+Complete the [quickstart](quickstart.md) on a dedicated Ubuntu 24.04 x86-64 host. Check `/readyz` on both the local worker and API. Use the same v2 build throughout. Drain workloads before changing kernel modules or restarting a worker. Run host commands in a root shell.
 
 ### Host and disk checks
 
-Use a root shell on the host. The installer needs apt access and downloads ComposeFS sources if mkcomposefs is missing. It configures NBD (256 devices, max_part=0), loop, dm-clone, dm-verity, EROFS and OverlayFS. The kernel must support OverlayFS data-only lower layers with metacopy and redirect_dir. The script checks module and tool availability, including nbdkit’s curl plugin. Only an actual image mount exercises the layer options.
+- **Reserve disk space** for the full size of each distinct missing pack plus 16 MiB per clone bitmap before the first read. Two missing 1 GiB packs need at least 2 GiB plus 32 MiB. Add space for hash trees, metadata, logs, daemon caches and work disks. The publisher also needs each complete OCI layout, its temporary unpack and the generated packs.
+- **Create the cache directory** on a local filesystem with `fallocate`, hard links and direct I/O. The worker user must own the directory. Set mode `0700` and use an absolute path without commas, colons, backslashes or newlines.
+- **Installing the kernel modules and tools** requires apt access. The installer downloads ComposeFS sources if `mkcomposefs` is missing. It configures NBD (256 devices, `max_part=0`), loop, dm-clone, dm-verity, EROFS and OverlayFS. The `check` command verifies modules, tools and nbdkit’s curl plugin. Test OverlayFS data-only lower layers, `metacopy` and `redirect_dir` with an actual mount.
 
-Use a local filesystem with fallocate, hard links and direct I/O. Use an absolute cache path without commas, colons, backslashes or newlines. Keep the cache directory owned by the worker user, mode 0700. On each cold worker budget **the full size of each distinct missing pack plus 16 MiB per clone bitmap** before the first read. Add room for hash trees, metadata, logs, daemon caches and writable sandbox disks. A publisher also needs space for each complete OCI layout, its temporary unpack and the generated packs. For example, two missing 1 GiB packs reserve 2 GiB plus 32 MiB before overhead. On-demand reads can reduce initial transfer. The reservation stays the same.
+<details>
+<summary>Allow for temporary Dragonfly copies</summary>
 
-Allow space for the Dragonfly cache too. Fragments and a hydrating pack can coexist, temporarily consuming nearly twice the pack size. A worker daemon checks every 15 seconds and evicts tasks after 90 seconds of inactivity. Continued access can extend retention. Separate seeds check every minute and retain tasks for six hours. Each daemon has a 20 GB threshold. Reserve free disk space separately. The console cleans unreferenced worker packs and leaves temporary fragments to daemon GC. Check both stores in one invocation to avoid counting hard links twice.
+Fragments and a partially downloaded pack can coexist, briefly consuming nearly twice the pack size. Worker daemons check every 15 seconds and can evict tasks after 90 idle seconds. Continued access extends retention. Seeds check every minute and retain tasks for six hours. Allow free space beyond each daemon’s 20 GB threshold. The console cleans unreferenced worker packs. The daemon cleans fragments. Check both paths in one `du` invocation to avoid counting hard links twice.
 
 ```bash
 volume=$(docker volume inspect opensandbox-dfdaemon --format '{{.Mountpoint}}')
 du -sh /var/lib/opensandbox/distribution/scoped "$volume"
 ```
 
+</details>
+
 ### One host
 
-For the quickstart release, work in /opt/opensandbox/current. For source builds use the repository root. The publisher creates an Ed25519 key pair under /etc/opensandbox. Keep distribution.key mode 0600 on this host only and back it up securely. Its presence at the default path enables signing when distribution is enabled. Never run publisher on a verifier.
+**1. Install signing tools on the publisher only.** Work in `/opt/opensandbox/current` for a release or the repository root for source builds. The `publisher` command creates an Ed25519 key pair under `/etc/opensandbox`. Keep `distribution.key` on this host only, set mode `0600` and back it up securely. Once distribution is enabled, a private key at the default path enables signing. Never run `publisher` on a verifier.
 
 ```bash
 uname -r
@@ -55,7 +46,7 @@ bash deploy/distribution.sh check
 df -h /var/lib/opensandbox/distribution
 ```
 
-Add or update these lines in /etc/opensandbox/opensandbox.env without replacing existing settings. The release worker reads this file on startup. For a source build supply the same values to the host worker process.
+**2. Configure the publisher’s worker.** On a release, update these lines in `/etc/opensandbox/opensandbox.env` and keep the other settings. For source installations, pass the same variables to the [host worker](configuration/host.md).
 
 ```ini
 OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution
@@ -63,53 +54,52 @@ OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/etc/opensandbox/distribution.pub
 OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=/etc/opensandbox/distribution.key
 ```
 
-Restart the release worker, then wait for a fresh report in **Image distribution**. An active unit alone does not prove that a signed image mounted. Try the Python template above and inspect its digest. The built-in Compose setup uses local MinIO. It does not need a peer network.
+**3. Restart and check the report.** These commands use the release defaults. Wait for a fresh report under **Image distribution → Node cache**, then [try one template](#try-one-template).
 
 ```bash
 systemctl restart opensandbox-compose-worker.service
 systemctl is-active opensandbox-compose-worker.service
+curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:18790/readyz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
 
 ### Multiple workers with an S3 origin
 
-With the quickstart release, keep the default MinIO endpoint. The SSH workflow forwards it to port 39000 on each remote worker. For an independently configured origin set OPENSANDBOX_ARTIFACT_ENDPOINT to an HTTPS service URL without a bucket path and OPENSANDBOX_ARTIFACT_BUCKET to the same system bucket on both sides. Supply service secrets artifact-access and artifact-secret via OPENSANDBOX_CONFIG_DIR or the state directory. Verify publisher writes and Range GET responses (206, correct Content-Range and length). Never give tenants access to this bucket.
+**Standard releases** use local MinIO. [SSH enrollment](#install-a-packaged-worker) forwards the origin to `127.0.0.1:39000` on each remote worker. Keep the signing key on the publisher. Remote workers receive only the public verification key for signatures. Never give tenants access to the system bucket.
 
-For a manually provisioned verifier, run `bash deploy/distribution.sh install`, deliver only `distribution.pub` through a trusted channel, compare its fingerprint and set the directory and public key variables. Leave the signing variable unset and ensure the default private key path is absent. For packaged workers the installer performs these steps with the supplied public key. Skip to installation if you do not need peers.
+<details>
+<summary>Use an independent S3 origin or provision a verifier manually</summary>
 
-### Optional peer network
+| Where | Setup or check |
+| --- | --- |
+| Publisher and workers | Set `OPENSANDBOX_ARTIFACT_ENDPOINT` to an HTTPS origin without the bucket path. Use the same system bucket in `OPENSANDBOX_ARTIFACT_BUCKET`. Standard Compose fixes the internal endpoint and bucket. The [environment file](configuration/host.md) cannot switch them to an external origin. |
+| Access and credentials | Supply `artifact-access` and `artifact-secret` via `OPENSANDBOX_CONFIG_DIR` or the state directory. Verify publisher writes and Range GET responses with status 206, the correct `Content-Range` and length. |
+| Manual verifier | Run `bash deploy/distribution.sh install`. Deliver `distribution.pub` separately over a trusted channel and check the fingerprint. Set only the directory and public key variables. Omit the signing variable and ensure the default private key path is absent. |
 
-Use a separate manager and at least two workers. Keep one trusted Dragonfly cluster per pool and zone. Install Docker with Compose v2, wireguard-tools and nftables. The installer does not provision WireGuard. This example uses an unused private /24.
-
-| Host | wg-osb | AllowedIPs (one peer per entry) |
-| --- | --- | --- |
-| Manager | 10.42.0.1/24 | 10.42.0.2/32, 10.42.0.3/32 |
-| Worker A | 10.42.0.2/24 | 10.42.0.1/32, 10.42.0.3/32 |
-| Worker B | 10.42.0.3/24 | 10.42.0.1/32, 10.42.0.2/32 |
-
-Provision /etc/wireguard/wg-osb.conf (0600) on each host. Use a unique local key, the interface address above and a separate peer section for each other host with its verified public key, reachable UDP endpoint and individual /32. Allow the selected tunnel UDP port only between participating hosts. Avoid overlap with Docker, management and sandbox routes. The installer drops traffic to this /24 that would leave outside the tunnel. Set /etc/opensandbox/p2p.env on every host to the single line `MANAGER_IP=10.42.0.1`, adapting all addresses together. On each host start the tunnel and check the route to another member, then confirm recent handshakes after sending traffic. Set OTHER_TUNNEL_IP to another host’s tunnel address.
-
-```bash
-systemctl enable --now wg-quick@wg-osb
-ip -4 -o addr show dev wg-osb
-ip route get "${OTHER_TUNNEL_IP:?}"
-wg show wg-osb latest-handshakes
-```
-
-1. On the manager run `sudo bash deploy/distribution.sh cluster` for the manager, scheduler and two seeds. For manual workers run `sudo bash deploy/distribution.sh peer` for dfdaemon. The packaged installer does this automatically. Allow TCP 65003, 8002, 4010/4015 and 4020/4025 on the manager and 4000/4005 and 65112 on workers only inside the tunnel. Keep 65001 and 65111 local.
-2. Set `OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001` on each participating worker. Use `OPENSANDBOX_DISTRIBUTION_ZONE` to distinguish zones within a region. Without it, the region is the zone. Restart and inspect **Image distribution**. A WireGuard tunnel alone does not register a peer.
+</details>
 
 ### Install a packaged worker
 
-Set the directory, public key and optional proxy, zone and link speed **before** running the worker packaging workflow. The package includes the public key and service credentials. Protect its transfer and never print the stream. It writes `.state/artifacts.env` with the standard cache path and public key path. The installer runs the dependency setup and starts dfdaemon when configured. Prepare the tunnel and manager first.
+On the control host, add one worker at a time. Replace the example address and verify the SSH host identity. The command reads `/etc/opensandbox/opensandbox.env`. Set the distribution directory and public key first. For peer transfers, [prepare the network](#optional-peer-network) before choosing the command below.
 
-For the quickstart release run this on the control host for each trusted SSH destination. Replace the address and verify the host identity first. The release command loads /etc/opensandbox/opensandbox.env. Use `sudo opensandbox-release worker-add 192.0.2.10 ubuntu` for origin-only access. For a worker with the tunnel prepared, pass peer settings to the packaging command instead. Avoid conflicting entries in the environment file.
+For **origin-only access**, run the following command.
+
+```bash
+sudo opensandbox-release worker-add 192.0.2.10 ubuntu
+```
+
+**With peer transfers**, run this instead. Matching entries in the environment file override proxy, zone and link speed supplied on the command line.
 
 ```bash
 sudo env OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001 \
   OPENSANDBOX_DISTRIBUTION_ZONE=zone-a OPENSANDBOX_LINK_MBPS=1000 \
   opensandbox-release worker-add 192.0.2.10 ubuntu
 ```
+
+The package contains a public key and service credentials. Use a protected channel and never print the archive stream. The remote settings go in `/opt/opensandbox-worker/.state/artifacts.env`. The installer sets up dependencies and starts dfdaemon when the proxy is configured.
+
+<details>
+<summary>Install an unpacked worker manually and check its service</summary>
 
 On Ubuntu 24.04 x86_64 with systemd and cgroup v2 CPU, memory and PID controllers, the SSH workflow runs the following command as root after unpacking. For manual installation, supply your own node ID, pool ID, local worker port, local forwarded PostgreSQL and Redis ports, namespace and region in that order. The control host must maintain the tunnels separately.
 
@@ -120,9 +110,79 @@ systemctl is-active opensandbox-worker
 journalctl -u opensandbox-worker -n 30 --no-pager
 ```
 
+</details>
+
+### Optional peer network
+
+Use a separate manager and at least two workers, with a trusted Dragonfly cluster for each pool and zone. Install Docker, Compose v2, wireguard-tools and nftables. The installer does not create the WireGuard network.
+
+<details>
+<summary>Configure WireGuard, the manager and worker proxies</summary>
+
+1. Choose a private `/24` that does not overlap Docker, management or sandbox routes. The installer drops traffic to this subnet outside the tunnel. Assign each peer a unique `/32`.
+
+| Host | wg-osb | AllowedIPs (one peer per entry) |
+| --- | --- | --- |
+| Manager | 10.42.0.1/24 | 10.42.0.2/32, 10.42.0.3/32 |
+| Worker A | 10.42.0.2/24 | 10.42.0.1/32, 10.42.0.3/32 |
+| Worker B | 10.42.0.3/24 | 10.42.0.1/32, 10.42.0.2/32 |
+
+2. Configure `/etc/wireguard/wg-osb.conf` (mode `0600`) on each host with a unique local key and the interface address above. Give each peer its own section with a verified public key, reachable UDP endpoint and individual `/32`. Allow tunnel UDP traffic only between participating hosts.
+3. Put only `MANAGER_IP=10.42.0.1` in `/etc/opensandbox/p2p.env` on each host. Adapt all addresses together. Set `OTHER_TUNNEL_IP` to another member’s tunnel address. Start the tunnel and check the route on every host. Confirm recent handshakes after sending traffic.
+
+```bash
+systemctl enable --now wg-quick@wg-osb
+ip -4 -o addr show dev wg-osb
+ip route get "${OTHER_TUNNEL_IP:?}"
+wg show wg-osb latest-handshakes
+```
+
+4. Run `sudo bash deploy/distribution.sh cluster` on the manager for the manager, scheduler and two seeds. Manual workers need `sudo bash deploy/distribution.sh peer` for dfdaemon. Packaged workers run it automatically. Allow TCP 65003, 8002, 4010/4015 and 4020/4025 on the manager and TCP 4000/4005 and 65112 on workers only inside the tunnel. Keep 65001 and 65111 local.
+5. Set `OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001` on participating workers. Set `OPENSANDBOX_DISTRIBUTION_ZONE` to distinguish zones within a region. The region is the default. Restart and check **Image distribution**. A WireGuard tunnel alone does not register a peer.
+
+</details>
+
+## Try one template
+
+Let only the publisher claim [image imports](docker-images.md) in the test pool. Set `OPENSANDBOX_IMAGE_IMPORT=0` on the other workers and restart them. Set `OPENSANDBOX_URL` and securely supply the workspace `E2B_API_KEY` to the CLI.
+
+```bash
+opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":512}' --wait
+```
+
+1. Wait for `ready`. Under **Sandbox templates → Docker images → Imports**, save `templateID` and `imageDigest`. Guest injection can change the runtime digest from the one in the registry.
+2. Create a sandbox with that `templateID` using an [E2B client](guides/e2b.md). Run `/usr/local/bin/python --version`, then `/usr/local/bin/python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. Record the sandbox ID, pool and time to the first verified output.
+3. Match the scope, digest, node and cache progress in **Image distribution → Template images**. [Check mounts](lazy.md#which-path-did-my-worker-use) on the worker that ran the sandbox. Expect `overlay` at `scoped/<scope>/roots/<image>`. Reading a missing file can stall while it downloads.
+4. Delete the sandbox and repeat on the same worker with the same build and warm pool settings. An import trial can warm the publisher. Use another worker without a local copy for cold reads. Preheating an image reserves no running sandbox.
+
+## Upgrade an existing pool
+
+1. Drain the pool and back up the database, signing material and object storage. Upgrade the controller and workers to the same version. Keep distribution off for the first start and run a command with an existing template.
+2. Enable one publisher and one test pool first. Publish the selected image from a verified OCI layout and preheat it. Retain the complete OCI images. Test a restart and rollback with the same template before expanding.
+
+<details>
+<summary>Check approved application packages and v1.9 upgrades</summary>
+
+If you use approved application packages mounted at `/app` and optionally `/deps`, check that each workspace has a complete archive or signed view. A worker can consult the old local cache only when resuming an existing session without a current private copy. New sandboxes, snapshot clones and preheating require current authorization and a verified copy. Reimport missing archives on the approved source node before testing new starts.
+
+When upgrading from v1.9, E2B code keeps its existing template ID. For the native Go SDK, update both the dependency and imports to `github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2`. See [SDK installation](../sdk/README.md).
+
+</details>
+
 ## Publish and inspect
 
-For the default release, the standalone binary needs the worker state path and MinIO endpoint in addition to the distribution settings. In a root shell on the publisher, with the default port, run the following. Adjust for your installation. Keep shell tracing off.
+New imports on a signing publisher can publish automatically. Use the commands below for earlier imports. Reserve `public` for operator-approved shared images. Never republish private images there. The service enforces workspace access. Scope hashes cannot protect data from an untrusted host administrator.
+
+| Check | What it confirms |
+| --- | --- |
+| `distribution verify` | Verifies the signed manifest, scope, image, metadata and hash trees without downloading every pack. |
+| `distribution status` | Lists signed manifests on the local disk. |
+| [Preheat task](#operate-the-pool) marked `succeeded` | The mount is ready on the target worker. Check cache progress separately for a complete download. |
+
+<details>
+<summary>Publish and verify an existing OCI layout on the publisher</summary>
+
+In a root shell on the release host, load the distribution settings, worker state path and MinIO endpoint. Adjust the default paths as needed. Keep shell tracing off.
 
 ```bash
 cd /opt/opensandbox/current
@@ -135,7 +195,7 @@ export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:${OPENSANDBOX_ARTIFACT_POR
 export OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 ```
 
-A workspace import on a configured signing publisher can publish automatically. To publish an earlier import explicitly, use the compiled Rust binary in the publisher’s working directory. Check that `umoci` and the complete layout at `.cache/oci/$IMAGE` are available. Set `TEAM_ID` to the exact owning workspace ID. Set `IMAGE` to `imageDigest`, the 64 lowercase hex characters without `sha256:`. The command hashes the ID without a trailing newline.
+Check that `umoci` and the complete layout under `.cache/oci/$IMAGE` are available. Set `TEAM_ID` to the exact owning workspace ID. For `IMAGE`, use the 64 lowercase hex digits from `imageDigest` without `sha256:`. Hash the ID without a trailing newline.
 
 ```bash
 BIN=./target/debug/opensandbox
@@ -145,11 +205,12 @@ SCOPE=$(printf %s "${TEAM_ID:?}" | sha256sum | cut -d' ' -f1)
 "$BIN" distribution status
 ```
 
-Repeat `verify` and `status` on the target worker with its own configuration. The first command checks the signed manifest, metadata and hash trees without downloading every pack. The second lists local signed manifests. Neither proves that a worker mounted the image or fetched all data.
+</details>
 
-Reserve the literal scope `public` for operator-approved shared images. Never republish a private image there. The service controls workspace access. A scope hash partitions the cache and cannot protect data from an untrusted host operator.
+<details>
+<summary>Verify and list local manifests on an enrolled worker</summary>
 
-For a packaged verifier, set SCOPE and IMAGE to the same values on that host. Run these checks in a root shell while its SSH tunnels are up. The worker uses its trusted public key to verify the scope, image, metadata digest, pack sizes, digests and roots in the v2 manifest. Keep the key outside the bucket.
+Set the same `SCOPE` and `IMAGE` on the target. Keep the SSH tunnel up and load that worker’s settings in a root shell. Distribute the public key separately from the bucket. The worker checks the metadata digest, pack lengths, digests and root hashes against the trusted manifest.
 
 ```bash
 cd /opt/opensandbox-worker
@@ -162,18 +223,37 @@ export OPENSANDBOX_STATE="$PWD/.state"
 ./target/debug/opensandbox distribution status
 ```
 
+</details>
+
 ## Operate the pool
 
-Open **Image distribution** at `/admin/distribution`. Admin and ops can inspect it. Only admin can write. Select a target node, preheat by scope and image, then match the command ID under **Distribution tasks**. `queued` means accepted. A successful preheat prepares the mount. Wait for a fresh report with `cachedBytes == bytes` and check `stats.errors` before testing independence from the origin.
+Go to **Operations → Image distribution** (`/admin/distribution`). Both `admin` and `ops` can inspect this page. Only `admin` can make changes.
 
-For scripts, set BASE to the HTTPS control URL and SESSION to a short-lived administrator session. Use jq and the node and pool IDs from the first response. Keep shell tracing off. The last request sets the background percentage to 20 while retaining the other pool fields. Save and review the original policy first.
+| Task | Where to act | Check |
+| --- | --- | --- |
+| Preheat | **Node cache → Preheat image**. Enter the scope and digest. | Match the ID in **Transfer tasks**. `queued` means accepted and `succeeded` means the mount is ready. Check worker logs for failures. |
+| Wait for the full image | Find the node, scope and digest under **Template images**. | Require a healthy report from the last 15 seconds. Wait for `cachedBytes == bytes` and check pack IDs in `stats.packs` before [testing offline access](#test-origin-outages-safely). |
+| Pause or resume downloads | Use the pause or resume action under **Node cache**. | Manual pauses persist. Foreground reads can still fetch missing blocks. `resume` clears the manual flag only. |
+| Clear unused cache | Drain sessions, then select a scope and digest under **Template images**. | Referenced packs remain. A cleanup request at node level without an image or scope targets the whole node. |
+| Set bandwidth or peer access | **Pool policies → Edit policy** | Saving a full policy replaces automatic selection. To prevent peer transfers, save `p2p` and `uploads` as `false` before adding workers. Local reuse stays enabled. |
+
+<details>
+<summary>Query, preheat or change bandwidth with the admin API</summary>
+
+Install jq. Set `BASE` to the HTTPS control URL and supply a short-lived administrator `SESSION` securely. Query first and select `NODE` and `POOL` from the response.
 
 ```bash
+set +x
 api() {
   printf 'x-opensandbox-session: %s\n' "${SESSION:?}" | curl -fsS -H @- -H 'Content-Type: application/json' "$@"
 }
 url="${BASE:?}/admin/api/distribution"
 api "$url" | jq '{pools,nodes,commands}'
+```
+
+This request starts preheating. Use `IMAGE` and `SCOPE` from [publication](#publish-and-inspect). Check the returned task ID and the target image’s cache progress.
+
+```bash
 body=$(jq -nc --arg image "${IMAGE:?}" --arg scope "${SCOPE:?}" '{action:"preheat",$image,$scope}')
 api "$url/nodes/${NODE:?}" -d "$body"
 api "$url" | jq '.commands'
@@ -181,22 +261,40 @@ api "$url" | jq --arg node "$NODE" --arg scope "$SCOPE" --arg image "$IMAGE" '
   .nodes[] | select(.id == $node) | .stats.images[]?
   | select(.scope == $scope and .image == $image)
   | {image, scope, cachedBytes, bytes, sharedBytes, addedBytes, packIds}'
+```
+
+Run the following write only to change the bandwidth budget. Save and review the original policy first. `PUT` replaces the complete policy. This example preserves the other fields and sets the background share to 20%.
+
+```bash
 policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) | .policy') &&
   api -X PUT "$url/pools/$POOL" -d "$(jq '.backgroundPercent=20' <<<"$policy")"
 ```
 
-- POST action `stop` or `resume` alone persists the background pause or resumes it. Foreground reads can still fetch missing blocks. Use `clean` with both image and scope for targeted eviction. Omitting both requests node-wide cleanup. Drain active sessions first. Shared packs remain while referenced.
-- PUT saves a complete policy. It replaces automatic selection even if you only intended to change one field. To disable peer transfers, save `p2p` and `uploads` as `false` before adding workers. This leaves local file reuse enabled.
+For a node `POST`, send only `action` set to `stop` or `resume` to pause or resume. For targeted eviction, send `clean` with both `image` and `scope`.
+
+</details>
 
 ### When workers share data
 
-With no saved policy, one worker runs without P2P. A pool automatically enables P2P and uploads when at least two ready workers in one zone report distinct tunnel addresses and fresh heartbeats for their current instances within 15 seconds. If that condition disappears, the automatic policy turns both off. This is a pool-wide setting. Each direct source must also have a fresh heartbeat and report, permit uploads and belong to the same pool. Cross-zone access defaults off and needs both ends to agree. Direct peers must share the private /24. Put distinct same-pool node IDs in seeds to prioritize them.
+| Condition | Behavior |
+| --- | --- |
+| No saved policy | At least two `ready` workers in one pool and zone must report distinct tunnel addresses and heartbeats for their current instances within 15 seconds. The pool then enables P2P and uploads automatically. Both turn off when this condition disappears. A single worker defaults to off. |
+| Direct source | Same pool, same private `/24`, uploads allowed and heartbeat and report within 15 seconds. Cross-zone access defaults off and requires both sides to agree. List distinct same-pool node IDs in `seeds` to prioritize them. |
+| Missing blocks | Try verified local content, then authorized peers in rotation, then Dragonfly for public packs only, then an origin Range request. Private packs bypass the proxy. `originFallback` defaults on. Turning it off can cause missing reads to fail. Manifests and metadata may still use the origin. |
 
-For each missing range, the worker tries verified local content, then authorized peers in rotation. Different windows can use different sources. maxSources defaults to 4 and accepts 1–16, with at most 16 direct attempts per window. Attempts are sequential. Only public packs can then use Dragonfly. Private packs bypass its cache. The final Range request goes to the origin if originFallback is true (default). Disabling it can cause read failures and does not block manifest or metadata retrieval.
+<details>
+<summary>Direct transfer authorization, clock skew and policy expiry</summary>
+
+Different windows can use different sources. `maxSources` defaults to 4, accepts 1–16 and allows at most 16 sequential direct attempts per window.
 
 Both direct transfers and the public proxy require the worker proxy setting and the dedicated tunnel. A direct source must report a complete verified pack in the same scope. Both workers must also have a matching signed manifest for that pack. Each request binds both worker instances, the signed manifest, path, range and timestamp. Keep clocks synchronized within 15 seconds. A stale policy (over 45 seconds) disables worker peer transfers. Origin access still depends on the last fallback setting, PostgreSQL and the object store.
 
+</details>
+
 ### Which reads take precedence?
+
+<details>
+<summary>Compare foreground reads, read-ahead, background copying and replication</summary>
 
 These levels describe local scheduling decisions. A worker counts active operations across the process. It cannot assign every NBD request to a particular sandbox or guarantee strict preemption.
 
@@ -210,29 +308,79 @@ These levels describe local scheduling decisions. A worker counts active operati
 
 Placement can favor cached or shared packs, hot files and same-zone suppliers and penalize a long queue. Eligibility, pool constraints and resource admission still apply. Manual preheat prepares a mount separately.
 
+</details>
+
 ### Budget and pressure
 
-- Set OPENSANDBOX_LINK_MBPS to an integer from 1 to 1000000. The default pacing basis is 1000 Mbps. Direct uploads share 20% (25 MB/s) with maxUploads 8. Background copying shares 30% (37.5 MB/s) across packs. Actual throughput depends on workload and link conditions. Foreground reads bypass the background queue. Without an override, network pressure sampling uses reported interface speeds where available.
-- The shared PostgreSQL origin budget defaults to 32 concurrent Range requests and 512 MiB/s (OPENSANDBOX_ORIGIN_CONCURRENCY and OPENSANDBOX_ORIGIN_MIBPS). Configure consistently. Dragonfly has independent per-daemon settings of 64 MB/s upload, 128 MB/s download and 32 MB/s back to source. The Worker renews a 45-second nftables lease on wg-osb. Disabling uploads or stopping distribution blocks other nodes from reading the local daemon cache as soon as the policy takes effect. If the Worker disappears the lease expires, while the cached bytes stay on disk. The tunnel polices the combined rate of the peer ports, including transport overhead. The separate manager and seeds keep serving their own public caches.
-- The public proxy rule sets schedulingPolicy to always. With the default auto policy a 4 MiB range can bypass the scheduler. After upgrading, run deploy/distribution.sh peer on each drained Worker to refresh the rule and the firewall. Do not publish ports from a shared host network.
-- Check effective.reasons when commands stay queued. Manual pause, draining, memory pressure, migration, CPU at 80%, network at 75%, disk capacity or I/O busy at 80% can suspend background copying, preheating and peer transfers. Foreground reads may still need origin access. Disk capacity pressure can trigger cleanup. I/O pressure alone does not. Resume clears the manual flag only.
+| Setting | Default and range | Effect |
+| --- | --- | --- |
+| `OPENSANDBOX_LINK_MBPS` | 1000 Mbps, integer 1–1000000 | Worker pacing basis. Without an override, pressure sampling uses reported interface speeds where available. |
+| `uploadPercent`, `maxUploads` | 20% (1–100), 8 (1–64) | Direct uploads share 25 MB/s at the default link speed. |
+| `backgroundPercent` | 30% (1–100) | Background copies share 37.5 MB/s by default. Foreground reads bypass the queue. Actual throughput depends on load. |
+| `OPENSANDBOX_ORIGIN_CONCURRENCY`, `OPENSANDBOX_ORIGIN_MIBPS` | 32 concurrent requests, 512 MiB/s, both positive integers | PostgreSQL coordinates the global origin Range budget. Set the same values on each worker. |
+| `cpuPercent`, `networkPercent`, `diskPercent` | 80%, 75%, 80% (1–100 each) | Thresholds can pause background copying, preheating and peer transfers. Disk capacity pressure can trigger cleanup. I/O pressure alone cannot. |
+
+Check `effective.reasons` if tasks stay queued. A manual pause, draining, memory pressure or migration can also limit background work. Foreground reads may still use the origin.
+
+<details>
+<summary>Dragonfly rate limits, firewall rules and upgrades</summary>
+
+Each daemon limits uploads to 64 MB/s, downloads to 128 MB/s and origin traffic to 32 MB/s. The worker renews a 45-second nftables lease on `wg-osb`. Disabling uploads or stopping distribution blocks other nodes from reading the local proxy cache once the policy takes effect. If the worker disappears, transfers stop at lease expiry and cached bytes stay on disk. The tunnel caps combined peer port traffic including protocol overhead. The manager and seeds can still serve their public caches.
+
+The public proxy uses `schedulingPolicy: always`. With the default `auto` mode, a 4 MiB range can bypass the scheduler. After upgrading, drain each worker and rerun `bash deploy/distribution.sh peer` to refresh the rule and firewall. Keep these ports off shared networks.
+
+</details>
 
 ## Follow a read and diagnose failures
 
+[How a sandbox reads a shared image](implementation/distribution.md) · [Reproduce the multi-host tests](../tests/distribution/README.md) · [v2.0.0 samples](benchmarks/distribution-v2.0.0.json)
+
+### Troubleshooting
+
+| Symptom | Check first | Action |
+| --- | --- | --- |
+| No report or unexpected OCI load | Worker settings, `bash deploy/distribution.sh check` and the signed index | Disabled distribution, failed preflight or absent manifests can select [standard loading](lazy.md). If `/dev/nbd255` is missing, schedule a reboot after installation. Never unload active modules. |
+| Tasks stay queued | Last report, `effective.reasons` and [resource thresholds](#budget-and-pressure) | Resolve the restriction. `resume` clears only manual pauses. |
+| Out of space | Free space and inodes on the cache disk | Pause background work and new placement. Clean by scope and digest. Manual cleanup can remove idle default images. Active sessions, shared packs and concurrent mounts can prevent reclamation. |
+| Stuck clone | `dmsetup status`, `journalctl -k` and worker logs | Polling can reconnect a disconnected NBD source. Free unused images or add capacity if devices run out. Never force-detach a device, remove bitmaps or unload active modules. |
+| Signature, mount or read error | Isolate the node. Compare public key fingerprints, scope, digest, origin objects and kernel logs. | A signed mount failure stops preparation. Drain the node and restore trusted content before clearing unused copies and preheating. Never bypass verification or delete mounted files manually. |
+| Slow reads | Report age, queue, disk space, WireGuard handshakes, dfdaemon and origin Range access | [Compare transfer counters](#account-for-transfers). After a restart, verify recovery with `status` and a command in a fresh sandbox. |
+
+**To roll back**, drain the worker, unset the distribution directory and proxy variables, restart and verify OCI access before resuming placement. Keep the cache directory and bitmaps.
+
+<details>
+<summary>How mounts and low-space cleanup work</summary>
+
 The publisher maps file paths to content hashes in ComposeFS metadata, reuses packs within a scope and stores new data in read-only EROFS packs. Objects under `distribution/v2/<scope>/` precede the signed manifest. OverlayFS connects the metadata to pack contents. dm-verity checks blocks against the signed roots. dm-clone copies missing regions from a read-only NBD source to local storage. The worker serves Range reads via loopback and can finish copying in the background. Sandbox writes remain private.
+
+Private images use a scope derived from the workspace ID. Public images use a separate scope. Work disks, mounted volumes, snapshots and [session checkpoints](implementation/runtime.md) are outside the image cache. Failed disk reservations remove only new files for the affected pack. Valid partial downloads remain. Under capacity pressure, each pass attempts to evict at most one unpinned image. It skips manifests changed in the last 120 seconds and protects default and desktop images.
+
+</details>
 
 ### Check an incremental build
 
-Change one file and publish a second version on the same publisher in the same scope. Keep both versions on one worker and compare `nodes[].stats.images[].packIds`. For a byte count, run the [manifest comparison example](implementation/distribution.md). Reuse requires a valid local pack, index and hash tree on the publisher. A change to even one byte gives the entire file a new content digest. Unchanged objects can retain a whole older pack, even if some bytes in it are no longer used. The builder groups new objects around 2 GiB, allows one oversized file per pack and may regroup smaller contributions to stay within 256 packs.
+Change one file and publish a second version on the same publisher in the same scope. Keep both versions on one worker and compare `nodes[].stats.images[].packIds`. Sum the manifest sizes of packs present only in B to measure the increment from A to B. See the [manifest comparison](implementation/distribution.md).
 
-- sharedBytes counts full packs referenced by multiple local manifests. addedBytes counts unshared pack bytes at observation time. To measure the increment from version A to B, sum only B’s pack IDs absent from A, using pack sizes from the manifests.
+<details>
+<summary>When packs can be reused and how to read cache metrics</summary>
+
+The publisher must still have valid packs, indexes and hash trees. Changing one byte changes the whole file digest. Unchanged objects may retain an entire old pack, including unused bytes. The builder targets 2 GiB per pack, allows one oversized file per pack and may regroup smaller contributions to stay within 256 packs.
+
+- `sharedBytes` counts full packs referenced by multiple local manifests. `addedBytes` counts unshared pack bytes at observation time.
 - rawBytes counts pack references, uniqueBytes deduplicates within each scope, physicalBytes counts hydrated bytes and allocatedBytes estimates disk blocks allocated for pack data. These metrics exclude each image’s OCI layout, metadata, trees and daemon caches.
 - queue counts incomplete packs. During final verification cachedBytes can stay 4096 below bytes. Wait for equality and confirm the pack IDs in stats.packs. hotBytes counts successful read-ahead advice. hotCachedBytes credits it only when fully cached. Neither measures RAM residency.
 - mountMs measures mount preparation. coldMs and warmMs are worker launch samples classified by in-process history. Compare client time to verified first output separately.
 
+</details>
+
 ### Account for transfers
 
-Take two snapshots of the same worker instance and subtract counters. Worker restarts reset counters. These counters measure application payloads. Use network telemetry for wire traffic.
+Subtract two snapshots from the same worker instance. Restarts reset counters. To test a peer transfer, fully cache a pack on A and wait for its report. On B, which lacks the pack, preheat the same image in the same scope and run the example. Compare the increase in B’s `peerBytes` with A’s `uploadBytes`. For a zero delta, check local reuse, peer eligibility and origin fallback.
+
+<details>
+<summary>Distinguish direct, proxy, origin and background traffic</summary>
+
+These counters measure application payloads. Use network telemetry for wire traffic.
 
 | Counter | What it counts |
 | --- | --- |
@@ -242,20 +390,12 @@ Take two snapshots of the same worker instance and subtract counters. Worker res
 | downloadBytes / uploadBytes | Newly filled read windows / direct uploads. uploadBps and downloadBps report bytes per second. Use peerStats, windowHits, windowMisses and invalidBlocks to investigate retries. |
 | hydrationBytes | Background copy writes. Repeated writes can count again. Use cachedBytes for progress. |
 
-To check a peer transfer, fully cache one pack on A and wait for its report. On B, select the same scope and image with a missing pack. Record counters, preheat and run the example. Compare peerBytes on B with uploadBytes on A. A zero delta can mean local reuse, an ineligible source or fallback. An origin outage test needs all relevant packs, including the boot images if restarting the host.
+</details>
 
 ### Test origin outages safely
 
-**What happens before the download finishes?** If all sources disappear, the application can still use local data. Reading a missing block may return an I/O error. Once a source is available again, retry the failed read in the application and check the result. OpenSandbox never substitutes zeroes for missing data or automatically replays a command. Treat a version as ready for offline use only when all required packs have passed verification.
-
-On an isolated worker, check that the signed manifest, metadata, trees and every required pack are local. Verify the image and wait for complete cache coverage. Keep the control plane available, isolate the image origin and peers, then repeat the Python test with a new sandbox. This checks the selected image path only. Other templates, imports, checkpoints and external services may still need connectivity.
+1. On an isolated worker verify that the signed manifest, metadata, hash trees and all required packs are local. Include boot images if restarting the host.
+2. Keep the control plane available, isolate the image origin and peers and repeat the Python test in a new sandbox. This checks the selected image only. Other templates, imports, checkpoints and external services may still need a connection.
+3. Before completion, applications can use local data but missing blocks may return I/O errors. Once a source is available, retry the failed read in the application and verify the result. The platform never substitutes zeroes or replays a command automatically.
 
 After restart the worker re-registers sources from signed local manifests and resumes partial copies with saved bitmaps. A status entry only confirms a local manifest. When no matching local manifest exists and both the private and public indexes are absent (HTTP 404), [standard loading](lazy.md) can proceed. A bad signature, a scope or image mismatch and origin errors are failures. Restore the trusted key and matching artifacts before retrying.
-
-### Troubleshooting
-
-- **Out of space.** Pause background work and stop new placement. Check free space and inodes on the cache filesystem. A failed fresh reservation rolls back that pack’s new files. Existing valid partial downloads are retained. Under capacity pressure the worker tries at most one unpinned image per round, skipping manifests modified within 120 seconds and protecting the default and desktop images. A manual clean can remove unused defaults. Target one scope and image first. Active sessions, shared packs or concurrent mounts can prevent reclamation.
-- **Stuck clone.** Check `dmsetup status`, `journalctl -k` and the worker log. A disconnected NBD source can reconnect during polling. Lack of a free NBD device requires freeing unused images or adding capacity. Do not force detach, remove bitmaps or unload active modules. If corruption persists, drain the node, restore verified content and retry.
-- **Unexpected OCI load.** Check the service environment, signed index and installer check. Disabled distribution, a failed initial capability check or an absent manifest can select [standard loading](lazy.md). After selection, a signed mount error stops preparation. If /dev/nbd255 is missing, schedule a reboot after installation. Never unload active devices.
-- **Bad signature or I/O error.** Isolate the node. Compare public key fingerprints, scope and digest. Verify origin objects and inspect kernel logs. Restore trusted objects before cleaning unused copies and preheating again. Never bypass verification or manually delete mounted files.
-- **Slow or stalled reads.** Check report age, queue, disk space, WireGuard handshakes, dfdaemon and origin Range access. Compare deltas in peerBytes (direct), originBytes and dragonflyBytes. Proxy bytes include cache traffic and cannot prove a remote peer hit. After restart, verify recovery with status and a real command on a new sandbox. For rollback, drain, unset the distribution directory and proxy, restart and verify OCI access before returning the node to service.

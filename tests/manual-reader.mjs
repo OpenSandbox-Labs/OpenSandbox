@@ -94,7 +94,8 @@ try {
   await page.goto(root + 'guides/e2b.html')
   await page.locator('.outline-link').first().waitFor()
   const sidebar = page.locator('.VPSidebar')
-  assert.equal(await sidebar.locator('.VPSidebarItem.level-0').count(), 15)
+  assert.equal(await sidebar.locator('.VPSidebarItem.level-0').count(), 16)
+  await sidebar.getByText('Find a setting', { exact: true }).waitFor()
   const group = page.locator('.vp-code-group').first()
   await group.getByText('TypeScript', { exact: true }).click()
   const code = group.locator('pre:visible code')
@@ -127,6 +128,7 @@ try {
     'https://github.com/OpenSandbox-Labs/OpenSandbox/tree/v1.1/docs',
   )
   assert.equal(await versions.locator('a').first().getAttribute('href'), base)
+  await sidebar.getByText('Introduction', { exact: true }).click()
   await sidebar.getByText('Core Concepts', { exact: true }).click()
   await page.waitForURL(root + 'topics/introduction.html#topic-concepts')
   await switchLanguage('简体中文', 'zh/topics/introduction.html#topic-concepts')
@@ -175,6 +177,47 @@ try {
   assert.equal(new Set(topics).size, 56)
   assert.equal(new Set(articles).size, 83)
   for (const topic of topics) assert.ok(articles.includes(topic), topic)
+  // 从首页实际进入配置目录，同时覆盖脚本加载前的静态内容和加载后的筛选。
+  for (const prefix of ['', 'zh/']) {
+    const path = root + prefix + 'configuration/'
+    await page.goto(root + prefix)
+    await page.locator('.vp-doc a[href="' + base + prefix + 'configuration/"]').click()
+    await page.waitForURL(path)
+    const field = page.locator('.directory-filter input')
+    const rows = page.locator('.vp-doc tbody tr:visible')
+    await field.waitFor()
+    const total = await rows.count()
+    assert.ok(total > 20)
+    for (const [term, target] of [
+      ['timeoutMs', 'sandbox'],
+      [prefix ? '超卖' : 'overcommit', 'console'],
+      ['opensandbox_port', 'host'],
+    ]) {
+      await field.fill(term)
+      assert.equal(await rows.count(), 1, term)
+      const link = rows.locator('a')
+      const href = await link.getAttribute('href')
+      assert.ok(href.startsWith(base + prefix + 'configuration/' + target + '.html#'))
+      await link.click()
+      await page.waitForURL(new URL(href, root).href)
+      await page.locator('#' + decodeURIComponent(new URL(page.url()).hash.slice(1))).waitFor()
+      await page.goto(path)
+    }
+    await field.fill('unmatched-setting')
+    assert.equal(await rows.count(), 0)
+    await page.locator('.directory-filter button').click()
+    assert.equal(await rows.count(), total)
+    await page.setViewportSize({ width: 375, height: 740 })
+    await field.fill('OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS')
+    assert.equal(await rows.count(), 1)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(root + prefix + 'manual/auto.html')
+    const details = page.locator('.vp-doc details').last()
+    assert.equal(await details.evaluate(el => el.open), false)
+    await details.locator('summary').click()
+    await details.locator('pre:visible').first().waitFor()
+  }
   // GitHub Pages 直接访问目录时需要真实的 index.html，不能只检查已生成的文章。
   for (const prefix of ['', 'zh/']) {
     const route = prefix + 'manual/'
@@ -184,6 +227,13 @@ try {
       nodes => nodes.map(node => node.href),
     )
     assert.deepEqual(links.sort(), articles.map(id => root + route + id + '.html').sort())
+    const filter = page.locator('.directory-filter input')
+    await filter.fill(prefix ? '挂载' : 'mount')
+    const visible = page.locator('.vp-doc li:visible a')
+    assert.ok(await visible.count() > 0 && await visible.count() < articles.length)
+    await page.locator('.vp-doc li:visible a[href$="/mount.html"]').waitFor()
+    await filter.press('Escape')
+    assert.equal(await visible.count(), articles.length)
     const section = '#volumes-and-snapshots'
     await page.locator('.outline-link[href="' + section + '"]').click()
     await page.waitForURL(root + route + section)
