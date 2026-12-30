@@ -47,7 +47,8 @@ if ! build >"$tmp/response"; then
 fi
 id=$(cat ".cache/imports/$name")
 jq -e --arg id "$id" '.image==$id and .mount=="/"' "$tmp/response"
-test "$(cat ".cache/images/$id/result")" = ok
+view=$(bash tests/template-view.sh public "$id")
+test "$(cat "$view/result")" = ok
 evidence=$(ls -td ".cache/attestations/$id/"*/ | head -1)
 (
   cd "$evidence"
@@ -63,7 +64,7 @@ evidence=$(ls -td ".cache/attestations/$id/"*/ | head -1)
 )
 # 在私有命名空间验证刚发布的根文件系统。保留其根权限，只补运行时挂载点。
 export root="$tmp/root"
-cp -a ".cache/images/$id" "$root"
+cp -a "$view" "$root"
 mkdir -p "$root"/{dev,proc,home/user}
 chmod 755 "$root/home"
 chown 1000:1000 "$root/home/user"

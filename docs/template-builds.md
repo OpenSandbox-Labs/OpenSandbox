@@ -26,7 +26,7 @@ For direct import, use `OPENSANDBOX_ATTEST=1 ./opensandbox template-import --roo
 
 Isolated builds generate SPDX JSON after injection. Grype findings at High or Critical block publication. Otherwise the system signs the OCI manifest digest together with both report SHA-256 values and verifies before publishing. Local evidence lives under `.cache/attestations/<image-digest>/<scan-id>/`. Verification uses a local public key without transparency log upload. No OCI signature is pushed to the registry. Failed scans and signature checks discard temporary reports.
 
-**Build verification and distribution have separate keys.** Cosign signs the scan evidence. [Signed v2 distribution](distribution.md) is optional and uses Ed25519 to bind the runtime digest, sharing scope and read-only image data. With a configured publisher, administrator builds use `public` and online workspace builds use the workspace scope. Only identical file contents within a scope are candidates for [file sharing](implementation/distribution.md). A successful scan alone says nothing about a worker’s cache.
+**Build verification and distribution have separate keys.** Cosign signs the scan evidence. The [image publisher](distribution.md) uses Ed25519 to bind the runtime digest, sharing scope and read-only image data. Administrator builds use `public` and online workspace builds use the workspace scope. Only identical file contents within a scope are candidates for [file sharing](implementation/distribution.md). A successful scan alone says nothing about a worker’s cache.
 
 ## Reproduce the checks
 

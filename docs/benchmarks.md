@@ -6,7 +6,7 @@
 
 In the [v2.0.0 trials](benchmarks/distribution-v2.0.0.json), two workers already held the signed image. A third started with an empty distribution cache. The first command checked a synthetic 10 GiB file’s size and returned verified output. It did not load the file into memory. See the [multi-host test procedure](../tests/distribution/README.md) for both runs, transfer counters and the offline read check. `node tests/distribution/report.mjs --check` checks the stored results without running the cluster tests.
 
-These trials require [signed distribution](distribution.md) on supported workers. The earlier release measurements below cover different workloads. Compare results only within the stated test profile.
+The v2.0.0 trials used [signed distribution](distribution.md) on supported workers. The earlier release measurements below cover different workloads. Compare results only within the stated test profile.
 
 ## Generating release measurements
 
@@ -268,7 +268,7 @@ cargo build --locked --release --bin opensandbox
 install -Dm755 target/release/opensandbox target/debug/opensandbox
 ```
 
-On an isolated Linux test installation with dependencies prepared, run these suites from the repository root. Reports default to `.cache/`.
+Run the following historical suites from the v1.8 checkout in your isolated Linux environment. Reports default to `.cache/`.
 
 ```bash
 SAMPLES=100 bash tests/accept.sh startup-v16
@@ -277,7 +277,7 @@ SAMPLES=6 bash tests/accept.sh fork-batch
 OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-4" bash tests/accept.sh startup-burst
 OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-26" BURST_PROVISION=1 bash tests/accept.sh startup-burst
 DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
-LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
+LAZY_ROUNDS=10 bash tests/registry-minio.sh lazy-sdk
 ```
 
 - `startup-v16.json` keeps the existing suite name. Each round runs cached cold start, warm claim, one live fork, full pause and restore, then light sleep and wake. Creation and restore have two readings from the same start, at API return and after verifying the first command. Pause includes a confirming GET. Percentiles use nearest rank on successes. Report failures, cleanup errors and skips separately.
@@ -287,7 +287,7 @@ LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 - `startup-burst.json` sends 10, 50 and 100 simultaneous commands across two workspaces and four live sandboxes. It separates successful latency, 429 responses and other errors, then verifies each instance.
 - With `BURST_PROVISION=1` the disposable workspaces request quota for 26 sandboxes (0.25 CPU, 192 MiB each). Each instance admits up to four requests at once. This profile requires every request to succeed.
 - `density.json` increases live instances in steps. The median drop in host MemAvailable during each hold estimates total physical memory growth. Divide the difference between adjacent levels by added instances to obtain `marginalPhysicalBytes`. Background work and caching introduce noise. Negative values are retained. The highest passing level is a lower bound for that hardware, workload and hold time. The run stops at host or node limits.
-- `lazy-sdk.json` uses a fresh mount for each local MinIO round. The `network` field counts image payload bytes through first command completion. Install rclone and mkfs.erofs.
+- `lazy-sdk.json` measures a signed private pack on a second Worker on the same Linux host. Use `local` on the publisher and install the `lazy` dependencies for the test Worker. Each round starts without a cached copy of the application pack. `network` counts MinIO Range response bytes for that pack through the first verified command. `bytes` counts reads at the verified block device. The historical shared-drive results below use a different setup.
 
 PR and release jobs run 12 serial lifecycle cycles on installed artifacts and retain `startup.json`. When the latest other stable release matches CPU, architecture, cores, runtime, template and sampling conditions, a stage P50 increase exceeding both 35% and 50 ms blocks image, Worker and SDK publication. Mismatched profiles report timings only. Hosted P95 and P99 are informational. The dedicated suites above run separately.
 
@@ -344,7 +344,7 @@ For periodic traffic, configure a template's prewarm settings. A 60-second deman
 
 `GET /sandboxes/{id}/lineage` is an OpenSandbox extension. Each entry in `nodes` has an id, kind, parentID, state and creation time. A deleted branch point records ancestry only. It cannot restore data. Keys scoped to one sandbox or template cannot read the tree. Scoped keys need both read and snapshots actions. Older sessions may lack a deleted parent.
 
-On supported hosts runsc can load uncompressed pages in the background after checkpoint verification and decryption. Set `OPENSANDBOX_LAZY_RESTORE=0` on the worker for synchronous loading. Reflinks depend on filesystem support. Work disks on tmpfs still require copies. For file sharing across templates, configure [signed image distribution](distribution.md) separately.
+On supported hosts runsc can load uncompressed pages in the background after checkpoint verification and decryption. Set `OPENSANDBOX_LAZY_RESTORE=0` on the worker for synchronous loading. Reflinks depend on filesystem support. Work disks on tmpfs still require copies. This setting leaves [signed image distribution](distribution.md) unchanged.
 
 ## v1.4 single-host results
 

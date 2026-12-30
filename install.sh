@@ -39,6 +39,13 @@ if (( ${#missing[@]} )); then
   apt-get update
   apt-get install --no-install-recommends -y "${missing[@]}"
 fi
+# 源码安装也使用签名文件包。验签节点不建立本机签名身份。
+if [[ ${1:-} == compose-worker ]]; then export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state/compose-worker}"; fi
+if [[ ${OPENSANDBOX_REMOTE_WORKER:-0} == 1 ]]; then
+  bash deploy/distribution.sh install
+else
+  bash deploy/distribution.sh publisher
+fi
 if ! docker info >/dev/null 2>&1; then systemctl start docker; fi
 docker compose version
 mkdir -p .cache

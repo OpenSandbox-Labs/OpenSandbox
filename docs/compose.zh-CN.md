@@ -61,6 +61,8 @@ docker compose exec api opensandbox admin
 sudo bash install.sh compose-worker
 ```
 
+源码安装器会准备[签名发布机](distribution.zh-CN.md#单机)，默认使用本地完整包。签名私钥与 Worker 状态分开保管。
+
 **回到终端 A**，等待 Worker 构建并注册。
 
 ```bash
@@ -89,7 +91,7 @@ Compose 启动单个 MinIO，使用按摘要固定的 [pgsty 构建](https://hub
 
 浅暂停保留本机进程。深度暂停在上传后才提交状态，缓存未命中时按摘要校验。恢复内存需要兼容的 gVisor、原密钥环和可访问的存储。原生安装默认用本地存储。
 
-[导入 Docker 或 OCI 镜像](docker-images.zh-CN.md)后可直接用本地解包的镜像启动。签名分发只在同一工作区或管理员批准的公共范围内共享只读内容。工作盘和挂载卷独立，检查点回收不会删除镜像。
+[导入 Docker 或 OCI 镜像](docker-images.zh-CN.md)后，发布机将其转换成签名镜像。签名分发只在同一工作区或管理员批准的公共范围内共享只读内容。工作盘和挂载卷独立，检查点回收不会删除镜像。
 
 <details>
 <summary>在一次性环境中验证远程恢复</summary>
@@ -100,7 +102,7 @@ Compose 启动单个 MinIO，使用按摘要固定的 [pgsty 构建](https://hub
 
 ## 数据与调优
 
-升级前排空任务并停止写入，一起备份 PostgreSQL、命名卷（包括 `state`、`artifact-data` 和 `artifact-config`）、Worker 状态和密钥环。管控服务和 Worker 使用同一版本。
+升级前排空任务并停止写入，一起备份 PostgreSQL、命名卷（包括 `state`、`artifact-data` 和 `artifact-config`）、Worker 状态和密钥环。管控服务和 Worker 使用同一版本。先[迁移旧镜像](distribution.zh-CN.md#升级已有资源池)并验证恢复，再清理旧来源。
 
 | 部署方式 | 工作目录 | [配置](reference/README.zh-CN.md) | Worker 状态 |
 | --- | --- | --- | --- |
@@ -120,7 +122,7 @@ Compose 启动单个 MinIO，使用按摘要固定的 [pgsty 构建](https://hub
 
 通过 SSH 注册前，在管控服务和源 Worker 的私有状态目录配置相同的桶凭据，使用同一端点和桶。先启动源 Worker 发布内置镜像。端点可用 HTTPS，或用带端口的 `127.0.0.1` HTTP 地址经 SSH 反向转发到 Worker 回环端口 39000。
 
-启用制品存储后，注册包包含镜像摘要和服务凭据，缺失的镜像数据由 Worker 单独获取。启用签名分发后，包内只带验签公钥，签名私钥留在发布节点。限制 Worker 安装目录的访问权限。
+注册包包含服务凭据和验签公钥，签名私钥留在发布机。有对象存储时，远端 Worker 默认用 `lazy` 按需取块。没有对象存储时，注册包携带内置镜像完整签名包，使用 `local` 模式。限制安装目录访问权限。
 
 ## 自动发布
 

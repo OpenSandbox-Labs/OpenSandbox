@@ -10,6 +10,8 @@
 
 ## Start the control plane with Docker Compose
 
+The command below installs the published v2.0.0 release. To try automatic [signed image distribution](distribution.md), [build the main branch from source](compose.md).
+
 Run on a dedicated **Ubuntu 24.04 x86-64 server** with 4 cores, 8 GiB RAM, 40 GiB free disk, sudo, curl, internet access, systemd and cgroup v2 (cpu, memory, pids).
 
 ```bash
@@ -105,4 +107,4 @@ sudo opensandbox-release worker-add 192.0.2.10 ubuntu
 
 Before switching versions, drain workloads and [back up data](compose.md#data-and-tuning) first. Use `sudo opensandbox-release upgrade` for the latest release or append a newer tag. `sudo opensandbox-release rollback` only switches to the previous installed version. Data stays in place.
 
-[Built-in templates](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/market.html) · [Signed image distribution (off by default)](distribution.md) · [SDK compatibility by version](../protocol-support.json)
+[Built-in templates](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/market.html) · [Migrate existing images](distribution.md#upgrade-an-existing-pool) · [SDK compatibility by version](../protocol-support.json)

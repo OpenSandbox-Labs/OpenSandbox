@@ -6,7 +6,7 @@
 
 [v2.0.0 实测](benchmarks/distribution-v2.0.0.json)中，两台 Worker 已缓存签名镜像，第三台从空的分发缓存启动。首条命令核对一个 10 GiB 测试文件的大小并返回结果，未将整份文件加载到内存。两轮样本、传输计数和离线读取核验见[多机测试步骤](../tests/distribution/README.zh-CN.md)。`node tests/distribution/report.mjs --check` 只核对已保存的结果，不会重新运行集群测试。
 
-这组测试要求 Worker 具备所需能力并已启用[签名镜像分发](distribution.zh-CN.md)。下文历史版本的测试负载不同，请在相同测试条件下比较结果。
+v2.0.0 这组测试在支持[签名镜像分发](distribution.zh-CN.md)的 Worker 上开启了按需加载。下文历史版本的测试负载不同，请在相同测试条件下比较结果。
 
 ## 发布数据生成
 
@@ -268,7 +268,7 @@ cargo build --locked --release --bin opensandbox
 install -Dm755 target/release/opensandbox target/debug/opensandbox
 ```
 
-在已准备好依赖的独立 Linux 验收环境，从仓库根目录执行下列专项。报告默认写入 `.cache/`。
+以下命令对应 v1.8 的历史测试，请从该版本的独立 Linux 测试目录执行。报告默认写入 `.cache/`。
 
 ```bash
 SAMPLES=100 bash tests/accept.sh startup-v16
@@ -277,7 +277,7 @@ SAMPLES=6 bash tests/accept.sh fork-batch
 OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-4" bash tests/accept.sh startup-burst
 OPENSANDBOX_REPORT_DIR="$PWD/.cache/burst-26" BURST_PROVISION=1 bash tests/accept.sh startup-burst
 DENSITY_WORKLOADS=base,python,node,browser DENSITY_STEPS=1,2,4,8,16,32 DENSITY_HOLD_SECONDS=10 bash tests/accept.sh density
-LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
+LAZY_ROUNDS=10 bash tests/registry-minio.sh lazy-sdk
 ```
 
 - `startup-v16.json` 保留套件旧名。每轮依次验证已缓存镜像冷启、预热、单分叉、完整暂停与恢复、浅休眠与唤醒。创建和恢复记录两次读数，先记 API 返回时间，再记首条命令校验成功的总耗时。暂停从发请求计至 GET 确认状态。表格按成功样本的最近秩计算，失败、清理错误和跳过须单列。
@@ -287,7 +287,7 @@ LAZY_SDK_TEST=s3 LAZY_ROUNDS=10 bash tests/registry-minio.sh
 - `startup-burst.json` 使用两个工作区、四个常驻沙箱，分别同时发出 10、50、100 个命令请求。成功延迟、429 和其他错误分开计数。每轮结束后逐个校验实例。
 - 设置 `BURST_PROVISION=1` 后在隔离空间申请配额，用 26 个 0.25 核、192 MiB 实例分担请求，要求所有请求成功。单实例最多同时受理四个请求。
 - `density.json` 逐级增加运行中的实例。以保持期宿主 MemAvailable 降幅中位数估算总增量，再将相邻档增量之差除以新增实例数，得到 `marginalPhysicalBytes`。其他进程及页缓存会引入噪声，负值保留。最高通过档仅代表该硬件、负载和保持期的实测下界，触及宿主或节点限制时停测。
-- `lazy-sdk.json` 在同机 MinIO 上逐轮重新挂载，`network` 记录首条命令完成前镜像正文的实际传输字节。需要 rclone 和 mkfs.erofs。
+- `lazy-sdk.json` 在同一台 Linux 主机上运行两个 Worker。发布机用 `local`，第二个 Worker 需要安装 `lazy` 的依赖。每轮清空测试应用的签名内容包缓存。`network` 记录首条命令校验完成前 MinIO 对该包返回的 Range 正文字节，`bytes` 记录校验设备读取的字节。下方旧共享盘的历史样本使用了不同的环境。
 
 PR 和发布流水线用安装包执行 12 轮串行生命周期测试，保留 `startup.json`。与最近其他稳定版本的 CPU、架构、核数、运行时、模板及采样条件匹配时，任一阶段 P50 同时增加超过 35% 和 50 ms 将阻断镜像、Worker 和 SDK 发布。环境不匹配时只报告结果。托管机器的 P95 和 P99 仅展示，以上专项在独立主机运行。
 
@@ -344,7 +344,7 @@ cat startup.json
 
 OpenSandbox 扩展接口 `GET /sandboxes/{id}/lineage` 返回 `nodes`，各节点包含 id、kind、parentID、state 和创建时间。已删除的分叉点只保留来源关系，无法用于恢复。绑定单实例或单模板的密钥不能查询整棵树。设置了权限范围的密钥需要同时具备 read 和 snapshots 权限。历史实例可能缺失已删除的分叉点。
 
-检查点校验和解密完成后，支持的 runsc 可在后台加载未压缩内存页。在 Worker 设置 `OPENSANDBOX_LAZY_RESTORE=0` 可切回同步加载。文件系统支持时使用写时复制，tmpfs 工作盘仍需复制。跨模板复用镜像文件需要另行配置[签名镜像分发](distribution.zh-CN.md)。
+检查点校验和解密完成后，支持的 runsc 可在后台加载未压缩内存页。在 Worker 设置 `OPENSANDBOX_LAZY_RESTORE=0` 可切回同步加载。文件系统支持时使用写时复制，tmpfs 工作盘仍需复制。该设置不改变[签名镜像分发](distribution.zh-CN.md)的加载模式。
 
 ## v1.4 单机实测
 
@@ -397,7 +397,7 @@ STATE_COST_FORKS=10 bash tests/accept.sh state-cost
 
 ## 同节点的模板内存共享
 
-同一 Worker 上的沙箱映射同一份只读文件时，可共享物理页。启用[签名镜像分发](implementation/distribution.zh-CN.md)后，同一范围内的不同模板可引用 EROFS 包中内容相同的文件，各自的路径和权限保存在 ComposeFS 元数据中。内容包复用情况无法说明哪些页驻留在内存中，也不能直接推算进程共享了多少内存。
+同一 Worker 上的沙箱映射同一份只读文件时，可共享物理页。[签名镜像分发](implementation/distribution.zh-CN.md)中，同一范围内的不同模板可引用 EROFS 包中内容相同的文件，各自的路径和权限保存在 ComposeFS 元数据中。内容包复用情况无法说明哪些页驻留在内存中，也不能直接推算进程共享了多少内存。
 
 在新版内置 Python 模板中，把不含秘密的静态资料放入应用制品的 `/app` 或 `/deps`。假设 `/deps/table.bin` 至少一页，下面的代码读取共享数据，并为本实例单独修改第一页。
 

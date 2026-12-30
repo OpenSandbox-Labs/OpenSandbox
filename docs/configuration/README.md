@@ -48,4 +48,6 @@
 | [Transparent networking and interface](host.md#common-worker-settings) | `OPENSANDBOX_TRANSPARENT` `OPENSANDBOX_UPLINK` |
 | [Recovery key and checkpoint interval](host.md#common-worker-settings) | `OPENSANDBOX_RECOVERY_KEY_FILE` `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS` |
 | [Archiving, incremental checkpoints and lazy restore](host.md#common-worker-settings) | `OPENSANDBOX_ARCHIVE_AFTER_SECONDS` `OPENSANDBOX_INCREMENTAL` `OPENSANDBOX_LAZY_RESTORE` |
+| [Image loading mode and cache](host.md#common-worker-settings) | `OPENSANDBOX_DISTRIBUTION_MODE` `OPENSANDBOX_DISTRIBUTION_DIR` |
+| [Image verification and publishing](host.md#common-worker-settings) | `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` |
 | [On-demand images and P2P limits](../distribution.md#operate-the-pool) | Image distribution · Pool policy |

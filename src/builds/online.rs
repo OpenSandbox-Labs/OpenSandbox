@@ -139,7 +139,7 @@ async fn execute(
         .output()
         .await?;
     anyhow::ensure!(out.status.success(), "构建或验签失败");
-    // 导入器最后一行才是登记结果，前面可能有镜像缓存回退告警。
+    // 构建工具可能输出进度，只解析导入器最后写出的 JSON 结果。
     let result: V = serde_json::from_slice(
         out.stdout
             .rsplit(|b| *b == b'\n')
@@ -155,15 +155,16 @@ async fn execute(
         image.len() == 64 && image.bytes().all(|c| c.is_ascii_hexdigit()),
         "无效镜像摘要"
     );
-    // 本地镜像安装与心跳上报之间存在窗口，等调度器能看到镜像后再允许创建模板。
+    // 等待心跳确认本工作区的签名视图，其他工作区的同摘要镜像不能作为调度依据。
     if !super::image::remote() {
+        let private = format!("{}/{}", crate::distribution::scope(team), image);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
         loop {
             let available:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM nodes n JOIN pools p ON n.pool=p.id
                 JOIN template_jobs j ON j.id=$1 JOIN teams t ON t.id=j.team
                 WHERE n.heartbeat>$2 AND n.mode='ready' AND p.mode='ready'
-                AND (p.accounts='[]'::jsonb OR p.accounts ? t.account) AND (n.health#>'{placement,images}') ? $3)")
-                .bind(uid).bind(now()-15.).bind(image).fetch_one(&st.db).await?;
+                AND (p.accounts='[]'::jsonb OR p.accounts ? t.account) AND (n.health#>'{placement,privateImages}') ? $3)")
+                .bind(uid).bind(now()-15.).bind(&private).fetch_one(&st.db).await?;
             if available {
                 break;
             }
@@ -180,6 +181,10 @@ async fn execute(
 pub async fn worker() -> anyhow::Result<()> {
     let base = base().ok_or_else(|| anyhow::anyhow!("请显式启用本机隔离构建并固定基础镜像摘要"))?;
     anyhow::ensure!(unsafe { libc::geteuid() } == 0, "仅允许运维启动");
+    anyhow::ensure!(
+        crate::distribution::publisher(),
+        "在线构建需要配置签名私钥的发布机"
+    );
     let st = Store::connect(false).await?;
     loop {
         // 崩溃后不重放结果未知的构建，领取时立即清除数据库中的上下文。

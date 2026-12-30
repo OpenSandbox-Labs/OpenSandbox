@@ -2,7 +2,7 @@
 
 [Home](../../README.md) · [简体中文](README.zh-CN.md)
 
-Use the [distributed image test guide](../distribution/README.md) for the four-host checks. The benchmark consistency stage checks stored data. Only the separate lab runs exercise kernel mounts, transport failures and disconnected reads.
+The Linux regression uses an ephemeral key pair and isolated cache to test signed local mounts, trusted migration, incremental downloads and corruption handling. The incremental test uses a loopback HTTP object store simulator. The benchmark consistency stage checks stored data. See the [distributed image test guide](../distribution/README.md) for four-host failures and offline reads.
 
 The [console](../../docs/quickstart.md) defaults to Simplified Chinese for Chinese browser locales and English otherwise. The user guide opens the documentation site in the selected language.
 
@@ -32,11 +32,13 @@ Open the resulting HTML locally to filter by module, text, or unresolved results
 | Scope | Entry points |
 | --- | --- |
 | Native networking | tests/accept.sh transparent, tests/outbound, tests/private-network.mjs |
-| Build and distribution | tests/template-gvisor.sh, tests/template-isolated.sh, tests/template-attest.sh, tests/incremental-image.mjs, tests/lazy-image.sh |
+| Build and distribution | tests/template-gvisor.sh, tests/template-isolated.sh, tests/template-attest.sh, tests/registry-minio.sh lazy-sdk |
 | Storage | tests/juicefs.sh, tests/gc-live.sh, tests/gc-live.sh minio-data, tests/compose-artifacts.mjs |
-| Recovery | tests/worker-takeover.sh, tests/auto-takeover.sh, tests/worker-artifacts.sh |
+| Recovery | tests/worker-takeover.sh, tests/auto-takeover.sh, tests/worker-artifacts.sh, tests/worker-artifacts.sh offline (`worker-artifacts-offline`) |
 | High availability | tests/ha.sh, tests/redis-sentinel.sh, tests/event-shards-fdw.sh |
 | Developer tools | tests/accept.sh manual, tests/vscode-host.cjs |
+
+The default regression uses `local` mode and requires no NBD. On a dedicated host with NBD and dm-clone, set `LAZY_SDK_TEST=s3 LAZY_ROUNDS=5` to add the `lazy-sdk` stage. Two workers on the same host use a dedicated MinIO instance. Each round retains the base system, clears the target worker’s private application cache, verifies the file hash returned by the first E2B command and measures the bytes served by Range requests for the application pack.
 
 See [fleet operations](../../docs/platform.md) for prerequisites. A same-host two-worker test cannot certify a physical host outage. The online GC test uses real PostgreSQL and MinIO with a test clock advanced by 25 hours. The production CLI always uses the system clock. SMTP loopback tests do not certify public email delivery.
 
@@ -48,7 +50,7 @@ Use dedicated resources. Keep the log and stage summary with the matching run an
 - **ssh-fleet**. Prepare a disposable Ubuntu worker. Independently verify its address and SSH host key. Keep a mode-0600 JSON file with `ip`, `port`, `username` and `password` outside the repository. Set `OPENSANDBOX_SSH_FILE` to its path and `OPENSANDBOX_DISPOSABLE_SSH_IP` to the verified IPv4 address. Run `bash tests/accept.sh ssh-fleet`. This installs services, pauses scheduling and disconnects the test tunnel. Destroy the host and credentials after the drills.
 - **resource-density**. Use two independent test namespaces for the [hour-long density runs](../../docs/benchmarks.md). Keep the two JSON files and their sample logs. Run `node tests/release/density.mjs "$IDLE" "$LIGHT"` and check the exit status and log.
 - **pressure-physical**. Use the dedicated hosts and inputs of the power-loss drill below. First run `PRESSURE_ROUNDS=10 bash tests/physical-takeover.sh pressure`. No power change is needed. Save the log and `pressure-physical.json`. A single-host result is insufficient.
-- **physical-takeover**. Use two dedicated hosts in separate failure domains. On the receiving host, place the source instance ID, IPv4 address, SSH key, verified host key and receiving instance ID in `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`. Restrict access to the operator. Run `bash tests/physical-takeover.sh` after the SSH drill with the verified image cache still available. The script starts a private object store. For each power request in `.cache/physical-<source ID>/`, check the instance against your disposable inventory, stop or start it out of band, wait for the cloud status, then copy the corresponding `.request` to `.ack`. Never acknowledge a simulated outage.
+- **physical-takeover**. Use two dedicated hosts in separate failure domains. On the receiving host, place the source instance ID, IPv4 address, SSH key, verified host key and receiving instance ID in `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`. Restrict access to the operator. Run `bash tests/physical-takeover.sh` after the SSH drill. The script starts a private object store. The source worker starts with an empty cache and a verification key, then fetches and mounts the signed base image. For each power request in `.cache/physical-<source ID>/`, check the instance against your disposable inventory, stop or start it out of band, wait for the cloud status, then copy the corresponding `.request` to `.ack`. Never acknowledge a simulated outage.
 
 ## Startup regression
 

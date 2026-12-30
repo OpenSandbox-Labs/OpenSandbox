@@ -24,9 +24,9 @@ Operators can set a global import policy in the admin console or select a worksp
 
 Use `/admin/api/import-policy` for the global policy. Append `?team=<workspace ID>` to target a workspace. `GET` returns the effective values. `PUT` replaces all settings at that scope. For example, sending `{"daily":20}` for a workspace makes every other field inherit the global value. `DELETE` clears the selected scope, restoring inheritance for a workspace or defaults for the global policy.
 
-On a [Compose installation](quickstart.md), check that the host worker has `skopeo`, `umoci`, `patchelf`, `bubblewrap` and `curl`. Set `OPENSANDBOX_IMAGE_IMPORT=0` to exclude a worker even when policy allows imports. `OPENSANDBOX_REGISTRIES` supplies a comma-separated fallback when no policy specifies registries. Restart affected services after changing environment variables.
+On a [Compose installation](quickstart.md), check that the [signing publisher](distribution.md#one-host) has `skopeo`, `umoci`, `patchelf`, `bubblewrap` and `curl`. Set `OPENSANDBOX_IMAGE_IMPORT=0` to exclude a worker even when policy allows imports. `OPENSANDBOX_REGISTRIES` supplies a comma-separated fallback when no policy specifies registries. Restart affected services after changing environment variables.
 
-For Harbor or Alibaba Cloud ACR, add the exact host to `registries`, optionally with a port but without a scheme or path. Check that the worker trusts the certificate and can reach authentication and blob endpoints. After its next heartbeat, check `enabled`, `registries` and `policy` in `GET /template-imports` with an unrestricted workspace key. If imports are unavailable, check pool access, worker health and free disk space. Before injection the worker checks for at least twice the measured expanded size plus `minFreeGiB` on the cache filesystem. Allow additional space for [signed distribution](distribution.md) if enabled.
+For Harbor or Alibaba Cloud ACR, add the exact host to `registries`, optionally with a port but without a scheme or path. Check that the worker trusts the certificate and can reach authentication and blob endpoints. After its next heartbeat, check `enabled`, `registries` and `policy` in `GET /template-imports` with an unrestricted workspace key. If imports are unavailable, check pool access, worker health and free disk space. Before injection the worker checks for at least twice the measured expanded size plus `minFreeGiB` on the cache filesystem. Reserve additional space for [signed content packs](distribution.md#host-and-disk-checks).
 
 Imports perform static image checks. To require vulnerability scanning and signature verification, provision Syft, Grype, cosign and signing keys as in [Build and verification](template-builds.md) and set `OPENSANDBOX_ATTEST=1` on the worker. Reject images containing credentials, including secrets in old layers.
 
@@ -57,7 +57,7 @@ with client.create(ready["templateID"]) as box:
 
 The [Python SDK](../sdk/python/README.md) example prints the image’s Python version and cleans up the instance. The template remains available. In the import details, use the job `id` to track progress, `templateID` to [start a sandbox](guides/e2b.md) and `imageDigest` to identify the runtime image. The registry or archive `sourceDigest` can differ after conversion and guest injection.
 
-With [signed v2 distribution](distribution.md) enabled on the publisher and worker, the platform can reuse identical read-only files from other templates in this workspace. The service assigns the private scope. A `ready` import confirms template publication, while each worker may still need to download data. Without signed distribution, workers can load [the complete OCI image](lazy.md).
+The publisher signs the runtime image in the workspace scope. Other templates in that workspace can reuse identical read-only files. `ready` confirms publication. Each worker may still need to [load the image](lazy.md).
 
 ## Upload a local image
 
@@ -100,7 +100,7 @@ After launching multiple instances, query the job's `/memory` endpoint with the 
 
 ## Diagnose a job or update a template
 
-The worker claims a queued job from PostgreSQL, pins the source digest, converts the image to OCI, checks it, injects the guest and runs an isolated trial. Use `autoUpdate: true` on a tag to check hourly. For reproducible deployments, use a repository followed by `@sha256:` and its digest and leave automatic updates disabled.
+The publishing worker claims a queued job from PostgreSQL, pins the source digest, converts the image to OCI, checks it, injects the guest and runs an isolated trial. Use `autoUpdate: true` on a tag to check hourly. For reproducible deployments, use a repository followed by `@sha256:` and its digest and leave automatic updates disabled.
 
 - **Queued**. Verify the worker and registry list. Check the workspace limits for outstanding jobs (`concurrency`) and submissions in 24 hours (`daily`).
 - **Pull or scan failed**. Check the repository, architecture, registry access and scanning policy. Never paste credentials into the image address.

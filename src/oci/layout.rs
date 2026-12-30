@@ -94,7 +94,7 @@ fn hash(data: &[u8]) -> String {
     format!("sha256:{}", digest(data))
 }
 
-// 对实际只读树再次计算摘要。长度、类型、模式和内容均纳入，挂载时可以发现本地损坏。
+// 绑定实际目录的长度、类型、模式与内容。旧归档导入时也必须与原始描述匹配。
 fn tree(path: &Path) -> Result<String> {
     let mut hasher = Sha256::new();
     let mut size = 0;
@@ -176,7 +176,13 @@ fn unpack(data: &[u8], role: &str, root: &Path) -> Result<()> {
         files > 0 && archive.into_inner().iter().all(|&b| b == 0),
         "应用层为空或包含尾随内容"
     );
-    for dir in WalkDir::new(root.join(role)).contents_first(true) {
+    // tar 可省略父目录项。取消二次打包后，仍对实际生成的目录树执行原有数量上限。
+    for (i, dir) in WalkDir::new(root.join(role))
+        .contents_first(true)
+        .into_iter()
+        .enumerate()
+    {
+        ensure!(i < 2048, "每层最多 2048 项");
         let dir = dir?;
         if dir.file_type().is_dir() {
             fs::set_permissions(dir.path(), Permissions::from_mode(0o555))?
@@ -185,7 +191,7 @@ fn unpack(data: &[u8], role: &str, root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn import(path: &Path, wanted: &str, stage: &Path) -> Result<(Artifact, Vec<u8>)> {
+pub(super) fn import(path: &Path, wanted: &str, stage: &Path) -> Result<Artifact> {
     ensure!(
         path.is_absolute() && path.canonicalize()? == path,
         "请使用本地绝对目录，不能经过软链接"
@@ -233,7 +239,6 @@ pub(super) fn import(path: &Path, wanted: &str, stage: &Path) -> Result<(Artifac
         "只接受 app 或 deps + app 两层布局"
     );
     let mut output = vec![];
-    let mut archive = Vec::new();
     for (i, d) in layers.iter().enumerate() {
         let role = if i + 1 == layers.len() { "app" } else { "deps" };
         let bytes = if d["mediaType"] == GZIP {
@@ -250,26 +255,18 @@ pub(super) fn import(path: &Path, wanted: &str, stage: &Path) -> Result<(Artifac
         let diff_id = hash(&bytes);
         ensure!(ids[i] == diff_id, "解压后摘要与配置 diff_ids 不符");
         unpack(&bytes, role, stage)?;
-        let root = stage.join(role);
-        // 保留整份归档原有的长度前缀格式，只传输规范化后的文件和权限。
-        let packed = super::pack::layer(&root, role)?;
-        archive.extend_from_slice(&(packed.len() as u32).to_be_bytes());
-        archive.extend_from_slice(&packed);
         output.push(Layer {
             role: role.into(),
             digest: d["digest"].as_str().unwrap().into(),
             diff_id,
-            tree_digest: tree(&root)?,
+            tree_digest: tree(&stage.join(role))?,
             size: bytes.len() as u64,
         });
     }
-    Ok((
-        Artifact {
-            digest: wanted.into(),
-            layers: output,
-        },
-        archive,
-    ))
+    Ok(Artifact {
+        digest: wanted.into(),
+        layers: output,
+    })
 }
 
 pub(super) fn validate(a: &Artifact) -> Result<()> {
@@ -296,24 +293,8 @@ pub(super) fn mount(src: &Path, role: &str) -> V {
         "options":["rbind","ro","nodev","nosuid"]})
 }
 
-pub(super) fn mounts_at(a: &Artifact, root: &Path, legacy: bool) -> Result<Vec<V>> {
-    validate(a)?;
-    directory(root)?;
-    a.layers
-        .iter()
-        .map(|layer| {
-            let src = root.join(if legacy {
-                sha(&layer.diff_id)?
-            } else {
-                &layer.role
-            });
-            ensure!(tree(&src)? == layer.tree_digest, "只读层校验失败");
-            Ok(mount(&src, &layer.role))
-        })
-        .collect()
-}
-
 impl Artifact {
+    // 只由发布机迁移旧归档调用。每层为四字节大端长度及规范化 tar，不能混用其他来源补层。
     pub(super) fn unpack_archive(&self, mut input: &[u8], stage: &Path) -> Result<()> {
         validate(self)?;
         for layer in &self.layers {

@@ -6,7 +6,7 @@
 
 | 部署方式 | 修改位置 | 如何生效 |
 | --- | --- | --- |
-| [Compose 发行版](../quickstart.zh-CN.md) | `/etc/opensandbox/opensandbox.env`，每行一个 `NAME=value`，仅 root 可写 | 改端口见下方示例。只改本机 Worker 时运行 `sudo systemctl restart opensandbox-compose-worker.service` |
+| [Compose 发行版](../quickstart.zh-CN.md) | `/etc/opensandbox/opensandbox.env`，每行一个 `NAME=value`，仅 root 可写 | 改端口或镜像加载模式，按下方示例重新应用当前版本。只改其他本机 Worker 设置时运行 `sudo systemctl restart opensandbox-compose-worker.service` |
 | [源码 Compose](../compose.zh-CN.md) | 仓库根目录的 `.env`。优先级从高到低为已导出的环境变量、`.env`、[compose.yaml](../../compose.yaml) 默认值 | 在仓库根目录运行 `docker compose config -q && docker compose up -d --wait`。端口或存储变更后重启 Worker |
 | 源码 Compose 的 Worker | 通过启动命令传入，宿主进程不读取仓库 `.env` | 按 Ctrl+C 停止后重启，例如 `sudo env OPENSANDBOX_IMAGE_IMPORT=0 bash install.sh compose-worker` |
 | [原生部署](../deployment/README.zh-CN.md)（手动启动） | `.state/local` 只接受 [启动脚本](../../opensandbox) 列出的端口、地域及监控开关，文件值覆盖同名环境变量 | 修改前 `sudo ./opensandbox stop`，修改后 `sudo ./opensandbox up`，用 `sudo ./opensandbox doctor` 检查 |
@@ -72,8 +72,12 @@
 
 | 变量 | 默认 | 设置方法与影响 |
 | --- | --- | --- |
+| `OPENSANDBOX_DISTRIBUTION_MODE` | 单机 `local`，接入 S3 的远端 Worker 为 `lazy` | 选择[整包或按需加载](../lazy.zh-CN.md)，两者都要求验签。`lazy` 另需 NBD 和 dm-clone |
+| `OPENSANDBOX_DISTRIBUTION_DIR` | 源码 `$OPENSANDBOX_STATE/distribution`，发行包 `/var/lib/opensandbox/distribution` | 使用 Worker 用户所有的绝对路径。两种模式都要为完整包[预留空间](../distribution.zh-CN.md#宿主机与磁盘检查) |
+| `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` | `/etc/opensandbox/distribution.pub` | 打包接入的 Worker 使用 `/opt/opensandbox-worker/.state/distribution.pub`，配置 `OPENSANDBOX_REMOTE_WORKER=1`，只验签 |
+| `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` | `/etc/opensandbox/distribution.key` | 仅[发布机](../distribution.zh-CN.md#单机)保留 Ed25519 私钥。指定绝对路径，权限 `0600` |
 | `OPENSANDBOX_REGISTRIES` | `docker.io,ghcr.io` | API 和 Worker 使用相同的逗号分隔主机列表。[镜像导入策略](../docker-images.zh-CN.md)按工作区、全局、环境默认值的顺序取值。查 `GET /template-imports` |
-| `OPENSANDBOX_IMAGE_IMPORT` | 开 | `0` 让本节点停止领取镜像导入任务 |
+| `OPENSANDBOX_IMAGE_IMPORT` | 发布机默认开 | `0` 让本节点停止领取镜像导入任务 |
 | `OPENSANDBOX_TRANSPARENT`、`OPENSANDBOX_UPLINK` | 关、未设置 | `1` 和出口网卡名启用[透明 IPv4 网络](../networking.zh-CN.md)。使用该网络的沙箱不支持内存恢复 |
 | `OPENSANDBOX_RECOVERY_KEY_FILE` | 未设置 | 同一恢复池的 Worker 用绝对路径指向内容相同的私有密钥文件，需[共享制品存储](../platform.zh-CN.md) |
 | `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS` | 关 | 至少 30 秒。仅为具备共享恢复密钥的可迁移会话采集恢复点，繁忙时推迟 |

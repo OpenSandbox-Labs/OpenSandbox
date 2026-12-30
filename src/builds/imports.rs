@@ -14,7 +14,9 @@ use sqlx::Row;
 use std::{process::Command, time::Duration};
 
 pub fn enabled() -> bool {
-    std::env::var("OPENSANDBOX_IMAGE_IMPORT").as_deref() != Ok("0")
+    // 验签节点既不上报仓库导入能力，也不领取含有租户凭据的构建任务。
+    crate::distribution::publisher()
+        && std::env::var("OPENSANDBOX_IMAGE_IMPORT").as_deref() != Ok("0")
 }
 pub fn authorize(u: &User) -> Result<()> {
     if u.owner() || (u.role == "api" && u.key_scope.is_none() && u.mcp_tools.is_none()) {
@@ -513,9 +515,11 @@ async fn execute(st: &Store, row: &sqlx::postgres::PgRow) -> anyhow::Result<()> 
     let image = tokio::task::spawn_blocking(move || install(&dest, &name, &scope)).await??;
     progress(st, uid, "distribute", json!({"imageDigest":image})).await?;
     if !super::image::remote() {
+        // 同摘要可能已在公共域或其他工作区挂载，只认可当前工作区的签名视图。
+        let private = format!("{}/{}", crate::distribution::scope(&c.user.team), image);
         let until = now() + 20.;
-        while !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM nodes WHERE id=$1 AND instance=$2 AND (health#>'{placement,images}') ? $3)")
-            .bind(&st.node).bind(&st.instance).bind(&image).fetch_one(&st.db).await?{
+        while !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM nodes WHERE id=$1 AND instance=$2 AND (health#>'{placement,privateImages}') ? $3)")
+            .bind(&st.node).bind(&st.instance).bind(&private).fetch_one(&st.db).await?{
             anyhow::ensure!(now()<until);
             tokio::time::sleep(Duration::from_millis(300)).await;
         }

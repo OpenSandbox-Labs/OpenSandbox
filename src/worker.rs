@@ -594,9 +594,7 @@ pub async fn shutdown() {
 pub async fn serve() -> anyhow::Result<()> {
     let st = Store::connect(true).await?;
     crate::distribution::start_io(&st).await?;
-    if crate::builds::image::remote() {
-        tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
-    }
+    tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
     let mut e = Engine::new()?;
     let lease = File::options()
         .create(true)

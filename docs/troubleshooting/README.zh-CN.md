@@ -51,7 +51,7 @@ sudo bash install.sh compose-worker
 
 重跑第 1 节。有同版本源码时，可从源码目录执行 `bash tests/compose.sh`，再跑 [SDK 示例](../quickstart.zh-CN.md#运行-sdk-示例)。存储故障还要复测原先失败的模板或快照操作。
 
-启用了[签名镜像分发](../distribution.zh-CN.md)时，在 Worker 最新报告中核对镜像摘要和共享范围。Worker 就绪或首条命令成功后，镜像仍可能有数据尚未下载。遇到签名、摘要或 I/O 错误时，核对受信验签公钥和源站对象后再重试，保持校验开启。
+在[镜像分发](../distribution.zh-CN.md)的 Worker 最新报告中核对镜像摘要和共享域。`lazy` 模式下首命令成功后仍可能缺块。缺签名或挂载失败会阻止启动。请在发布机上[迁移旧镜像](../distribution.zh-CN.md#升级已有资源池)。遇到签名、摘要或 I/O 错误时，核对受信验签公钥和源站对象后再重试，保持校验开启。
 
 ## 4. 已就绪但请求失败或卡住
 

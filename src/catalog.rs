@@ -8,12 +8,6 @@ use serde_json::{Value as V, json};
 use std::collections::BTreeMap;
 
 pub fn builtins() -> Vec<V> {
-    // 仅在当前镜像已安装工具链时发布对应模板，轻量安装无需下载 JDK 和 Go。
-    let cache = crate::store::home().join(".cache");
-    let root = std::fs::read_to_string(cache.join("image"))
-        .ok()
-        .filter(|id| safe_id(id.trim()))
-        .map(|id| cache.join("images").join(id.trim()).join("usr/bin"));
     [
         ("base","Base Runtime","Base","Bash、BusyBox 和 Python 标准库","",""),
         ("code-interpreter-v1","Code Interpreter","Code","Python 与 JavaScript 持久上下文","",""),
@@ -28,15 +22,64 @@ pub fn builtins() -> Vec<V> {
         ("all-in-one","All-in-One","All-in-One","代码执行、文件操作和本地预览",
             "mkdir -p public; echo 'Ready' > public/index.html; exec /bin/busybox httpd -f -p 127.0.0.1:8000 -h public",
             "wget -qO- http://127.0.0.1:8000/"),
-    ].into_iter().filter(|(key,..)| match *key {
-        "java" | "go" => std::env::var("OPENSANDBOX_PREBUILT").as_deref() == Ok("1") || root.as_ref().is_some_and(|dir| dir.join(key).is_file()),
-        _ => true,
-    }).map(|(key,title,group,description,start,ready)|merge(
+    ].into_iter().map(|(key,title,group,description,start,ready)|merge(
         if matches!(key,"java"|"go") { json!({"cpuCount":1,"memoryMB":768,"diskSizeMB":256}) } else { Shape::default().value() },
         json!({"id":key,"name":key,"title":title,"group":group,"description":description,
             "builtIn":true,"status":"ready","image":"opensandbox:python-node","startCommand":start,
-            "readyCommand":ready,"volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":if matches!(key,"web"|"all-in-one"){vec![8000]}else{vec![]}}}))).chain(crate::browser::template()).chain(crate::desktop::template()).collect()
+            "readyCommand":ready,"volumeMounts":[],"network":{"allowPublicTraffic":false,"allowedPorts":if matches!(key,"web"|"all-in-one"){vec![8000]}else{vec![]}}}))).chain([crate::browser::template(),crate::desktop::template()]).collect()
 }
+
+fn optional(id: &str) -> bool {
+    matches!(id, "java" | "go" | "browser" | "desktop")
+}
+
+// API 不持有镜像。只从账号获准使用的在线节点选择已安装工具的确切版本，轻量节点不会误报。
+async fn installed(st: &Store, u: &User, pool: Option<&str>) -> Result<BTreeMap<String, String>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT ON (tool) tool,
+            CASE WHEN tool='desktop' THEN n.health->>'desktopImage' ELSE n.image END
+        FROM nodes n JOIN pools p ON n.pool=p.id
+        CROSS JOIN LATERAL (
+            SELECT jsonb_array_elements_text(n.health#>'{placement,tools}') AS tool
+            UNION ALL SELECT 'desktop' WHERE n.health->>'desktopImage' ~ '^[a-f0-9]{64}$'
+        ) tools
+        WHERE n.heartbeat>$1 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
+        AND n.mode='ready' AND p.mode='ready' AND (p.accounts='[]'::jsonb OR p.accounts ? $2)
+        AND n.health#>>'{placement,ready}'='true' AND ($3::text IS NULL OR p.id=$3)
+        ORDER BY tool,n.id",
+    )
+    .bind(now() - 15.)
+    .bind(&u.account)
+    .bind(pool)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+pub async fn market(st: &Store, u: &User) -> Result<Vec<V>> {
+    let images = installed(st, u, None).await?;
+    let mut entries = builtins();
+    entries.retain(|t| {
+        let id = t["id"].as_str().unwrap();
+        !optional(id) || images.contains_key(id)
+    });
+    Ok(entries)
+}
+
+pub async fn builtin(st: &Store, u: &User, id: &str, pool: Option<&str>) -> Result<Option<V>> {
+    let mut entry = builtins().into_iter().find(|t| t["id"] == id);
+    if optional(id)
+        && let Some(t) = &mut entry
+    {
+        let image = installed(st, u, pool)
+            .await?
+            .remove(id)
+            .ok_or_else(|| Fault::conflict("当前资源池未安装此模板所需的工具"))?;
+        t["_image"] = json!(image);
+    }
+    Ok(entry)
+}
+
 pub fn envs(v: &V) -> Result<BTreeMap<String, String>> {
     let env: BTreeMap<String, String> = if v.is_null() {
         BTreeMap::new()
@@ -289,7 +332,6 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     let pool = crate::placement::check(st, u, b).await?;
     let mut config = Config {
         trial: false,
-        pinned_image: false,
         warm: None,
         artifact: None,
         hooks: Default::default(),
@@ -339,17 +381,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
         build: String::new(),
         pool,
     };
-    let mut builtin = builtins().into_iter().find(|t| t["id"] == template);
-    if template == "desktop"
-        && crate::builds::image::remote()
-        && let Some(t) = &mut builtin
-    {
-        t["_image"] = json!(
-            crate::desktop::discover(st, u)
-                .await?
-                .ok_or_else(|| Fault::conflict("暂无可用桌面镜像"))?
-        );
-    }
+    let builtin = builtin(st, u, template, config.pool.as_deref()).await?;
     config.browser = builtin.is_some() && template == "browser";
     let t = if let Some(t) = builtin {
         crate::builds::select(st, t, &b["templateVersion"]).await?

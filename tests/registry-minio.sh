@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 export COMPOSE_PROJECT_NAME=osciregistry$(openssl rand -hex 6)
+# 只读挂载可能跨轮次复用，保留在临时凭据目录之外，避免退出时删除设备后端文件。
+export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-$PWD/.cache/registry-distribution}
+export OPENSANDBOX_DISTRIBUTION_MODE=local
 OPENSANDBOX_STATE=$(mktemp -d "$PWD/.cache/registry.XXXXXXXX")
 export OPENSANDBOX_STATE OPENSANDBOX_ARTIFACT_PORT=45295 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45295
@@ -27,11 +30,21 @@ if [[ ${1:-} == pressure || ${1:-} == pressure-live ]]; then
   bash tests/worker-takeover.sh "$1"
   exit
 fi
-if [[ ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then
-  export OPENSANDBOX_LAZY_DIR="$OPENSANDBOX_STATE/share"
+if [[ ${1:-} == lazy-sdk || ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then
+  # 发布机完整校验文件包，另起只持公钥的 Worker 实测按需读取。
   bash tests/accept.sh lazy-sdk
-  unset OPENSANDBOX_LAZY_DIR
+  if [[ ${1:-} == lazy-sdk ]]; then exit; fi
 fi
 bash tests/accept.sh image-cache
 bash tests/accept.sh registry-policy
 bash tests/accept.sh registry-sdk
+# 核对临时桶内的私有签名视图，整套导入不能再上传 OCI 副本。
+scope=$(printf %s demo | sha256sum | cut -d' ' -f1)
+docker compose run --rm -T --no-deps --entrypoint sh init-artifacts -ec '
+  export MC_CONFIG_DIR=/tmp/mc
+  mc alias set --api S3v4 --path on scoped "$ENDPOINT" "$(cat /keys/artifact-access)" "$(cat /keys/artifact-secret)" >/dev/null
+  mc ls --recursive --json "scoped/$BUCKET/"
+' | jq -es --arg prefix "distribution/v2/$scope/manifests/" '
+  map(.key) | any(startswith($prefix)) and all(startswith("oci/") | not)
+'
+echo 'PASS MinIO 私有签名清单已发布且无 OCI 副本'

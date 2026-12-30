@@ -18,9 +18,15 @@ for controller in cpu memory pids; do
   grep -qw "$controller" /sys/fs/cgroup/cgroup.controllers || fail "缺少 cgroup v2 控制器 $controller"
 done
 chmod 700 . .state
-chmod 600 .state/{pg-user,redis-token,session.key,worker.key}
+chmod 600 .state/{pg-user,redis-token,session.key,worker.key,artifacts.env,distribution.pub}
+mode=$(sed -n 's/^OPENSANDBOX_DISTRIBUTION_MODE=//p' .state/artifacts.env)
+[[ $mode == local || $mode == lazy ]] || fail '缺少有效的镜像分发模式'
+distribution=/var/lib/opensandbox/distribution
+grep -Fxq "OPENSANDBOX_DISTRIBUTION_DIR=$distribution" .state/artifacts.env || fail '分发缓存路径无效'
+grep -Fxq "OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/.state/distribution.pub" .state/artifacts.env || fail '缺少分发公钥配置'
+if grep -q '^OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=' .state/artifacts.env; then fail '验签节点禁止配置签名私钥'; fi
 missing=()
-for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar umoci nftables dnsmasq-base; do
+for pkg in libgcc-s1 libssl3t64 ca-certificates curl util-linux mount tar nftables dnsmasq-base; do
   if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || true) != installed ]]; then missing+=("$pkg"); fi
 done
 if (( ${#missing[@]} )); then
@@ -28,15 +34,29 @@ if (( ${#missing[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${missing[@]}"
 fi
-kill_mode=mixed
-if grep -qx 'OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution' .state/artifacts.env; then
-  bash deploy/distribution.sh install
-  # NBD 为存活的挂载提供读服务，Worker 重启不能连带杀死 nbdkit。
-  kill_mode=process
-  if grep -qx 'OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001' .state/artifacts.env; then
-    bash deploy/distribution.sh peer
-  fi
+OPENSANDBOX_DISTRIBUTION_MODE=$mode bash deploy/distribution.sh install
+openssl pkey -pubin -in .state/distribution.pub -noout -text_pub | grep -qi '^ED25519' || fail '需要 Ed25519 分发公钥'
+install -d -m700 "$distribution"
+if ! grep -q '^OPENSANDBOX_ARTIFACT_ENDPOINT=' .state/artifacts.env; then
+  # 离线包只合并不可变对象，最后移动清单。已有包可能仍在服务存量挂载。
+  [[ $mode == local ]] || fail '按需加载需要制品服务'
+  for kind in metadata verity packs manifests; do
+    src=scoped/public/$kind
+    [[ -d $src ]] || continue
+    dst=$distribution/scoped/public/$kind
+    install -d -m700 "$dst"
+    for file in "$src"/*; do
+      [[ -f $file ]] || continue
+      if [[ -f $dst/${file##*/} ]]; then rm -- "$file"; else mv -n -- "$file" "$dst/"; fi
+    done
+  done
 fi
+if grep -Fxq 'OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001' .state/artifacts.env; then
+  bash deploy/distribution.sh peer
+fi
+# NBD 为存活的挂载提供读服务，Worker 重启不能连带杀死 nbdkit。
+kill_mode=mixed
+if [[ $mode == lazy ]]; then kill_mode=process; fi
 libs=$(ldd target/debug/opensandbox)
 [[ $libs != *'not found'* ]] || fail 'Worker 运行库缺失'
 .cache/runsc --version
@@ -51,10 +71,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
-EnvironmentFile=-/opt/opensandbox-worker/.state/artifacts.env
+EnvironmentFile=/opt/opensandbox-worker/.state/artifacts.env
 WorkingDirectory=/opt/opensandbox-worker
 Environment=OPENSANDBOX_STATE=/opt/opensandbox-worker/.state TMPDIR=/opt/opensandbox-worker/.cache
-Environment=OPENSANDBOX_EXECUTOR=local OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_WORKER_BIND=127.0.0.1
+Environment=OPENSANDBOX_EXECUTOR=local OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_IMAGE_IMPORT=0 OPENSANDBOX_WORKER_BIND=127.0.0.1
 Environment=OPENSANDBOX_NODE=$1 OPENSANDBOX_POOL_ID=$2 OPENSANDBOX_WORKER_PORT=$3
 Environment=OPENSANDBOX_PG_PORT=$4 OPENSANDBOX_REDIS_PORT=$5 OPENSANDBOX_NAMESPACE=$6 OPENSANDBOX_REGION=$7
 UMask=0077

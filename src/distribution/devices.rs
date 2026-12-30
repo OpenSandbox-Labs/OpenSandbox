@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    os::unix::fs::{FileExt, MetadataExt, PermissionsExt},
+    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -81,7 +81,6 @@ impl CopyJob {
         let mut write = File::options();
         #[cfg(target_os = "linux")]
         {
-            use std::os::unix::fs::OpenOptionsExt;
             read.custom_flags(libc::O_DIRECT);
             write.custom_flags(libc::O_DIRECT);
         }
@@ -331,7 +330,7 @@ impl<'a> Device<'a> {
             "unexpected pack mount"
         );
         let status = run("dmsetup", &["status", &self.top])?;
-        if !status.ends_with("verity V") {
+        if !verity_valid(&status, self.p.bytes) {
             fs::write(self.work.join("invalid"), "1")?;
             bail!("verity rejected pack");
         }
@@ -343,8 +342,11 @@ impl<'a> Device<'a> {
     fn bitmap(&self) -> PathBuf {
         self.work.join("bitmap")
     }
-    fn verified(&self, path: &Path) -> Result<Option<String>> {
-        let file = File::open(path)?;
+    fn verified(&self, path: &Path, blocking: bool) -> Result<Option<String>> {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
         let meta = file.metadata()?;
         ensure!(
             meta.is_file() && meta.len() == self.p.bytes,
@@ -359,6 +361,20 @@ impl<'a> Device<'a> {
                 mark != format!("bad:{before}"),
                 "distribution digest mismatch"
             );
+        }
+        if blocking {
+            // 本地挂载须先验完整包。已持有包锁，不能等待同样需要该锁提交结果的后台任务。
+            let valid = matches_digest(file, &self.p.id)?;
+            ensure!(
+                stamp(&path.symlink_metadata()?) == before,
+                "pack changed during verification"
+            );
+            if !valid {
+                fs::write(self.work.join("verified"), format!("bad:{before}"))?;
+                bail!("distribution digest mismatch");
+            }
+            fs::write(self.work.join("verified"), &before)?;
+            return Ok(Some(before));
         }
         let lease = File::options()
             .create(true)
@@ -394,6 +410,63 @@ impl<'a> Device<'a> {
             "pack changed during publication"
         );
         fs::write(self.work.join("verified"), stamp(&now))?;
+        Ok(())
+    }
+    fn require_local(&self) -> Result<()> {
+        ensure!(
+            !self.work.join("invalid").try_exists()?,
+            "verity rejected pack"
+        );
+        ensure!(
+            !Path::new("/dev/mapper").join(&self.source).try_exists()?,
+            "镜像仍使用按需挂载，请排空后清理旧挂载"
+        );
+        let meta = self.local.symlink_metadata()?;
+        ensure!(
+            meta.is_file() && meta.len() == self.p.bytes,
+            "缺少有效的本地内容包"
+        );
+        Ok(())
+    }
+    // 已持有包锁且旧映射全部拆除。接管未完成的按需缓存时先核对实际内容，
+    // 不能把已预分配到完整长度的半包当作有效文件，也不能同时占用两份容量。
+    fn materialize(&self, scope: &str) -> Result<()> {
+        let data = self.data();
+        if data.try_exists()? {
+            let prior = data.symlink_metadata()?;
+            ensure!(prior.is_file(), "invalid clone target");
+            if prior.len() == self.p.bytes && matches_digest(File::open(&data)?, &self.p.id)? {
+                ensure!(
+                    stamp(&data.symlink_metadata()?) == stamp(&prior),
+                    "clone target changed"
+                );
+                File::open(&data)?.sync_all()?;
+                fs::hard_link(&data, &self.local)?;
+                fs::remove_file(&data)?;
+                self.refresh_link(&prior)?;
+                File::open(self.local.parent().unwrap())?.sync_all()?;
+            }
+        }
+        let missing = !self.local.try_exists()?;
+        if missing {
+            // 明确禁用源站时，保留仍可在按需模式续传的进度。
+            transport::require_origin()?;
+        }
+        for stale in [
+            data,
+            self.bitmap(),
+            self.work.join("cursor"),
+            self.work.join("invalid"),
+        ] {
+            if stale.try_exists()? {
+                fs::remove_file(stale)?;
+            }
+        }
+        if missing {
+            let key = format!("distribution/v2/{scope}/packs/{}.erofs", self.p.id);
+            let meta = transport::fetch_object(&key, &self.local, &self.p.id, self.p.bytes)?;
+            self.refresh_link(&meta)?;
+        }
         Ok(())
     }
     fn prepare(&self) -> Result<()> {
@@ -625,9 +698,13 @@ impl<'a> Device<'a> {
     fn setup(&self, scope: &str) -> Result<()> {
         // trust::load 已校验树文件。内核与 P2P 读取都独立沿哈希树回溯到签名根。
         let sectors = self.p.bytes / 512;
-        let data = if self.local.exists() {
-            // 冷启动只依赖签名根和只读 verity 逐块校验；整包校验完成前禁止对外共享。
-            self.verified(&self.local)?;
+        let local = !super::lazy();
+        if local {
+            self.materialize(scope)?;
+        }
+        let data = if local || self.local.try_exists()? {
+            // 只有按需模式可先由 verity 逐块验证，后台整包校验完成前禁止对外共享。
+            self.verified(&self.local, local)?;
             attach(&self.local, true)?
         } else {
             self.prepare()?;
@@ -740,12 +817,38 @@ impl<'a> Device<'a> {
         Ok(())
     }
 }
+pub(super) fn mounted_objects(dir: &Path, pack: &Pack) -> Result<Option<Vec<String>>> {
+    let d = Device::new(dir, pack)?;
+    // 只认属于当前域、设备号匹配且通过 dm-verity 的只读 EROFS。普通目录不可作为内容索引。
+    if !d.mounted()? || d.work.join("invalid").exists() {
+        return Ok(None);
+    }
+    let mut objects = Vec::new();
+    for entry in fs::read_dir(&d.target)? {
+        let entry = entry?;
+        let id = entry.file_name().to_string_lossy().into_owned();
+        check_digest(&id)?;
+        ensure!(entry.file_type()?.is_file(), "invalid EROFS content object");
+        objects.push(id);
+    }
+    objects.sort_unstable();
+    Ok(Some(objects))
+}
+
+pub(super) fn verify_local(dir: &Path, pack: &Pack) -> Result<()> {
+    let d = Device::new(dir, pack)?;
+    d.require_local()?;
+    d.verified(&d.local, true)?;
+    Ok(())
+}
 pub(super) fn mount(dir: &Path, scope: &str, pack: &Pack) -> Result<()> {
     check_scope(scope)?;
     ensure!(dir.ends_with(scope), "scope mismatch");
     let d = Device::new(dir, pack)?;
     if d.mounted()? {
-        if !d.local.exists() && Path::new(&format!("/dev/mapper/{}", d.source)).exists() {
+        if !super::lazy() {
+            d.require_local()?;
+        } else if !d.local.exists() && Path::new(&format!("/dev/mapper/{}", d.source)).exists() {
             d.heal(scope)?;
         }
         return Ok(());
@@ -775,8 +878,12 @@ pub(super) fn poll(dir: &Path, scope: &str, pack: &Pack, pause: bool) -> Result<
     ensure!(dir.ends_with(scope), "scope mismatch");
     let d = Device::new(dir, pack)?;
     let mounted = d.mounted()?;
-    if d.local.exists() {
-        return Ok(if d.verified(&d.local)?.is_some() {
+    let local = mounted && !super::lazy();
+    if local {
+        d.require_local()?;
+    }
+    if local || d.local.try_exists()? {
+        return Ok(if d.verified(&d.local, false)?.is_some() {
             pack.bytes
         } else {
             pack.bytes - 4096
@@ -802,7 +909,7 @@ pub(super) fn poll(dir: &Path, scope: &str, pack: &Pack, pause: bool) -> Result<
         }
     }
     // 最后一个块的进度只有在整包验证和在线切换都完成后才计入，避免提前向其他节点共享。
-    let Some(verified) = d.verified(&d.data())? else {
+    let Some(verified) = d.verified(&d.data(), false)? else {
         return Ok(pack.bytes - 4096);
     };
     d.promote(linear, &verified)?;
@@ -831,9 +938,66 @@ fn progress(fields: &[&str], size: u64) -> Result<u64> {
     );
     Ok(done * 4096)
 }
+// 新内核在校验状态后追加 FEC 修复计数，未启用 FEC 时显示 "-"。
+// 只接受覆盖整个内容包的单段 verity 映射，不能把尾部计数当成校验结果。
+fn verity_valid(status: &str, bytes: u64) -> bool {
+    let mut fields = status.split_whitespace();
+    fields.next() == Some("0")
+        && fields.next().and_then(|n| n.parse::<u64>().ok()) == Some(bytes / 512)
+        && fields.next() == Some("verity")
+        && fields.next() == Some("V")
+        && fields
+            .next()
+            .is_none_or(|n| n == "-" || n.parse::<u64>().is_ok())
+        && fields.next().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn publisher_ignores_unmounted_object_directory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let pack = Pack {
+            id: "1".repeat(64),
+            bytes: 8192,
+            verity: "2".repeat(64),
+            root: "3".repeat(64),
+        };
+        let target = dir.path().join("mounts").join(&pack.id);
+        fs::create_dir_all(&target)?;
+        fs::write(target.join("a".repeat(64)), b"fake")?;
+        assert!(mounted_objects(dir.path(), &pack)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn complete_clone_becomes_an_offline_pack_without_a_second_copy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let bytes = [4u8; 8192];
+        let p = Pack {
+            id: hex::encode(Sha256::digest(bytes)),
+            bytes: bytes.len() as u64,
+            verity: "a".repeat(64),
+            root: "b".repeat(64),
+        };
+        let d = Device::new(dir.path(), &p)?;
+        fs::write(d.data(), bytes)?;
+        fs::write(d.bitmap(), [1])?;
+        fs::write(d.work.join("cursor"), "4096")?;
+        let inode = d.data().metadata()?.ino();
+        d.materialize("public")?;
+        assert_eq!(d.local.metadata()?.ino(), inode);
+        assert!(!d.data().exists() && !d.bitmap().exists() && !d.work.join("cursor").exists());
+        assert!(d.verified(&d.local, false)?.is_some());
+        d.materialize("public")?;
+        assert_eq!(d.local.metadata()?.ino(), inode);
+        d.require_local()?;
+        fs::write(d.work.join("invalid"), "1")?;
+        assert!(d.require_local().is_err());
+        Ok(())
+    }
+
     #[test]
     fn reject_corrupt_or_redirected_cache() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -846,7 +1010,7 @@ mod tests {
         };
         let d = Device::new(dir.path(), &p)?;
         fs::write(&d.local, bytes)?;
-        assert!(d.verified(&d.local)?.is_none());
+        assert!(d.verified(&d.local, false)?.is_none());
         drop(d);
         wait_for(|| {
             dir.path()
@@ -856,18 +1020,18 @@ mod tests {
                 .exists()
         })?;
         let d = Device::new(dir.path(), &p)?;
-        assert!(d.verified(&d.local)?.is_some());
+        assert!(d.verified(&d.local, false)?.is_some());
         let replacement = d.work.join("replacement");
         fs::write(&replacement, [9u8; 4096])?;
         fs::rename(replacement, &d.local)?;
-        assert!(d.verified(&d.local)?.is_none());
+        assert!(d.verified(&d.local, false)?.is_none());
         drop(d);
         wait_for(|| {
             fs::read_to_string(dir.path().join("devices").join(&p.id).join("verified"))
                 .is_ok_and(|m| m.starts_with("bad:"))
         })?;
         let d = Device::new(dir.path(), &p)?;
-        assert!(d.verified(&d.local).is_err());
+        assert!(d.verified(&d.local, false).is_err());
         std::os::unix::fs::symlink(&d.local, d.data())?;
         drop(d);
         assert!(Device::new(dir.path(), &p).is_err());
@@ -889,11 +1053,11 @@ mod tests {
         fs::write(d.work.join("verified"), stamp(&prior))?;
         fs::hard_link(d.data(), &d.local)?;
         d.refresh_link(&prior)?;
-        assert!(d.verified(&d.local)?.is_some());
+        assert!(d.verified(&d.local, false)?.is_some());
         let changed = [3u8; 4096];
         std::thread::sleep(Duration::from_millis(5));
         fs::write(&d.local, changed)?;
-        assert!(d.verified(&d.local)?.is_none());
+        assert!(d.verified(&d.local, false)?.is_none());
         Ok(())
     }
     #[test]
@@ -997,6 +1161,25 @@ mod tests {
             job.end.to_string()
         );
         Ok(())
+    }
+
+    #[test]
+    fn verity_status_with_and_without_fec_statistics() {
+        for status in ["0 16 verity V", "0 16 verity V -", "0 16 verity V 3"] {
+            assert!(verity_valid(status, 8192), "{status}");
+        }
+        for status in [
+            "0 16 verity C",
+            "0 16 verity C -",
+            "0 16 verity C 0",
+            "0 16 verity V ?",
+            "0 16 linear V",
+            "0 8 verity V",
+            "0 16 verity V\n0 16 verity C",
+            "0 16 verity",
+        ] {
+            assert!(!verity_valid(status, 8192), "{status}");
+        }
     }
 
     #[test]

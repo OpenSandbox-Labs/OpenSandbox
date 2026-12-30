@@ -97,7 +97,7 @@ pub async fn manage(c: &Call, uid: &str) -> Result<V> {
     Ok(out)
 }
 
-// Worker 只处理自己负责的副本。下载期间不持模板锁，完成后按规则版本、任期与模板构建号复核。
+// Worker 只准备分给自己的签名视图。下载期间不持模板锁，完成后按规则版本、任期与模板构建号复核。
 pub async fn reconcile(st: &Store) -> Result<()> {
     sqlx::query(
         "DELETE FROM image_cache_entries e WHERE node=$1 AND NOT EXISTS(
@@ -114,27 +114,25 @@ pub async fn reconcile(st: &Store) -> Result<()> {
         ORDER BY e.touched NULLS FIRST,t.template LIMIT 8")
         .bind(&st.node).bind(&st.instance).bind(now()).fetch_all(&st.db).await?;
     for (uid, team, build, revision, base, digest) in jobs {
-        // 主动复制是最低优先级，保留已有规则，待当前前台请求完成后再取。
+        // 后台预热是最低优先级，保留已有规则，待当前前台请求完成后再取。
         if crate::distribution::defer_replication() {
             break;
         }
         let start = Instant::now();
-        let hit = placement::health(&base)["images"]
-            .as_array()
-            .is_some_and(|v| v.iter().any(|i| i == &base));
-        let result = if !hit && !crate::builds::image::prefetch(team.clone(), base).await {
-            Err("基础镜像版本缺失，请同步节点运行环境")
+        // 命中只描述预热前的挂载状态。即便已挂载，也要重验清单，不能把节点心跳当成验签结果。
+        let scope = crate::distribution::scope(&team);
+        let mounted = |domain| crate::distribution::is_mounted(domain, &base).unwrap_or(false);
+        let (private, public) = (mounted(&scope), mounted("public"));
+        let prepared = crate::builds::image::prefetch(team.clone(), base.clone()).await;
+        // 私有清单优先。首次挂载的私有视图即使与公共镜像同摘要，也不能计作热命中。
+        let hit = if mounted(&scope) { private } else { public };
+        let result = if !prepared {
+            Err("基础镜像签名视图缺失或校验失败")
         } else if let Some(d) = &digest {
             oci::ensure_local(st, &team, d)
                 .await
                 .map(|app_hit| hit && app_hit)
-                .map_err(|e| {
-                    if e.reason == "capacity" {
-                        "可用磁盘空间不足"
-                    } else {
-                        "应用制品未授权、拉取或校验失败"
-                    }
-                })
+                .map_err(|_| "应用制品未授权、签名视图缺失或校验失败")
         } else {
             Ok(hit)
         };
@@ -147,5 +145,6 @@ pub async fn reconcile(st: &Store) -> Result<()> {
             .bind(if result.is_ok(){"ready"}else{"failed"}).bind(crate::lifecycle::elapsed(start))
             .bind(result.unwrap_or(false)).bind(result.err()).bind(now()).execute(&st.db).await?;
     }
-    oci::evict(st).await
+    // 规则只管理预热意图，视图和共享文件的回收统一交给分发缓存。
+    Ok(())
 }

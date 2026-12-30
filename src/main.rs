@@ -90,7 +90,9 @@ async fn main() -> anyhow::Result<()> {
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         return mcp::stdio().await;
     }
+    // 导入、发布和验签的标准输出是脚本读取的结果，结构化日志单独写入 stderr。
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .json()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -107,8 +109,11 @@ async fn main() -> anyhow::Result<()> {
         checkpoint::command(&std::env::args().skip(2).collect::<Vec<_>>())?;
         return Ok(());
     }
-    if std::env::args().nth(1).as_deref() == Some("oci-import") {
-        return oci::import(&std::env::args().skip(2).collect::<Vec<_>>()).await;
+    if matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("oci-import" | "oci-migrate")
+    ) {
+        return oci::publish(&std::env::args().skip(1).collect::<Vec<_>>()).await;
     }
     if let Some(role @ ("worker" | "serve" | "exporter")) = std::env::args().nth(1).as_deref() {
         return cli::foreground(role).await;

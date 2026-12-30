@@ -30,6 +30,11 @@ if (phase === 'create') {
     assert.ok(!existsSync(second))
     const box = await Sandbox.connect(sid,opts)
     assert.ok(existsSync(second))
+    // 同机启动的接管进程也必须从独立的空目录获得签名视图，不能复用源机挂载。
+    const base = readFileSync(join(dir,'.cache/image'),'utf8').trim()
+    assert.match(base,/^[a-f0-9]{64}$/)
+    assert.ok(existsSync(join(dir,'.state/distribution/scoped/public/roots',base,'bin/opensandbox-guest')))
+    assert.ok(!existsSync(join(dir,'.cache/images',base)) && !existsSync(join(dir,'.cache/oci',base)))
     assert.equal(await box.files.read(path),marker)
     assert.equal(await js(box,'++retained'),'42')
     await box.files.write(path,marker+'-next')

@@ -1,38 +1,70 @@
 #!/usr/bin/env bash
-# Linux root，需 loop、dm-verity、SquashFS、EROFS、umoci、jq、squashfs-tools、erofs-utils、cryptsetup-bin 和 runsc。
+# Linux root。完整包在挂载前验签并核对内容，首次读取仍经 dm-verity 校验。
 set -euo pipefail
+umask 077
 cd "$(dirname "$0")/.."
-[[ $EUID == 0 ]] || exit 77
+[[ $(uname -s) == Linux && $EUID == 0 ]] || exit 77
 runsc=${RUNSC:-.cache/runsc}
 [[ -x $runsc ]] || runsc=$(command -v runsc)
-tmp=$(mktemp -d)
-export LAZY_TEST_CACHE="$tmp/worker" OPENSANDBOX_LAZY_DIR="$tmp/share"
-mkdir -p "$tmp/cache/oci" "$tmp/data"/{bin,proc,dev,tmp} "$LAZY_TEST_CACHE"/{images,lazy-pins} "$tmp/bundle"
-r() { "$runsc" --root="$tmp/state" --platform=systrap --network=none --gofer-network-namespace=new --directfs=false --dcache=0 --overlay2=none --ignore-cgroups "$@"; }
+runsc=$(realpath "$runsc")
+bin=$PWD/target/debug/opensandbox
+cleanup_script=$PWD/tests/worker-clean.sh
+tmp=$(mktemp -d "$PWD/.cache/empty-worker.XXXXXXXX")
+export OPENSANDBOX_STATE="$tmp/.state" OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+export OPENSANDBOX_DISTRIBUTION_DIR="$tmp/.state/distribution" OPENSANDBOX_DISTRIBUTION_MODE=local
+export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$tmp/.state/distribution.pub" OPENSANDBOX_REMOTE_WORKER=1
+unset OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_DISTRIBUTION_SIGNING_KEY OPENSANDBOX_CONFIG_DIR
+cd "$tmp"
+r() { "$runsc" --root="$tmp/runsc" --platform=systrap --network=none --gofer-network-namespace=new --directfs=false --dcache=0 --overlay2=none --ignore-cgroups "$@"; }
 cleanup() {
   r delete --force lazy-probe >/dev/null 2>&1 || true
-  if [[ -n ${root:-} ]] && mountpoint -q "$root"; then umount "$root"; fi
-  rm -rf -- "$tmp"
+  bash "$cleanup_script"
+  rm -rf --one-file-system -- "$tmp"
 }
 trap cleanup EXIT
-umoci init --layout "$tmp/layout"
-umoci new --image "$tmp/layout:runtime"
-dd if=/dev/urandom of="$tmp/data/cold" bs=1M count=32 status=none
-echo hello > "$tmp/data/hot"
-# 从本机复制 cat 及动态库，客体执行不依赖外部镜像或网络。
-cp -L /bin/cat "$tmp/data/bin/cat"
+mkdir -p .cache .state publisher/.cache/oci data/{bin,proc,dev,tmp} bundle
+umoci init --layout layout
+umoci new --image layout:runtime
+dd if=/dev/urandom of=data/cold bs=1M count=32 status=none
+echo hello >data/hot
+cp -L /bin/cat data/bin/cat
 while read -r lib; do
-  cp -L --parents "$lib" "$tmp/data"
+  cp -L --parents "$lib" data
 done < <(ldd /bin/cat | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}')
-# Worker 常用 umask 077。只把临时镜像里的测试程序和数据开放给非特权 Guest，
-# 保持宿主临时目录私有，避免把执行权限错误误判为按需读取失败。
-chmod -R a+rX "$tmp/data"
-tar -C "$tmp/data" -cf - . | umoci raw add-layer --image "$tmp/layout:runtime" /dev/stdin
-id=$(jq -er '.manifests[0].digest | split(":")[1]' "$tmp/layout/index.json")
-export LAZY_TEST_IMAGE="$id"
-mv "$tmp/layout" "$tmp/cache/oci/$id"
-root="$LAZY_TEST_CACHE/images/$id"
-cat >"$tmp/bundle/config.json" <<JSON
+chmod -R a+rX data
+tar -C data -cf - . | umoci raw add-layer --image layout:runtime /dev/stdin
+id=$(jq -er '.manifests[0].digest | split(":")[1]' layout/index.json)
+[[ $id =~ ^[a-f0-9]{64}$ ]]
+echo "$id" >.cache/image
+mv layout "publisher/.cache/oci/$id"
+# 只允许一次性发布机接触构建源和私钥，随后在断网、无 OCI 的 Worker 上挂载。
+openssl genpkey -algorithm ED25519 -out publisher/key
+openssl pkey -in publisher/key -pubout -out "$OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY"
+dir=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public
+(
+  cd publisher
+  export OPENSANDBOX_REMOTE_WORKER=0 OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=$PWD/key
+  "$bin" distribution migrate public "$id" >/dev/null
+  "$bin" distribution mount public "$id" >/dev/null
+  # 模拟发布机换盘后只有签名包和挂载，索引没有随源站下发。新版本应只打包新增文件。
+  rm -rf "$dir/indexes"
+  echo change >extra
+  tar -cf - extra | umoci raw add-layer --image ".cache/oci/$id:runtime" /dev/stdin
+  next=$(jq -er '.manifests[0].digest | split(":")[1]' ".cache/oci/$id/index.json")
+  mv ".cache/oci/$id" ".cache/oci/$next"
+  "$bin" distribution migrate public "$next" >/dev/null
+  "$bin" distribution verify-packs public "$id" >base.json
+  "$bin" distribution verify-packs public "$next" |
+    jq -e --slurpfile base base.json '(.packs|length)==2 and any(.packs[]; .id==$base[0].packs[0].id)' >/dev/null
+)
+bash "$cleanup_script"
+rm -rf publisher
+root=$dir/roots/$id
+manifest=$(RUST_LOG=off "$bin" distribution verify-packs public "$id")
+pack=$(jq -er 'select((.packs|length)==1) | .packs[0].id' <<<"$manifest")
+image=$dir/packs/$pack.erofs
+total=$(stat -c %s "$image")
+cat >bundle/config.json <<JSON
 {
   "ociVersion":"1.0.2","root":{"path":"$root","readonly":true},"hostname":"lazy-probe",
   "process":{"terminal":false,"user":{"uid":1000,"gid":1000},"args":["/bin/cat","/hot"],
@@ -43,46 +75,32 @@ cat >"$tmp/bundle/config.json" <<JSON
 JSON
 rounds=${LAZY_ROUNDS:-3}
 [[ $rounds =~ ^[1-9][0-9]*$ ]]
-# 编译和发布不计入冷挂载到首条命令的时间。每轮新建设备，宿主页缓存保留。
-fixture=$(cargo test --locked --bin opensandbox --no-run --message-format=json |
-  jq -er 'select(.reason=="compiler-artifact" and .target.name=="opensandbox" and .profile.test and .executable) | .executable')
-for fs in squashfs erofs; do
-  if [[ $fs == squashfs ]]; then
-    bash deploy/lazy-image.sh "$tmp/cache" "$id" "$OPENSANDBOX_LAZY_DIR"
-    file=root.sqfs
-    prefix=
-  else
-    bash deploy/lazy-image.sh "$tmp/cache" "$id" "$OPENSANDBOX_LAZY_DIR" erofs
-    file=root.erofs
-    prefix=erofs:
+for ((i=1; i<=rounds; i++)); do
+  start=$(date +%s%N)
+  RUST_LOG=off "$bin" distribution mount public "$id" >/dev/null
+  mount_ns=$(( $(date +%s%N) - start ))
+  # 最后一轮在验签挂载后只破坏本测试的未读冷块，不能因预先整包校验失败而跳过读时校验。
+  if (( i == rounds )); then
+    dd if=/dev/zero of="$image" bs=4096 seek=4096 count=1 conv=notrunc,fdatasync status=none
   fi
-  cp "$tmp/cache/lazy-pins/$id" "$LAZY_TEST_CACHE/lazy-pins/"
-  pin=$(cat "$LAZY_TEST_CACHE/lazy-pins/$id")
-  [[ $pin =~ ^${prefix}[a-f0-9]{64}$ ]]
-  image="$OPENSANDBOX_LAZY_DIR/${pin#"$prefix"}/$file"
-  # 损坏随机冷文件中间的数据块。挂载与热命令不得依赖这个块。
-  dd if=/dev/zero of="$image" bs=4096 seek=4096 count=1 conv=notrunc status=none
-  total=$(stat -c %s "$image")
-  for ((i=1; i<=rounds; i++)); do
-    start=$(date +%s%N)
-    "$fixture" lazy::tests::mount_fixture --ignored
-    r run --bundle="$tmp/bundle" "lazy-probe" >"$tmp/out"
-    elapsed=$(( ($(date +%s%N) - start) / 1000000 ))
-    cmp "$tmp/out" "$tmp/data/hot"
-    [[ $(findmnt -n -M "$root" -o FSTYPE) == "$fs" ]]
-    [[ -f "$root/cold" && ! -e "$LAZY_TEST_CACHE/oci" ]]
-    # 新建 dm 设备累计读取扇区包含挂载和首条命令，不等同于跨机网络流量。
-    dev=$(findmnt -n -M "$root" -o MAJ:MIN | tr -d "[:space:]")
-    read_bytes=$(awk '{print $3*512}' "/sys/dev/block/$dev/stat")
-    (( read_bytes > 0 && read_bytes < total ))
-    echo "$fs round=$i first_command_ms=$elapsed read_bytes=$read_bytes image_bytes=$total"
-    echo "$elapsed" >>"$tmp/$fs.ms"
-    if (( i < rounds )); then umount "$root"; fi
-  done
-  if cat "$root/cold" >/dev/null; then echo '损坏块未被拒绝' >&2; exit 1; fi
-  umount "$root"
-  sort -n "$tmp/$fs.ms" | awk -v fs="$fs" '{t[NR]=$1} END {
-    print "PASS",fs,"gVisor cold_corruption=rejected n=" NR,"p50_ms=" t[int((NR*50+99)/100)],"p99_ms=" t[int((NR*99+99)/100)]
-  }'
+  # 计时包含验签挂载和首条命令，排除测试主动注入损坏及其刷盘耗时。
+  start=$(date +%s%N)
+  r run --bundle="$tmp/bundle" lazy-probe >out
+  elapsed=$(( (mount_ns + $(date +%s%N) - start) / 1000000 ))
+  cmp out data/hot
+  findmnt -n --mountpoint "$root" -t overlay -O ro >/dev/null
+  [[ -f $root/cold && ! -e .cache/oci && ! -e .cache/images && ! -e $dir/devices/$pack/nbd && ! -e $dir/devices/$pack/bitmap ]]
+  dev=$(findmnt -n --mountpoint "$dir/mounts/$pack" -t erofs -O ro -o MAJ:MIN | awk '{print $1}')
+  # 设备计数只含内核挂载和实际读取，不含挂载前对完整包的校验，也不是网络流量。
+  read_bytes=$(awk '{print $3*512}' "/sys/dev/block/$dev/stat")
+  (( read_bytes > 0 && read_bytes < total ))
+  echo "local round=$i first_command_ms=$elapsed read_bytes=$read_bytes image_bytes=$total"
+  echo "$elapsed" >>times
+  if (( i < rounds )); then bash "$cleanup_script"; fi
 done
-echo 'PASS SquashFS 和 EROFS 按需挂载，热文件内容正确，损坏冷块首次读取被拒绝'
+if cat "$root/cold" >/dev/null; then echo '损坏块未被拒绝' >&2; exit 1; fi
+device=$(findmnt -n --mountpoint "$dir/mounts/$pack" -o SOURCE | awk '{print $1}')
+[[ $(dmsetup status "$device" | awk '{print $3, $4}') == 'verity C' ]]
+sort -n times | awk '{t[NR]=$1} END {
+  print "PASS local gVisor 签名视图、热文件读取和冷块损坏拒绝 n=" NR,"p50_ms=" t[int((NR*50+99)/100)],"p99_ms=" t[int((NR*99+99)/100)]
+}'

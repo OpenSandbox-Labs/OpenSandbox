@@ -28,10 +28,7 @@ pub async fn dispatch(c: &Call, path: &[&str]) -> Result<Response> {
             quota::decide(st, u, uid, &json!({}), &c.rid).await?
         }
         ("GET", ["market"]) => {
-            let mut entries = catalog::builtins();
-            if crate::builds::image::remote() && crate::desktop::discover(st, u).await?.is_none() {
-                entries.retain(|t| t["id"] != "desktop");
-            }
+            let mut entries = catalog::market(st, u).await?;
             for t in &mut entries {
                 t["visibility"] = json!("official");
                 crate::builds::runtime(t);

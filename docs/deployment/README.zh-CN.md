@@ -16,6 +16,8 @@
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
+下方两种源码安装都会准备[签名发布机](../distribution.zh-CN.md#单机)，单机默认使用 `local`。接入 `lazy` 节点前先检查[主机要求](../distribution.zh-CN.md#宿主机与磁盘检查)。
+
 ## A. Compose 与宿主机 Worker
 
 以下源码构建仅供开发使用，请在独立主机上操作。使用本地镜像标签从当前源码构建。[服务栈](../../compose.yaml) 包含监控组件。验证脚本依赖 Bash、curl 和 jq。init-config 与 init-artifacts 完成初始化后正常退出。
@@ -90,5 +92,5 @@ npm ci --prefix tests --ignore-scripts
 
 - 暂停写入，一并备份 PostgreSQL、状态目录、对象存储凭据和对象数据。升级前演练恢复。单机数据卷无法独立应对整机丢失。
 - 先在一个资源池试运行。预留容量，在兼容的 Worker 上使用共享存储和同一份受保护的恢复密钥，验证排空与恢复。带外部挂载或节点本地输入的会话无法迁移。选定检查点之后的工作可能丢失。
-- 如需启用[签名镜像分发](../distribution.zh-CN.md)，先在一台具备相应能力的 Worker 验证一个签名镜像。核对磁盘预留、签名密钥及共享范围后再扩大部署。
+- 在发布机[迁移旧镜像和已授权应用包](../distribution.zh-CN.md#升级已有资源池)。先在一台 Worker 验证共享域、签名、首条命令和会话恢复，再扩大部署。
 - 核对指标和告警送达情况，重跑 SDK 测试。遇到异常停止扩大范围。[高可用实验](../ha.zh-CN.md)仅验证单机容器切换。要验证跨主机恢复，须另做[物理机演练](../../tests/release/README.zh-CN.md)。需要评估并发负载时，可另跑[压力测试](../endurance.zh-CN.md)。

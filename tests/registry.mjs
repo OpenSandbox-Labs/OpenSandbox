@@ -137,6 +137,13 @@ try {
   const restored = await create(job.snapshotID)
   assert.equal(await shell(restored,proof),name+':/app')
   await remove(restored)
+  const edited=await owner.ui('templates/'+job.templateID,{description:'只更新说明'},'PATCH')
+  assert.equal(edited.status,'ready',edited.lastError)
+  assert.notEqual(edited.build,job.revision)
+  assert.equal(edited.imageDigest,job.imageDigest)
+  const kept=await create(job.templateID)
+  assert.equal(await shell(kept,proof),name+':/app')
+  await remove(kept)
   console.log('PASS Docker save 摘要、环境变量、入口、工作目录、非特权身份、就绪检查、预热命中、快照恢复')
   if(env.REGISTRY_FIXTURE){
     const dir=env.REGISTRY_FIXTURE, registry='127.0.0.1:46798', image=registry+'/trial/probe:latest'

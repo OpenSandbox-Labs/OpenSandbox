@@ -1,7 +1,7 @@
 //! 只将已通过工作区审批和树摘要校验的应用制品转换为签名视图。
 use super::{Artifact, layout, sha};
 use crate::{distribution, model::digest};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 impl Artifact {
@@ -12,22 +12,26 @@ impl Artifact {
         (scope, digest(binding.to_string()))
     }
 
-    pub(super) async fn publish_view(&self, team: &str, stage: tempfile::TempDir) -> Result<()> {
-        if !distribution::enabled() {
-            return Ok(());
-        }
-        let (scope, image) = self.distribution_key(team);
-        // 临时目录只包含当前清单的 app 和可选 deps，直接按文件构建工作区签名视图。
-        tokio::task::spawn_blocking(move || distribution::publish(&scope, &image, stage.path()))
-            .await?
-    }
-
-    pub(super) fn view_mounts(&self, team: &str) -> Result<Option<Vec<Value>>> {
+    pub(super) async fn publish_view(
+        &self,
+        team: &str,
+        stage: tempfile::TempDir,
+    ) -> Result<(String, String)> {
         layout::validate(self)?;
         let (scope, image) = self.distribution_key(team);
-        let Some(root) = distribution::prepare(&scope, &image)? else {
-            return Ok(None);
-        };
+        tokio::task::spawn_blocking(move || {
+            // 发布机只需构建和回读验证，不依赖 Worker 的挂载设备。临时目录仅含本清单的两个角色。
+            distribution::publish(&scope, &image, stage.path())?;
+            distribution::verify_packs(&scope, &image)?;
+            Ok((scope, image))
+        })
+        .await?
+    }
+
+    pub(super) fn view_mounts(&self, team: &str) -> Result<Vec<Value>> {
+        layout::validate(self)?;
+        let (scope, image) = self.distribution_key(team);
+        let root = distribution::prepare(&scope, &image)?.context("缺少工作区签名应用制品")?;
         // 旧签名视图内部按 diff_id 命名。兼容读取仍限定在当前工作区已验签的整份视图内。
         let legacy = !root.join("app").try_exists()?;
         let mut mounts = Vec::new();
@@ -40,7 +44,7 @@ impl Artifact {
             ensure!(src.symlink_metadata()?.is_dir(), "签名视图缺少应用目录");
             mounts.push(layout::mount(&src, &layer.role));
         }
-        Ok(Some(mounts))
+        Ok(mounts)
     }
 }
 

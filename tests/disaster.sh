@@ -18,6 +18,8 @@ if [[ -n $(ss -H -nta exclude time-wait "( sport = :$OPENSANDBOX_PG_PORT or spor
 fi
 base=$(mktemp -d /tmp/opensandbox-dr.XXXXXXXX)
 suffix=$(openssl rand -hex 6)
+# 状态目录稍后会删除，已签名镜像的只读挂载沿用测试发布机目录。
+export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
 export OPENSANDBOX_STATE="$base/source" OPENSANDBOX_NAMESPACE="opensandbox_test_$suffix"
 mkdir -m 700 "$OPENSANDBOX_STATE" "$OPENSANDBOX_STATE/runs"
 echo "opensandbox-dr-$suffix" > "$OPENSANDBOX_STATE/project"

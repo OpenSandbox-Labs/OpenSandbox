@@ -48,4 +48,6 @@
 | [透明网络与出口网卡](host.zh-CN.md#worker-常用开关) | `OPENSANDBOX_TRANSPARENT` `OPENSANDBOX_UPLINK` |
 | [跨节点恢复与检查点间隔](host.zh-CN.md#worker-常用开关) | `OPENSANDBOX_RECOVERY_KEY_FILE` `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS` |
 | [检查点归档、增量上传与按需恢复](host.zh-CN.md#worker-常用开关) | `OPENSANDBOX_ARCHIVE_AFTER_SECONDS` `OPENSANDBOX_INCREMENTAL` `OPENSANDBOX_LAZY_RESTORE` |
+| [镜像加载模式与缓存](host.zh-CN.md#worker-常用开关) | `OPENSANDBOX_DISTRIBUTION_MODE` `OPENSANDBOX_DISTRIBUTION_DIR` |
+| [镜像验签与发布](host.zh-CN.md#worker-常用开关) | `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` |
 | [镜像按需加载与 P2P 限速](../distribution.zh-CN.md#管理资源池) | 镜像分发 · 资源池策略 |

@@ -56,19 +56,24 @@ save_environment() {
   for key in OPENSANDBOX_STATE OPENSANDBOX_NAMESPACE OPENSANDBOX_NODE OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_TLS_PORT OPENSANDBOX_TLS_PUBLIC_PORT \
       OPENSANDBOX_EXPORTER_PORT OPENSANDBOX_PG_PORT OPENSANDBOX_REDIS_PORT OPENSANDBOX_WITH_MONITOR OPENSANDBOX_ONCALL_PORT OPENSANDBOX_OTLP_PORT \
       OPENSANDBOX_EXECUTOR OPENSANDBOX_REGION \
+      OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY OPENSANDBOX_DISTRIBUTION_SIGNING_KEY \
+      OPENSANDBOX_REMOTE_WORKER OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_ARTIFACT_BUCKET OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT \
+      OPENSANDBOX_LINK_MBPS OPENSANDBOX_DISTRIBUTION_ZONE OPENSANDBOX_DRAGONFLY_PROXY \
       OPENSANDBOX_COMMAND_PRECONNECT OPENSANDBOX_RUNSC_CONTROL OPENSANDBOX_LAZY_RESTORE \
       OPENSANDBOX_ESCALATE_SECONDS OPENSANDBOX_VPC_CIDRS OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL; do
     [[ ${!key+x} ]] || continue
     value=${!key}
     [[ $value != *$'\n'* && $value != *$'\r'* && $value != *"'"* ]] || fail "$key 含有无法保存的字符"
     case $key in
-      OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR) printf '%s=%s\n' "$key" "$value" ;;
+      OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR|OPENSANDBOX_DISTRIBUTION_MODE|OPENSANDBOX_DISTRIBUTION_DIR) printf '%s=%s\n' "$key" "$value" ;;
       *) printf "%s='%s'\n" "$key" "$value" ;;
     esac
   done
 }
 unit_file() {
-  local role=$1 port=$2 after=$3
+  local role=$1 port=$2 after=$3 kill_mode=mixed
+  # 挂载中的只读包可跨 Worker 重启持有 NBD，API 和 Exporter 仍按进程组停止。
+  if [[ $role == worker && ${OPENSANDBOX_DISTRIBUTION_MODE:-local} == lazy ]]; then kill_mode=process; fi
   cat <<EOF
 # OpenSandbox $root $scope
 [Unit]
@@ -89,7 +94,7 @@ ExecStartPost=/usr/bin/curl --silent --fail --noproxy * --max-time 2 --retry 60 
 Restart=always
 RestartSec=3
 TimeoutStartSec=120
-KillMode=mixed
+KillMode=$kill_mode
 TimeoutStopSec=600
 
 [Install]
@@ -137,6 +142,7 @@ install_units() {
       fail "托管目录和程序须归 root 且其他用户不可写，请检查 $file"
   done
   environment
+  bash deploy/distribution.sh init
   "$bin" systemd-check
   for unit in "${units[@]}"; do
     [[ ! -e $dir/$unit && ! -L $dir/$unit && $(ctl show "$unit" -p LoadState --value) == not-found ]] ||

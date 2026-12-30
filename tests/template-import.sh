@@ -12,15 +12,18 @@ reject() {
 reject docker.io/library/alpine:latest
 reject docker.io/library/alpine@sha256:deadbeef
 mkdir "$tmp/tree"
-printf 'imported\n' > "$tmp/tree/sample"
+printf 'imported-%s\n' "$$" > "$tmp/tree/sample"
 chmod 6755 "$tmp/tree/sample"
 umoci init --layout "$tmp/layout"
 umoci new --image "$tmp/layout:source"
 tar -C "$tmp/tree" -cf - . | umoci raw add-layer --image "$tmp/layout:source" /dev/stdin
+# 有效输入也不能由只验签的 Worker 发布，或在缺少工作区绑定时公开。
+OPENSANDBOX_REMOTE_WORKER=1 reject "$tmp/layout"
+OPENSANDBOX_PRIVATE_BUILD=1 OPENSANDBOX_PRIVATE_SCOPE=public reject "$tmp/layout"
 ./opensandbox template-import "$tmp/layout" "$name"
 id=$(cat ".cache/imports/$name")
-test -f ".cache/oci/$id/index.json"
-file=".cache/images/$id/opt/imported/sample"
+root=$(bash tests/template-view.sh public "$id")
+file="$root/opt/imported/sample"
 cmp "$tmp/tree/sample" "$file"
 test ! -u "$file"
 test ! -g "$file"
@@ -31,5 +34,6 @@ printf broken > "$tmp/layout/blobs/sha256/$layer"
 reject "$tmp/layout"
 if [[ $# -gt 0 ]]; then
   ./opensandbox template-import "$1" "$name"
-  test -d ".cache/images/$(cat ".cache/imports/$name")/opt/imported"
+  root=$(bash tests/template-view.sh public "$(cat ".cache/imports/$name")")
+  test -d "$root/opt/imported"
 fi

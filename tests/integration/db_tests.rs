@@ -31,7 +31,8 @@ async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
         .execute(&a.db)
         .await?;
     let health = json!({"storageFree":64_u64<<30,"memoryAvailable":8_u64<<30,
-        "placement":{"profile":crate::placement::profile(),"ready":true,"images":["test"]}});
+        "placement":{"profile":crate::placement::profile(),"ready":true,"images":["test"],
+            "privateImages":[format!("{}/private",crate::distribution::scope("demo"))]}});
     sqlx::query("INSERT INTO nodes(id,port,instance,image,heartbeat,limits,health) VALUES('unit',1,'test','test',$1,$2,$3)")
         .bind(now()).bind(scheduler::node_limits()).bind(&health).execute(&a.db).await?;
     // 节点仍在发送心跳时，运行时损坏、地域不一致和内存不足同样不能触发资源分配。
@@ -71,15 +72,20 @@ async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
         .execute(&a.db)
         .await?;
     let mut tx = a.db.begin().await?;
-    crate::placement::cached(&mut tx, "unit", "test").await?;
-    assert_eq!(
-        crate::placement::cached(&mut tx, "unit", "missing")
-            .await
-            .unwrap_err()
-            .metric
-            .as_deref(),
-        Some("templateID")
-    );
+    crate::placement::cached(&mut tx, "unit", "demo", "test").await?;
+    crate::placement::cached(&mut tx, "unit", "second", "test").await?;
+    crate::placement::cached(&mut tx, "unit", "demo", "private").await?;
+    // 另一个工作区即便知道完整摘要，也不能命中当前租户私有视图。
+    for (team, image) in [("demo", "missing"), ("second", "private")] {
+        assert_eq!(
+            crate::placement::cached(&mut tx, "unit", team, image)
+                .await
+                .unwrap_err()
+                .metric
+                .as_deref(),
+            Some("templateID")
+        );
+    }
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admissions")
             .fetch_one(&mut *tx)
@@ -100,7 +106,6 @@ async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
                 browser: false,
                 exclusive: String::new(),
                 trial: false,
-                pinned_image: false,
                 warm: None,
                 artifact: None,
                 hooks: Default::default(),

@@ -103,7 +103,7 @@ fn rejects_external_hardlink_and_corrupt_index() -> Result<()> {
     fs::create_dir(&indexes)?;
     fs::write(indexes.join(format!("{}.json", "0".repeat(64))), b"{}")?;
     assert!(
-        reuse(root.path(), &mut tree)
+        reuse(root.path(), "public", &mut tree)
             .unwrap_err()
             .to_string()
             .contains("checksum")

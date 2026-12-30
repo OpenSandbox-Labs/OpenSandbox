@@ -21,6 +21,8 @@ struct Timing {
     hot: u64,
 }
 static TIMES: LazyLock<Mutex<HashMap<Id, Timing>>> = LazyLock::new(Default::default);
+// 子进程可独立发布镜像。巡检刷新本地完整副本，不能把未挂载的包算作热启动。
+static COMPLETE: LazyLock<Mutex<Pins>> = LazyLock::new(Default::default);
 pub(super) fn record(scope: &str, image: &str, cold: bool, elapsed: Duration) {
     // 从数据库读取引用到取得 GC 排他锁之间如有新使用者，需要按新快照重试。
     EPOCH.fetch_add(1, Ordering::SeqCst);
@@ -33,13 +35,13 @@ pub(super) fn record(scope: &str, image: &str, cold: bool, elapsed: Duration) {
     }
 }
 
-pub(crate) fn public_images() -> Vec<String> {
-    TIMES
-        .lock()
-        .unwrap()
+pub(crate) fn cached_images() -> Vec<(String, String)> {
+    let mounted = TIMES.lock().unwrap();
+    let complete = COMPLETE.lock().unwrap();
+    mounted
         .keys()
-        .filter(|(scope, _)| scope == "public")
-        .map(|(_, id)| id.clone())
+        .chain(complete.iter().filter(|id| !mounted.contains_key(*id)))
+        .cloned()
         .collect()
 }
 
@@ -111,20 +113,75 @@ fn inventory() -> Result<Vec<Manifest>> {
     }
     Ok(all)
 }
-pub(super) fn recover() -> Result<()> {
-    let _guard = lease()?;
-    for m in inventory()? {
+// 隔离的 NBD 验收进程退出后，按原签名清单回收设备，不操作挂载目录以外的数据。
+#[cfg(debug_assertions)]
+pub(super) fn unmount_test() -> Result<()> {
+    let root = home();
+    let state = root.join(".state");
+    let ns = crate::store::scope();
+    let suffix = ns
+        .strip_prefix("opensandbox_test_")
+        .context("需要独立验收空间")?;
+    ensure!(
+        suffix.len() == 12
+            && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+            && env::var("OPENSANDBOX_REMOTE_WORKER").as_deref() == Ok("1")
+            && root.parent().is_some_and(|p| p.ends_with(".cache"))
+            && root
+                .file_name()
+                .is_some_and(|n| n.as_encoded_bytes().starts_with(b"lazy-worker-"))
+            && crate::store::state_root() == state
+            && base() == state.join("distribution")
+            && base().canonicalize()? == base(),
+        "仅允许隔离的验收 Worker"
+    );
+    let lock = cache_lock()?;
+    lock.try_lock()?;
+    let mut nodes = Vec::new();
+    for node in fs::read_dir(crate::store::run_root().join("worker"))? {
+        let file = File::open(node?.path().join("node.lock"))?;
+        file.try_lock().context("请先停止验收 Worker")?;
+        nodes.push(file);
+    }
+    let manifests = inventory()?;
+    for m in &manifests {
+        let root = scoped(&m.scope)?.join("roots").join(&m.image);
+        if mounted(&root)? {
+            ensure!(
+                Command::new("umount").arg(root).status()?.success(),
+                "镜像仍被引用"
+            );
+        }
+    }
+    let mut seen = HashSet::new();
+    for m in &manifests {
         let dir = scoped(&m.scope)?;
         for p in &m.packs {
-            transport::source(&m.scope, p)?;
+            if seen.insert((&m.scope, &p.id)) {
+                devices::unmount(&dir, p)?;
+            }
         }
-        // 节点重启后不存在旧挂载，只有带持久化下载进度的镜像需要主动续传。
+    }
+    Ok(())
+}
+
+pub(super) fn recover() -> Result<()> {
+    let _guard = lease()?;
+    let lazy = super::lazy();
+    for m in inventory()? {
+        let dir = scoped(&m.scope)?;
+        if lazy {
+            for p in &m.packs {
+                transport::source(&m.scope, p)?;
+            }
+        }
+        // 切回本地模式后不再启动旧位图对应的 NBD 源，等首次挂载按整包接管。
         if mounted(&dir.join("roots").join(&m.image))? {
             record(&m.scope, &m.image, false, Duration::ZERO);
-        } else if m
-            .packs
-            .iter()
-            .any(|p| dir.join(format!("devices/{}/bitmap", p.id)).is_file())
+        } else if lazy
+            && m.packs
+                .iter()
+                .any(|p| dir.join(format!("devices/{}/bitmap", p.id)).is_file())
         {
             prepare(&m.scope, &m.image)?;
         }
@@ -133,9 +190,12 @@ pub(super) fn recover() -> Result<()> {
 }
 
 fn clean(scope: &str, image: &str, pinned: &Pins, pressure: bool, snapshot: u64) -> Result<()> {
-    let lock = cache_lock()?;
-    lock.try_lock().context("分发缓存正在使用")?;
-    ensure!(snapshot == epoch(), "镜像引用发生变化，请重试");
+    // 没有系统桶时，本地清单和内容包可能是唯一副本。自动回收跳过，手动清理明确拒绝。
+    if !artifact::enabled() {
+        ensure!(pressure, "未配置镜像源站，不能清理唯一的本地副本");
+        return Ok(());
+    }
+    let read = lease()?;
     let mut all = inventory()?;
     let mut unused = vec![];
     let mut kept = HashSet::new();
@@ -156,7 +216,7 @@ fn clean(scope: &str, image: &str, pinned: &Pins, pressure: bool, snapshot: u64)
             .and_then(|m| m.modified())
             .ok()
     });
-    for m in all {
+    for m in &all {
         let id = (m.scope.clone(), m.image.clone());
         let requested = image.is_empty() || (m.image == image && m.scope == scope);
         let fresh = pressure
@@ -172,9 +232,35 @@ fn clean(scope: &str, image: &str, pinned: &Pins, pressure: bool, snapshot: u64)
             unused.push(m);
         } else {
             kept.extend(m.packs.iter().map(|p| (m.scope.clone(), p.id.clone())));
-            other_meta.insert((m.scope, m.metadata));
+            other_meta.insert((m.scope.clone(), m.metadata.clone()));
         }
     }
+    drop(read);
+    if unused.is_empty() {
+        return Ok(());
+    }
+    // 本地签发的镜像可能尚未上传到当前桶。回源时不持排他锁，避免阻塞前台挂载。
+    for m in &unused {
+        let rel = format!("manifests/{}.json", m.image);
+        let key = format!("distribution/v2/{}/{rel}", m.scope);
+        ensure!(
+            artifact::signed_index(&key)?.context("源站缺少签名清单")?
+                == fs::read(scoped(&m.scope)?.join(rel))?,
+            "源站签名清单不匹配，保留本地副本"
+        );
+    }
+    let lock = cache_lock()?;
+    lock.try_lock().context("分发缓存正在使用")?;
+    // 其他发布进程也可能在回源期间增加共享包引用，不能只检查本进程的 epoch。
+    let current = inventory()?;
+    let by_id = |m: &Manifest| (m.scope.clone(), m.image.clone());
+    let expected: HashMap<_, _> = all.iter().map(|m| (by_id(m), m)).collect();
+    ensure!(
+        snapshot == epoch()
+            && current.len() == all.len()
+            && current.iter().all(|m| expected.get(&by_id(m)) == Some(&m)),
+        "镜像引用发生变化，请重试"
+    );
     for m in &unused {
         let root = scoped(&m.scope)?.join("roots").join(&m.image);
         if mounted(&root)? {
@@ -203,7 +289,9 @@ fn clean(scope: &str, image: &str, pinned: &Pins, pressure: bool, snapshot: u64)
             remove(&dir.join(format!("metadata/{}.cfs", m.metadata)))?;
         }
         remove(&dir.join(format!("manifests/{}.json", m.image)))?;
-        TIMES.lock().unwrap().remove(&(m.scope, m.image));
+        let id = (m.scope.clone(), m.image.clone());
+        TIMES.lock().unwrap().remove(&id);
+        COMPLETE.lock().unwrap().remove(&id);
     }
     Ok(())
 }
@@ -214,7 +302,6 @@ fn remove(file: &Path) -> Result<()> {
     Ok(())
 }
 pub(super) fn inspect() -> Result<Value> {
-    ensure!(enabled(), "distribution disabled");
     let _lock = lease()?;
     Ok(serde_json::to_value(inventory()?)?)
 }
@@ -257,6 +344,7 @@ pub(super) fn maintain(
     let mut physical = 0;
     let mut queue = 0;
     let manifests = inventory()?;
+    let mut complete = Pins::new();
     let mut refs = HashMap::new();
     for m in &manifests {
         for p in &m.packs {
@@ -305,15 +393,15 @@ pub(super) fn maintain(
             bytes += p.bytes;
             cached += n;
         }
-        let t = TIMES
-            .lock()
-            .unwrap()
-            .get(&(m.scope.clone(), m.image.clone()))
-            .cloned()
-            .unwrap_or_default();
+        let id = (m.scope.clone(), m.image.clone());
+        let t = TIMES.lock().unwrap().get(&id).cloned().unwrap_or_default();
+        if cached == bytes && trust::complete(&dir, m) {
+            complete.insert(id);
+        }
         logical += m.logical_bytes;
         images.push(json!({"scope":m.scope,"image":m.image,"bytes":bytes,"packIds":m.packs.iter().map(|p|&p.id).collect::<Vec<_>>(),"logicalBytes":m.logical_bytes,"cachedBytes":cached,"sharedBytes":shared,"addedBytes":bytes-shared,"mountMs":t.mount,"hotBytes":t.hot,"hotCachedBytes":if cached==bytes {t.hot} else {0},"coldMs":t.cold,"warmMs":t.warm}));
     }
+    *COMPLETE.lock().unwrap() = complete;
     let mut value = transport::stats();
     value["logicalBytes"] = json!(logical);
     value["rawBytes"] = json!(raw);
@@ -326,4 +414,30 @@ pub(super) fn maintain(
     value["packs"] = json!(packs);
     value["errors"] = errors;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_images_keep_scopes_distinct_without_counting_mounts_twice() {
+        let image = digest("local-cache-scope-test");
+        let public = ("public".to_owned(), image.clone());
+        let private = (scope("local-cache-team"), image.clone());
+        TIMES
+            .lock()
+            .unwrap()
+            .insert(public.clone(), Timing::default());
+        COMPLETE
+            .lock()
+            .unwrap()
+            .extend([public.clone(), private.clone()]);
+        let mut actual = cached_images();
+        TIMES.lock().unwrap().remove(&public);
+        COMPLETE.lock().unwrap().retain(|(_, id)| id != &image);
+        actual.retain(|(_, id)| id == &image);
+        actual.sort_unstable();
+        assert_eq!(actual, [private, public]);
+    }
 }

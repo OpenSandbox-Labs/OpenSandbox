@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# Ubuntu 24.04。单机 install/check 不依赖 P2P；cluster/peer 只接受预配的专用 WireGuard 网。
+# Ubuntu 24.04。只有按需加载缺失块时才用 NBD 与 dm-clone。
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 config=/etc/opensandbox/p2p
 fail() { echo "$*" >&2; exit 1; }
+mode=${OPENSANDBOX_DISTRIBUTION_MODE:-local}
+[[ $mode == local || $mode == lazy ]] || fail 'OPENSANDBOX_DISTRIBUTION_MODE 必须为 local 或 lazy'
 
 install_tools() {
+  local packages=(dmsetup cryptsetup-bin util-linux mount kmod curl ca-certificates openssl)
+  local modules=(dm_verity erofs overlay loop) module
+  if [[ $mode == lazy ]]; then
+    packages+=(nbd-client nbdkit)
+    modules+=(nbd dm_clone)
+  fi
+  # 验签节点只挂载签名包，不安装构建工具链。
+  if [[ $1 == publisher ]]; then packages+=(erofs-utils); fi
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends nbd-client nbdkit dmsetup cryptsetup-bin erofs-utils util-linux kmod curl ca-certificates openssl
-  if ! command -v mkcomposefs >/dev/null; then
+  apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends "${packages[@]}"
+  if [[ $1 == publisher ]] && ! command -v mkcomposefs >/dev/null; then
     apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends meson ninja-build pkg-config gcc libc6-dev libssl-dev
     (
       tmp=$(mktemp -d)
@@ -24,50 +34,56 @@ install_tools() {
       ldconfig
     )
   fi
-  for module in nbd dm_clone dm_verity erofs overlay loop; do
+  for module in "${modules[@]}"; do
     if ! modprobe -n "$module" 2>/dev/null; then
       apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
       break
     fi
   done
-  echo 'options nbd nbds_max=256 max_part=0' >/etc/modprobe.d/opensandbox-nbd.conf
-  printf '%s\n' nbd dm_clone dm_verity erofs overlay loop >/etc/modules-load.d/opensandbox-distribution.conf
-  while read -r module; do modprobe "$module"; done </etc/modules-load.d/opensandbox-distribution.conf
-  udevadm settle
-  install -d -m700 /var/lib/opensandbox/distribution
-  # 只在已安装的 Compose 宿主 Worker 上启用。重启进程时保留仍被只读挂载使用的 nbdkit。
-  local service=opensandbox-compose-worker.service
-  if [[ -f /etc/systemd/system/$service ]]; then
-    install -d /etc/systemd/system/$service.d
-    printf '%s\n' '[Service]' 'KillMode=process' >"/etc/systemd/system/$service.d/distribution.conf"
-    systemctl daemon-reload
+  if [[ $mode == lazy ]]; then
+    echo 'options nbd nbds_max=256 max_part=0' >/etc/modprobe.d/opensandbox-nbd.conf
   fi
+  printf '%s\n' "${modules[@]}" >/etc/modules-load.d/opensandbox-distribution.conf
+  for module in "${modules[@]}"; do modprobe "$module" || fail "无法加载镜像分发内核模块 $module"; done
+  udevadm settle
 }
 publisher_key() {
-  local key=/etc/opensandbox/distribution.key pub=/etc/opensandbox/distribution.pub
-  mkdir -p /etc/opensandbox
-  # 仅发布机显式调用。已有公钥的验证节点不能在安装时自建另一套信任根。
+  local key=${OPENSANDBOX_DISTRIBUTION_SIGNING_KEY:-/etc/opensandbox/distribution.key}
+  local pub=${OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:-/etc/opensandbox/distribution.pub}
+  local cache=${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}
+  [[ $key == /* && $pub == /* && $key != "$pub" && ! -L $key && ! -L $pub ]] || fail '请为签名私钥和公钥分别指定本机绝对路径'
+  mkdir -p "$(dirname "$key")" "$(dirname "$pub")"
+  # 只有首次安装能建立信任根。公钥已下发或私钥遗失时拒绝静默换钥。
   if [[ ! -e $key ]]; then
-    [[ ! -e $pub ]] || fail '已有验证公钥，拒绝生成新签名密钥'
+    [[ ! -e $pub && ! -d $cache/scoped ]] || fail '已有验证公钥或镜像缓存，拒绝生成新签名密钥，请恢复私钥'
     ( set -C; openssl genpkey -algorithm ed25519 >"$key" )
   fi
+  [[ -f $key && -O $key ]] || fail '分发签名私钥必须属于当前用户'
   chmod 600 "$key"
   if [[ -e $pub ]]; then
     openssl pkey -in "$key" -pubout | cmp - "$pub" || fail '签名密钥与公钥不匹配'
   else
     ( set -C; openssl pkey -in "$key" -pubout >"$pub" )
   fi
+  openssl pkey -pubin -in "$pub" -noout -text_pub | grep -qi '^ED25519' || fail '分发签名密钥必须为 Ed25519'
 }
 check_tools() {
-  for tool in mkcomposefs mkfs.erofs veritysetup nbd-client nbdkit dmsetup losetup mount; do
+  local tools=(veritysetup dmsetup losetup mount umount) tool targets
+  if [[ $mode == lazy ]]; then tools+=(nbd-client nbdkit); fi
+  if [[ $1 == publisher ]]; then tools+=(mkcomposefs mkfs.erofs openssl); fi
+  for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || fail "缺少 $tool"
   done
-  nbdkit curl --dump-plugin >/dev/null
-  [[ -b /dev/nbd255 && -c /dev/mapper/control && $(cat /sys/module/nbd/parameters/max_part) == 0 ]] ||
-    fail '检查 NBD 设备数量与分区参数。已使用的模块需安排重启，禁止在线卸载。'
+  [[ -c /dev/mapper/control && -c /dev/loop-control ]] || fail '需要 device-mapper 和 loop 设备'
   targets=$(dmsetup targets)
-  grep -qw clone <<<"$targets" && grep -qw verity <<<"$targets" || fail '缺少 dm-clone 或 dm-verity'
+  grep -qw verity <<<"$targets" || fail '缺少 dm-verity'
   grep -qw erofs /proc/filesystems && grep -qw overlay /proc/filesystems || fail '需要 EROFS 与 OverlayFS'
+  if [[ $mode == lazy ]]; then
+    grep -qw clone <<<"$targets" || fail '按需加载需要 dm-clone'
+    nbdkit curl --dump-plugin >/dev/null || fail '缺少 nbdkit curl 插件'
+    [[ -b /dev/nbd255 && $(cat /sys/module/nbd/parameters/max_part) == 0 ]] ||
+      fail '检查 NBD 设备数量与分区参数。已使用的模块需安排重启，禁止在线卸载。'
+  fi
 }
 client_config() {
   local name=$1 ip=$2 port=$3 bind=$4 seed=$5 manager=$6
@@ -200,10 +216,20 @@ peer() {
 }
 case ${1:-} in
   render) client_config worker-test 10.42.0.2 4000 10.42.0.2 false 10.42.0.1 ;;
-  install) install_tools; check_tools ;;
-  publisher) install_tools; check_tools; publisher_key ;;
-  check) check_tools ;;
+  install) install_tools verifier; check_tools verifier ;;
+  publisher)
+    [[ ${OPENSANDBOX_REMOTE_WORKER:-0} != 1 ]] || fail '远端 Worker 只能验签'
+    install_tools publisher; check_tools publisher; publisher_key ;;
+  check) check_tools verifier ;;
+  init)
+    if [[ ${OPENSANDBOX_REMOTE_WORKER:-0} == 1 ]]; then
+      check_tools verifier
+      openssl pkey -pubin -in "${OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:-/etc/opensandbox/distribution.pub}" -noout || fail '验签节点需要预配分发公钥'
+    else
+      check_tools publisher
+      publisher_key
+    fi ;;
   cluster) network; cluster ;;
   peer) network; peer ;;
-  *) fail 'distribution.sh install|publisher|check|cluster|peer|render' ;;
+  *) fail 'distribution.sh install|publisher|check|init|cluster|peer|render' ;;
 esac

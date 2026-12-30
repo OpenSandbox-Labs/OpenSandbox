@@ -61,6 +61,8 @@ Services listen on loopback by default. Use an authenticated TLS reverse proxy f
 sudo bash install.sh compose-worker
 ```
 
+The source installer prepares the [signing publisher](distribution.md#one-host) and uses complete local image packs. Protect the signing key separately from the worker state.
+
 **Back in terminal A**, wait for the worker to build and register.
 
 ```bash
@@ -89,7 +91,7 @@ Compose runs one MinIO server with a private `opensandbox` bucket using a digest
 
 A light pause keeps the process on the worker. Deep pause commits after upload. On a cache miss, the worker verifies object digests. Restoring memory requires compatible gVisor, the original keyring and accessible storage. Native installs default to local storage.
 
-[Imported Docker or OCI images](docker-images.md) can start from a local unpacked copy. Signed distribution shares read-only content within a workspace or an operator-approved public scope. Work disks and mounted volumes stay independent. Checkpoint cleanup leaves image objects untouched.
+The publisher converts [Docker or OCI inputs](docker-images.md) to signed images. Signed distribution shares read-only content within a workspace or an operator-approved public scope. Work disks and mounted volumes stay independent. Checkpoint cleanup leaves image objects untouched.
 
 <details>
 <summary>Test remote recovery on a disposable deployment</summary>
@@ -100,7 +102,7 @@ Before starting Compose and the worker, set a non-default API port and a unique 
 
 ## Data and tuning
 
-Before upgrading, drain workloads and stop writes. Back up PostgreSQL, named volumes (including `state`, `artifact-data` and `artifact-config`), worker state and the keyring together. Keep the control plane and worker on the same version.
+Before upgrading, drain workloads and stop writes. Back up PostgreSQL, named volumes (including `state`, `artifact-data` and `artifact-config`), worker state and the keyring together. Keep the control plane and worker on the same version. [Migrate older images](distribution.md#upgrade-an-existing-pool) and test restore before removing old sources.
 
 | Deployment | Working directory | [Configuration](reference/README.md) | Worker state |
 | --- | --- | --- | --- |
@@ -120,7 +122,7 @@ Before upgrading, drain workloads and stop writes. Back up PostgreSQL, named vol
 
 For SSH enrollment, use the same endpoint and bucket on the control plane and source worker. Store matching bucket credentials in their private state directories. Start the source worker first to publish built-in images. Use HTTPS or an HTTP endpoint on `127.0.0.1` with an explicit port. SSH forwards the latter to worker loopback port 39000.
 
-With artifact storage enabled, the enrollment archive carries image digests and service credentials. The worker fetches missing image data separately. Signed distribution adds the verification public key. Keep the signing key on the publisher and restrict access to the worker installation directory.
+The enrollment archive carries service credentials and the verification public key. Keep the signing key on the publisher. With object storage, remote workers default to `lazy` and fetch missing blocks on demand. Without it, the archive includes complete signed built-in images for `local` mode. Restrict access to the installation directory.
 
 ## Release automation
 

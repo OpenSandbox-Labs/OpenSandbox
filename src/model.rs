@@ -347,9 +347,6 @@ pub struct Mount {
 pub struct Config {
     #[serde(default)]
     pub trial: bool,
-    // 引用已签名 OCI 版本的试跑无需下载原镜像层。配置修订仍由 build 记录。
-    #[serde(default)]
-    pub pinned_image: bool,
     // 仅空白预热期间存在。领取后清除，不能再次回池。
     #[serde(default)]
     pub warm: Option<String>,
@@ -367,7 +364,7 @@ pub struct Config {
     pub title: String,
     pub edition: String,
     pub image: String,
-    // 只允许引用工作区已发布的 OCI 内容；快照和现有会话各自保留该版本。
+    // 只允许引用工作区已发布的签名应用制品；快照和现有会话各自保留该版本。
     #[serde(default)]
     pub artifact: Option<crate::oci::Artifact>,
     pub timeout: u64,

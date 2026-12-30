@@ -2,7 +2,7 @@
 
 [返回首页](../../README.zh-CN.md) · [English](README.md)
 
-四台主机的实测见[镜像分发专项验收](../distribution/README.zh-CN.md)。主回归中的基准一致性检查只复核留存数据。内核挂载、分发故障和离线读取需要在独立环境实测。
+主回归使用一次性密钥和独立缓存，在 Linux 实测本地签名挂载、受信迁移、增量拉取及损坏拒绝。增量用例使用回环 HTTP 对象存储模拟器。基准一致性检查只复核留存数据。四台主机的故障与离线读取见[镜像分发专项验收](../distribution/README.zh-CN.md)。
 
 [控制台](../../docs/quickstart.zh-CN.md)在浏览器语言为中文时默认显示简体中文，其他语言默认显示英文。手动切换后以所选语言为准。用户手册链接打开对应语言的官网文档。
 
@@ -32,11 +32,13 @@ node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 | 范围 | 入口 |
 | --- | --- |
 | 原生网络 | tests/accept.sh transparent、tests/outbound、tests/private-network.mjs |
-| 构建与分发 | tests/template-gvisor.sh、tests/template-isolated.sh、tests/template-attest.sh、tests/incremental-image.mjs、tests/lazy-image.sh |
+| 构建与分发 | tests/template-gvisor.sh、tests/template-isolated.sh、tests/template-attest.sh、tests/registry-minio.sh lazy-sdk |
 | 存储 | tests/juicefs.sh、tests/gc-live.sh、tests/gc-live.sh minio-data、tests/compose-artifacts.mjs |
-| 恢复 | tests/worker-takeover.sh、tests/auto-takeover.sh、tests/worker-artifacts.sh |
+| 恢复 | tests/worker-takeover.sh、tests/auto-takeover.sh、tests/worker-artifacts.sh、tests/worker-artifacts.sh offline（`worker-artifacts-offline`） |
 | 高可用 | tests/ha.sh、tests/redis-sentinel.sh、tests/event-shards-fdw.sh |
 | 开发者工具 | tests/accept.sh manual、tests/vscode-host.cjs |
+
+单机主回归使用 `local` 模式，无需 NBD。在已配置 NBD 和 dm-clone 的专用主机上，运行主回归时传入 `LAZY_SDK_TEST=s3 LAZY_ROUNDS=5`，可追加 `lazy-sdk` 阶段。该阶段用同机双 Worker 和独立 MinIO，保留已启动的基础系统，每轮清空目标节点的私有应用缓存，核对 E2B 首条命令返回的文件摘要和应用包的实际 Range 响应字节数。
 
 前置条件见[沙箱运维](../../docs/platform.zh-CN.md)。同机双 Worker 测试不能验证物理主机故障。在线垃圾回收测试使用真实 PostgreSQL 和 MinIO，将测试时钟快进 25 小时。生产 CLI 始终使用系统时钟。SMTP 回环测试无法证明公网邮件投递成功。
 
@@ -48,7 +50,7 @@ node tests/release/report.mjs ".cache/runs/${RUN_ID:?}" .cache/acceptance
 - **ssh-fleet**。准备一台可销毁的 Ubuntu Worker，独立核对地址和主机指纹。将含 `ip`、`port`、`username`、`password` 的 JSON 放在仓库外，权限设为 0600。将 `OPENSANDBOX_SSH_FILE` 指向该文件，`OPENSANDBOX_DISPOSABLE_SSH_IP` 设置为核对过的 IPv4 地址，执行 `bash tests/accept.sh ssh-fleet`。测试会安装服务、暂停调度并断开测试隧道。完成所有演练后销毁临时主机和凭据。
 - **resource-density**。在两个独立验收空间复现[单机密度](../../docs/benchmarks.zh-CN.md)的一小时测试，保留两份 JSON 和逐次采样。执行 `node tests/release/density.mjs "$IDLE" "$LIGHT"`，用退出状态和日志共同确认。
 - **pressure-physical**。准备与下方断电演练相同的独立主机和输入，先执行 `PRESSURE_ROUNDS=10 bash tests/physical-takeover.sh pressure`。不需要关机。保存运行日志和 `pressure-physical.json`，单机双进程结果不得替代。
-- **physical-takeover**。在不同故障域准备两台专用主机。将源实例 ID、IPv4、SSH 私钥、已核对的主机公钥记录和目标实例 ID 依次写入目标机的 `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`，仅限操作者访问。SSH 演练后保留镜像缓存，运行 `bash tests/physical-takeover.sh`。脚本会启动独立对象存储。收到 `.cache/physical-<源实例 ID>/` 里的停机或开机请求时，先核对临时资源清单，再通过云端操作对应实例，确认状态到达后将对应的 `.request` 复制为 `.ack`。模拟故障不得确认。
+- **physical-takeover**。在不同故障域准备两台专用主机。将源实例 ID、IPv4、SSH 私钥、已核对的主机公钥记录和目标实例 ID 依次写入目标机的 `.cache/physical-input/{source.id,source.ip,source.key,known_hosts,target.id}`，仅限操作者访问。SSH 演练后运行 `bash tests/physical-takeover.sh`。脚本启动独立对象存储，源机只持公钥，从空目录获取并挂载已签名的基础镜像。收到 `.cache/physical-<源实例 ID>/` 里的停机或开机请求时，先核对临时资源清单，再通过云端操作对应实例，确认状态到达后将对应的 `.request` 复制为 `.ack`。模拟故障不得确认。
 
 ## 启动性能回归
 

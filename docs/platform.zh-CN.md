@@ -14,7 +14,7 @@
 
 使用[原生 SDK](../sdk/README.zh-CN.md) 连接本地服务或远端 HTTPS 地址。[编程](../examples/coding_agent.py)和[浏览器](../examples/browser_agent.py)示例共用同一 API。工作区可在控制台分享配方，同时保留环境变量、私有镜像和卷的私密性。导入配方并启动测试会话后，可让部分新会话使用候选版本。指定固定版本可绕过灰度分配。[灰度测试](../tests/catalog-rollout.mjs)验证撤回与隔离。
 
-私有镜像请走[工作区导入流程](docker-images.zh-CN.md)。管理员命令 `sudo ./opensandbox template-import --rootfs /absolute/path/to/layout example linux/amd64` 仅用于获准公开使用的可信 OCI 布局。该命令会登记节点公共别名，在已配置的[镜像发布节点](distribution.zh-CN.md)上使用 `public` 范围。导入时加入客体运行时并保留原镜像命令。应用以非特权用户运行，退出后客体仍继续运行。[配方目录](../deploy/templates/)提供 Dockerfile。
+私有镜像请走[工作区导入流程](docker-images.zh-CN.md)。管理员命令 `sudo ./opensandbox template-import --rootfs /absolute/path/to/layout example linux/amd64` 仅用于获准公开使用的可信 OCI 布局。在[签名发布机](distribution.zh-CN.md)执行该命令，登记节点公共别名并发布到 `public` 域。导入时加入客体运行时并保留原镜像命令。应用以非特权用户运行，退出后客体仍继续运行。[配方目录](../deploy/templates/)提供 Dockerfile。
 
 [隔离构建](template-builds.zh-CN.md)需要专用 rootless 构建器以及可用的扫描和签名流程。为 API 和消费进程设置 `OPENSANDBOX_ONLINE_BUILD=1`，并将 `OPENSANDBOX_BUILD_BASE` 固定到镜像摘要。在已配置这些变量的服务端安装目录，以 root 单独运行 `./opensandbox template-builder`。在线任务只接受受限 Dockerfile 和文本文件，不接受任意宿主构建上下文。扫描失败会阻止发布。
 

@@ -47,7 +47,7 @@ if(phase==='create'){
 }
 const {sid,marker}=JSON.parse(text(record))
 assert.match(sid,/^rl-[a-f0-9]{20}$/)
-const dir=n=>join(run,'worker',n)
+const dir=n=>join(n==='node-b'?join(tmp,'.state','runs',ns):run,'worker',n)
 const runsc=(n,...args)=>execFileSync('.cache/runsc',['--root='+join(dir(n),'runsc'),...args],{encoding:'utf8',timeout:30000})
 const present=n=>existsSync(join(dir(n),'runsc')) && (JSON.parse(runsc(n,'list','--format=json'))||[]).some(r=>r.id===sid)
 function removeGuest(n){

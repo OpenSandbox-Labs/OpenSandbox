@@ -56,7 +56,7 @@ See [pool configuration](../scheduling.md) and [request failures](../implementat
 
 The [engine](../../src/engine.rs) clears the child environment and invokes a specific gVisor `runsc` binary with `--platform=systrap`. Guest execution needs no KVM. With `--directfs=false` and `--gofer-network-namespace=new`, the filesystem proxy runs in a separate network namespace. A missing runtime fails the operation. Guest commands never fall back to a host shell.
 
-With [signed distribution](../distribution.md) enabled, a capable worker can mount a signed image on demand. ComposeFS metadata maps paths and attributes to file contents. Templates in the same workspace scope or in the operator-managed `public` scope can reuse identical file contents in read-only EROFS packs. Each sandbox writes to its own work disk. Volumes, snapshots and checkpoints have separate storage and access rules.
+Every worker [verifies the signed manifest](../distribution.md) and mounts a read-only root. dm-verity checks blocks as they are read. ComposeFS metadata maps paths and attributes to file contents. Templates in the same workspace scope or in the operator-managed `public` scope can reuse identical file contents in read-only EROFS packs. Each sandbox writes to its own work disk. Volumes, snapshots and checkpoints have separate storage and access rules.
 
 ## Serverless capacity and recovery
 

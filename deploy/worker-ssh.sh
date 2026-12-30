@@ -60,16 +60,9 @@ echo copy
 # 接收目录由 ssh 用户独占。首次纳管须信任宿主与该账户，解包前由 root 移入专有目录。
 archive=$(run 'umask 077; mktemp /tmp/opensandbox-worker.XXXXXXXX' </dev/null)
 [[ $archive =~ ^/tmp/opensandbox-worker\.[[:alnum:]]{8}$ ]]
-# 只在上次完整解包成功且两份镜像摘要一致时复用只读镜像。
-image=$(<.cache/image)
-desktop=$(cat ".cache/desktop/$image" 2>/dev/null || :)
-[[ $image =~ ^[0-9a-f]{64}$ && ( -z $desktop || $desktop =~ ^[0-9a-f]{64}$ ) ]]
-marker=$base/.images-$image-$desktop
-if admin "test -f $marker && test -f $base/.cache/oci/$image/index.json && test -x $base/.cache/images/$image/bin/opensandbox-guest && test -s $base/.cache/oci/${desktop:-$image}/index.json && test -x $base/.cache/images/${desktop:-$image}/bin/opensandbox-guest";then
-  export OPENSANDBOX_PACK_CACHED=$image-$desktop
-fi
+# 已有缓存也由 Worker 按签名清单核验，SSH 端不凭路径或历史安装标记跳过校验。
 if ! bash deploy/worker-pack.sh | run "cat >$archive";then run "rm -f $archive";exit 1;fi
-admin "cd $base; mv $archive payload; trap \"rm -f payload\" EXIT; tar -xzpf payload; touch $marker" >&2
+admin "cd $base; mv $archive payload; trap \"rm -f payload\" EXIT; tar -xzpf payload" >&2
 unset archive
 echo tunnel
 key=$dir/key

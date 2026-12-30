@@ -24,9 +24,9 @@
 
 管理接口使用 `/admin/api/import-policy`。省略查询参数操作全局策略，添加 `?team=<工作区 ID>` 操作指定工作区。用 `GET` 查看生效值，用 `PUT` 替换该范围的全部配置。例如，工作区提交 `{"daily":20}` 后，其他字段都跟随全局设置。用 `DELETE` 清除该范围的配置，工作区恢复继承，全局恢复默认值。
 
-在[用 Compose 部署](quickstart.zh-CN.md)的主机上确认 Worker 已安装 `skopeo`、`umoci`、`patchelf`、`bubblewrap` 和 `curl`。设置 `OPENSANDBOX_IMAGE_IMPORT=0` 可强制该 Worker 退出导入，即使策略允许也不会执行。`OPENSANDBOX_REGISTRIES` 提供策略未指定仓库时的默认列表，多项用英文逗号分隔。修改环境变量后重启对应服务。
+在[用 Compose 部署](quickstart.zh-CN.md)的主机上确认[签名发布机](distribution.zh-CN.md#单机)已安装 `skopeo`、`umoci`、`patchelf`、`bubblewrap` 和 `curl`。设置 `OPENSANDBOX_IMAGE_IMPORT=0` 可强制该 Worker 退出导入，即使策略允许也不会执行。`OPENSANDBOX_REGISTRIES` 提供策略未指定仓库时的默认列表，多项用英文逗号分隔。修改环境变量后重启对应服务。
 
-使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入 `registries`，可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，能访问认证服务和镜像层下载地址。等下一次心跳后，用完整权限的工作区密钥请求 `GET /template-imports`，检查 `enabled`、`registries` 和 `policy`。若无法导入，请检查工作区的节点池权限、Worker 健康状态和可用磁盘。注入前，Worker 要求缓存所在文件系统的可用空间至少为实测展开大小的两倍，加上 `minFreeGiB`。若启用[签名分发](distribution.zh-CN.md)，还要为内容包等额外预留空间。
+使用 Harbor 或阿里云 ACR 时，将实际仓库主机名加入 `registries`，可以包含端口，不要带协议和仓库路径。确认 Worker 信任仓库证书，能访问认证服务和镜像层下载地址。等下一次心跳后，用完整权限的工作区密钥请求 `GET /template-imports`，检查 `enabled`、`registries` 和 `policy`。若无法导入，请检查工作区的节点池权限、Worker 健康状态和可用磁盘。注入前，Worker 要求缓存所在文件系统的可用空间至少为实测展开大小的两倍，加上 `minFreeGiB`。还需为[签名内容包](distribution.zh-CN.md#宿主机与磁盘检查)预留空间。
 
 导入默认执行镜像静态检查。若要求漏洞扫描及验签，按[构建与校验](template-builds.zh-CN.md)部署 Syft、Grype、cosign 和签名密钥，并在 Worker 上设置 `OPENSANDBOX_ATTEST=1`。不要导入含凭证的镜像，旧镜像层中也不能残留密钥。
 
@@ -57,7 +57,7 @@ with client.create(ready["templateID"]) as box:
 
 [Python SDK](../sdk/python/README.zh-CN.md) 示例会输出镜像中的 Python 版本，随后清理实例并保留模板。在导入详情中，用任务 `id` 追踪进度，用 `templateID` [创建实例](guides/e2b.zh-CN.md)，用 `imageDigest` 确认运行镜像。格式转换和注入 Guest 后，运行镜像摘要可能与仓库或归档的 `sourceDigest` 不同。
 
-发布机和 Worker 启用 [v2 签名分发](distribution.zh-CN.md)后，平台可以复用本工作区其他模板中内容相同的只读文件。私有共享域由服务端确定。导入状态 `ready` 表示模板已发布，各节点可能仍需下载数据。未启用签名分发时，Worker 可加载[完整的 OCI 镜像](lazy.zh-CN.md)。
+发布机在工作区的共享域内签署运行镜像。同一工作区的其他模板可复用内容相同的只读文件。`ready` 表示模板已发布，各节点可能仍需[加载镜像](lazy.zh-CN.md)。
 
 ## 上传本地镜像
 
@@ -100,7 +100,7 @@ opensandboxctl import-image my-app --archive image.tar --wait
 
 ## 排查任务与更新模板
 
-Worker 从 PostgreSQL 领取排队任务，解析并固定镜像摘要，转换为 OCI，检查后注入 Guest 并隔离试跑。对标签设置 `autoUpdate: true` 后每小时检查更新。要精确复现版本，请在镜像仓库路径后加上 `@sha256:` 和摘要，并关闭自动更新。
+发布机从 PostgreSQL 领取排队任务，解析并固定镜像摘要，转换为 OCI，检查后注入 Guest 并隔离试跑。对标签设置 `autoUpdate: true` 后每小时检查更新。要精确复现版本，请在镜像仓库路径后加上 `@sha256:` 和摘要，并关闭自动更新。
 
 - **持续排队**。核对 Worker 和允许的仓库。核对工作区排队和执行中的任务总数上限 `concurrency`，以及 24 小时内的提交上限 `daily`。
 - **拉取或扫描失败**。检查镜像路径、架构、仓库访问权限和扫描策略。不要将凭证写入镜像地址。

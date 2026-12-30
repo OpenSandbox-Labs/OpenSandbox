@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for file in deploy/{distribution,worker-pack,worker-install}.sh; do bash -n "$file"; done
+for file in opensandbox install.sh deploy/{distribution,compose/worker,systemd,worker-pack,worker-install,worker-ssh,install-release,local-doctor}.sh; do bash -n "$file"; done
 # 不需要特权或联网即可核对代理、限流、缓存与独立部署边界。
 bash deploy/distribution.sh render | ruby -ryaml -e '
   client = YAML.load(STDIN.read)
@@ -39,7 +39,7 @@ fi
 # 隔离的打包样例，避免读取开发机凭据或依赖预先构建的沙箱镜像。
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp"/{deploy,.state,target/debug}
+mkdir -p "$tmp"/{deploy,.state,target/debug,.cache/desktop}
 cp deploy/{worker-install,worker-pack,distribution}.sh "$tmp/deploy/"
 cd "$tmp"
 if ! command -v flock >/dev/null; then
@@ -48,24 +48,69 @@ if ! command -v flock >/dev/null; then
   chmod +x flock
   export PATH=$PWD:$PATH
 fi
-base=$(printf '%064d' 1)
-mkdir -p ".cache/images/$base/bin" ".cache/oci/$base"
+unset OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DRAGONFLY_PROXY OPENSANDBOX_REMOTE_WORKER
+unset OPENSANDBOX_ARTIFACT_BUCKET OPENSANDBOX_LINK_MBPS OPENSANDBOX_DISTRIBUTION_ZONE
+export OPENSANDBOX_STATE=$PWD/.state OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:19000
+export OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=$PWD/private.pem OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/public.pem
+base=$(printf '%064d' 1) desktop=$(printf '%064d' 2)
 echo "$base" >.cache/image
-echo '{}' >".cache/oci/$base/index.json"
-for exec_file in .cache/runsc target/debug/opensandbox ".cache/images/$base/bin/opensandbox-guest"; do
-  touch "$exec_file"
-  chmod +x "$exec_file"
-done
-for key in pg-user redis-token session.key worker.key; do echo fixture >".state/$key"; done
-unset OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_DRAGONFLY_PROXY OPENSANDBOX_DISTRIBUTION_DIR
-export OPENSANDBOX_STATE="$PWD/.state"
-bash deploy/worker-pack.sh >default.tgz
-[[ -z $(tar xOf default.tgz .state/artifacts.env) ]]
+echo "$desktop" >".cache/desktop/$base"
+touch .cache/runsc target/debug/opensandbox
+chmod +x .cache/runsc target/debug/opensandbox
+for key in pg-user redis-token session.key worker.key artifact-access artifact-secret admin.key; do echo fixture >".state/$key"; done
+if bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
+[[ ! -e private.pem && ! -e public.pem ]]
+
+# 模拟内核探针。本地检查没有 NBD 和 dm-clone 也必须成功，按需模式则必须拒绝。
+echo 'MOCK kernel devices, filesystems and dmsetup targets'
+mkdir tools
+printf '%s\n' erofs overlay >filesystems
+sed -e 's@/dev/mapper/control@/dev/null@g;s@/dev/loop-control@/dev/null@g;s@/proc/filesystems@filesystems@g' deploy/distribution.sh >deploy/probe.sh
+for tool in mkcomposefs mkfs.erofs losetup veritysetup mount umount nbd-client nbdkit; do ln -s /usr/bin/false "tools/$tool"; done
+printf '%s\n' '#!/bin/sh' 'echo verity' >tools/dmsetup
+chmod +x tools/dmsetup
+export PATH="$PWD/tools:$PATH"
+bash deploy/probe.sh check
+if OPENSANDBOX_DISTRIBUTION_MODE=lazy bash deploy/probe.sh check 2>/dev/null; then exit 1; fi
+if OPENSANDBOX_DISTRIBUTION_MODE=invalid bash deploy/probe.sh check 2>/dev/null; then exit 1; fi
 if ! openssl genpkey -algorithm ed25519 >private.pem 2>/dev/null; then
-  echo 'MOCK PEM format with EC (Ed25519 unavailable)'
+  echo 'SKIP Ed25519 trust setup (unsupported OpenSSL), MOCK PEM with EC'
   openssl ecparam -name prime256v1 -genkey -noout >private.pem
+  openssl pkey -in private.pem -pubout >public.pem
+else
+  rm private.pem
+  if OPENSANDBOX_REMOTE_WORKER=1 bash deploy/probe.sh init 2>/dev/null; then exit 1; fi
+  [[ ! -e private.pem && ! -e public.pem ]]
+  bash deploy/probe.sh init
+  cp public.pem original.pem
+  bash deploy/probe.sh init
+  cmp original.pem public.pem
+  openssl pkey -in private.pem -pubout | cmp - public.pem
+  mv private.pem backup.pem
+  if bash deploy/probe.sh init 2>/dev/null; then exit 1; fi
+  OPENSANDBOX_REMOTE_WORKER=1 bash deploy/probe.sh init
+  mkdir -p .state/distribution/scoped
+  if OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/missing.pem bash deploy/probe.sh init 2>/dev/null; then exit 1; fi
+  [[ ! -e private.pem ]]
+  mv backup.pem private.pem
+  openssl genpkey -algorithm ed25519 | openssl pkey -pubout >other.pem
+  if OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/other.pem bash deploy/probe.sh init >/dev/null 2>&1; then exit 1; fi
 fi
-openssl pkey -in private.pem -pubout >public.pem
+
+# 空盘在线接入仅携带基础与桌面摘要和验签公钥。源机不需要完整解包目录。
+bash deploy/worker-pack.sh >default.tgz
+tar xOf default.tgz .state/artifacts.env >actual
+grep -Fxq OPENSANDBOX_DISTRIBUTION_MODE=lazy actual
+grep -Fxq OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution actual
+grep -Fxq OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/opt/opensandbox-worker/.state/distribution.pub actual
+grep -Fxq OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:39000 actual
+tar tzf default.tgz >inventory
+grep -Fxq deploy/distribution.sh inventory
+grep -Fxq ".cache/desktop/$base" inventory
+if grep -Eq '^scoped/|^\.cache/(oci|images)|private.pem|admin.key|distribution.key' inventory; then exit 1; fi
+OPENSANDBOX_DISTRIBUTION_MODE=local bash deploy/worker-pack.sh >local.tgz
+tar xOf local.tgz .state/artifacts.env | grep -Fxq OPENSANDBOX_DISTRIBUTION_MODE=local
+if OPENSANDBOX_DISTRIBUTION_MODE=$'local\nX=1' bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
 cat public.pem private.pem >mixed.pem
 export OPENSANDBOX_DISTRIBUTION_DIR=/test OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/mixed.pem
 export OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001
@@ -78,7 +123,7 @@ if grep -q SIGNING_KEY actual; then exit 1; fi
 if OPENSANDBOX_DRAGONFLY_PROXY=http://example.org bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
 grep -qx OPENSANDBOX_LINK_MBPS=2500 actual
 grep -qx OPENSANDBOX_DISTRIBUTION_ZONE=zone-a actual
-grep -Fxq 'EnvironmentFile=-/opt/opensandbox-worker/.state/artifacts.env' deploy/worker-install.sh
+grep -Fxq 'EnvironmentFile=/opt/opensandbox-worker/.state/artifacts.env' deploy/worker-install.sh
 for bad in 0 -1 1.5 1000001 invalid; do
   if OPENSANDBOX_LINK_MBPS=$bad bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
 done
@@ -87,3 +132,38 @@ unset OPENSANDBOX_LINK_MBPS OPENSANDBOX_DISTRIBUTION_ZONE
 bash deploy/worker-pack.sh >defaults.tgz
 tar xOf defaults.tgz .state/artifacts.env >actual
 if grep -Eq 'OPENSANDBOX_(LINK_MBPS|DISTRIBUTION_ZONE)=' actual; then exit 1; fi
+
+# 无源站时只归档公开的已验证对象。签名算法和内核挂载另由 Linux 集成测试验收。
+echo 'MOCK distribution verify-packs responses (offline packaging)'
+unset OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_DRAGONFLY_PROXY OPENSANDBOX_DISTRIBUTION_DIR
+if OPENSANDBOX_DISTRIBUTION_MODE=lazy bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
+cat >target/debug/opensandbox <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == distribution && $2 == verify-packs && $3 == public ]]
+jq -e '.manifest' "$OPENSANDBOX_STATE/distribution/scoped/public/manifests/$4.json"
+MOCK
+root=.state/distribution/scoped/public
+mkdir -p "$root"/{manifests,metadata,packs,verity,devices} .state/distribution/scoped/private
+pack=$(printf '%064d' 3) tree=$(printf '%064d' 4)
+for image in "$base" "$desktop"; do
+  printf '{"manifest":{"metadata":"%s","packs":[{"id":"%s","verity":"%s"}]}}\n' "$image" "$pack" "$tree" >"$root/manifests/$image.json"
+  echo fixture >"$root/metadata/$image.cfs"
+done
+echo fixture >"$root/verity/$tree.verity"
+touch "$root/devices/secret" "$root/packs/unrelated.erofs" .state/distribution/scoped/private/secret
+if bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
+echo fixture >"$root/packs/$pack.erofs"
+bash deploy/worker-pack.sh --check
+bash deploy/worker-pack.sh >offline.tgz
+tar xOf offline.tgz .state/artifacts.env >actual
+grep -Fxq OPENSANDBOX_DISTRIBUTION_MODE=local actual
+tar tzf offline.tgz >inventory
+for image in "$base" "$desktop"; do
+  grep -Fxq "scoped/public/manifests/$image.json" inventory
+  grep -Fxq "scoped/public/metadata/$image.cfs" inventory
+done
+[[ $(grep -Fxc "scoped/public/packs/$pack.erofs" inventory) == 1 ]]
+grep -Fxq "scoped/public/verity/$tree.verity" inventory
+if grep -Eq 'secret|artifact-access|unrelated|^\.cache/(oci|images)|private.pem|admin.key|distribution.key' inventory; then exit 1; fi
+echo 'PASS 本机与按需加载、信任根、远端验签配置和离线包范围'

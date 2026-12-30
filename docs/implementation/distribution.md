@@ -1,14 +1,14 @@
 # How a sandbox reads a shared image
 
-[Enable image distribution](../distribution.md) · [Worker image loading options](../lazy.md) · [简体中文](distribution.zh-CN.md)
+[Manage image distribution](../distribution.md) · [Worker image loading options](../lazy.md) · [简体中文](distribution.zh-CN.md)
 
 ## Files, packs and blocks
 
 Template A contains a 1 GiB read-only model at `/models/base.bin`. Template B moves it to `/opt/base.bin`, changes its owner and edits a few lines of Python. An agent using B runs `python --version` first and opens the model later.
 
-With signed v2 distribution enabled, **B can reuse the model’s bytes while keeping its own path, owner and permissions**. This requires a matching file in a verified pack on the same publisher and in the same sharing scope. A cold worker can start Python before the model finishes downloading. Sharing disk contents and sharing memory pages have different requirements.
+**B can reuse the model’s bytes while keeping its own path, owner and permissions**. This requires a matching file in a verified pack on the same publisher and in the same sharing scope. In `lazy` mode a cold worker can start Python before the model finishes downloading. Sharing disk contents and sharing memory pages have different requirements.
 
-The [scope](../../src/distribution.rs) for a private template is the SHA-256 of the workspace ID. Operator-approved public images use the separate `public` scope. The service checks access before preparing the image. Knowing a digest or a scope string grants no permission. Standard OCI packaging remains available for each image independently.
+The [scope](../../src/distribution.rs) for a private template is the SHA-256 of the workspace ID. Operator-approved public images use the separate `public` scope. The service checks access before preparing the image. Knowing a digest or a scope string grants no permission.
 
 | Unit | Identity | What it means for the example |
 | --- | --- | --- |
@@ -19,25 +19,25 @@ The [scope](../../src/distribution.rs) for a private template is the SHA-256 of 
 
 ### What changes when you publish B
 
-1. The [builder](../../src/builds/image.rs) verifies the OCI image and unpacks it with umoci. The [file scanner](../../src/distribution/build.rs) records paths, types, permissions, owners and content references. It records directories and symbolic links separately and never follows image symlinks into host files.
-2. The publisher uses mkcomposefs to build B’s metadata image. The new path points to the original model digest. The publisher looks for verifiable packs and indexes in the same scope. If the local pack, content index and verification tree are intact, it can leave the model out of the new pack and store only the new file contents there. Scanning and hashing still cost time. The savings come from avoiding redundant packing, storage and transfers.
+1. The [builder](../../src/builds/image.rs) verifies the OCI input and unpacks it into a temporary directory with `umoci`. The [file scanner](../../src/distribution/build.rs) records paths, types, permissions, owners and content references. It records directories and symbolic links separately and never follows image symlinks into host files.
+2. The publisher uses mkcomposefs to build B’s metadata image. The new path points to the original model digest. If the original pack and hash tree are still valid in the same scope, only new files need a new pack. On a replacement publisher, the builder can reconstruct missing file indexes from fully cached, mounted EROFS packs referenced by a signed manifest. Scanning and hashing still cost time. The savings come from avoiding redundant packing, storage and transfers.
 3. The [publisher](../../src/distribution/trust.rs) signs a v2 manifest with Ed25519. When object storage is configured, it uploads missing metadata, packs and verification trees before publishing the manifest. The signature binds the scope, runtime image digest, metadata digest, pack lengths and digests, tree digests and root hashes. Workers verify it with an independently configured public key.
 
 Suppose the original pack holds both the model and A’s old code. B still references the whole pack, although its directory tree points only to the new code. After a full download the old bytes still occupy disk. Keep data from different authorization scopes in separate packs. The builder targets 2 GiB per pack, allowing one larger file in a pack of its own. If a version would exceed 256 packs it keeps the packs that save the most bytes and regroups smaller matches. Changing even one byte of the model creates a new file digest. The publisher packs the entire changed file unless the new digest already exists. This is why small edits to one large archive can still be costly.
 
 ## How the worker selects B
 
-The [runtime](../../src/distribution.rs) checks local manifests for the workspace and then `public`. If neither exists locally, it looks up the workspace manifest and then the public one in configured object storage. A missing index can mean this digest has no signed publication. A bad signature, a scope mismatch or a failed origin request stops preparation. See [worker image loading](../lazy.md) for the fallback conditions.
+The [runtime](../../src/distribution.rs) checks local manifests for the workspace and then `public`. If neither exists locally, it looks up the workspace manifest and then the public one in configured object storage. If neither scope has a signed image, preparation fails. A bad signature, unexpected scope or origin error also stops preparation. Older images require [migration](../distribution.md#upgrade-an-existing-pool).
 
-A separately approved [application package](../../src/oci.rs) mounts at `/app` and optionally `/deps`. Its [signed view](../../src/oci/views.rs) binds the workspace, manifest and ordered directory descriptions. Without that view, the [worker](../../src/oci/distribution.rs) uses a verified complete replica keyed by workspace and manifest. A missing replica is rebuilt from the approved archive in PostgreSQL or object storage. Only an existing session being resumed can read a verified legacy local cache when its new replica is absent.
+A separately approved [application package](../../src/oci.rs) mounts at `/app` and optionally `/deps`. Its [signed view](../../src/oci/views.rs) binds the workspace, manifest and ordered directory descriptions. The [worker](../../src/oci/distribution.rs) requires this view even on resume. Revoking approval blocks new starts, clones and preheating. A session already delivered retains its descriptor for resume. Sessions with a separate application mount do not support cross-worker checkpoint migration. Only the publisher can convert an approved legacy archive into a signed view.
 
 ## Reading the model in B
 
 | Event | What happens on the host |
 | --- | --- |
 | Resolve the path | The worker mounts the ComposeFS metadata image as EROFS. OverlayFS gets names and attributes from that layer and resolves content by digest in data-only layers. |
-| Start the interpreter | The worker fetches the interpreter, libraries and other startup data as needed. Looking up the model’s size does not read the whole file. Metadata, verification trees and read-ahead still cost bandwidth. |
-| Read model bytes | On a host page-cache miss, EROFS maps the file offset to blocks in a pack. dm-verity checks the result. Below it, dm-clone uses a bitmap to choose the local destination or the read-only NBD source. |
+| Start the interpreter | In `lazy` mode the worker fetches the interpreter, libraries and other startup data as needed. Looking up the model’s size does not read the whole file. Metadata, verification trees and read-ahead still cost bandwidth. |
+| Read model bytes | On a host page-cache miss, EROFS maps the file offset to blocks in a pack. dm-verity checks the result. `local` reads the requested blocks from a complete pack on disk. In `lazy` mode dm-clone uses a bitmap to select local data or a read-only NBD source. |
 | Write to `/home/user` | The sandbox writes to its own work disk. The read-only root and packs stay unchanged. Mounted volumes retain their own access rules. |
 
 [ComposeFS](https://github.com/containers/composefs) defines how to encode path attributes and external data references in a filesystem image. Linux [OverlayFS](https://docs.kernel.org/filesystems/overlayfs.html) resolves those references. In a mount option such as `lowerdir=meta::pack0::pack1`, the double colons introduce data-only layers. A directory listing inside the sandbox does not expose the digest-named files in a pack.
@@ -46,7 +46,9 @@ Two sandboxes reading the same underlying read-only file on one worker can reuse
 
 ## Where missing blocks come from
 
-The host [transfer service](../../src/distribution/transport/fetch.rs) handles range requests. Different windows can come from different sources concurrently. For a single window the worker tries eligible sources in order.
+In `local` mode the worker can fetch a missing pack directly from the configured origin. Before mounting, it verifies the full pack against the signed length and digest. This path skips peer downloads, NBD and dm-clone.
+
+In `lazy` mode the host [transfer service](../../src/distribution/transport/fetch.rs) handles range requests. Different windows can come from different sources concurrently. For a single window the worker tries eligible sources in order.
 
 1. Try available local data. When peer delivery is enabled, rotate among authorized workers with complete copies according to the window offset. A serving worker can read directly from its verified local pack.
 2. Public packs can also use the local Dragonfly proxy to retrieve pieces from peers or seeds. Private packs skip the proxy cache. Work disks, volumes, credentials, snapshots, checkpoints and process memory stay outside this path. See [session recovery](runtime.md) for their lifetimes.
@@ -56,7 +58,7 @@ Peers communicate over a dedicated WireGuard network. [Direct requests](../../sr
 
 ## When can you disconnect the image source?
 
-[dm-clone](https://docs.kernel.org/admin-guide/device-mapper/dm-clone.html) can read regions before they have been copied locally. A foreground read might leave only cached pages. **A successful read does not prove the region is durable.** The [device manager](../../src/distribution/devices.rs) disables automatic kernel hydration. The worker copies aligned windows within its resource budget and records progress. If all sources disappear before a region is copied, a later read can fail after page eviction.
+In `lazy` mode [dm-clone](https://docs.kernel.org/admin-guide/device-mapper/dm-clone.html) can read regions before they have been copied locally. A foreground read might leave only cached pages. **A successful read does not prove the region is durable.** The [device manager](../../src/distribution/devices.rs) disables automatic kernel hydration. The worker copies aligned windows within its resource budget and records progress. If all sources disappear before a region is copied, a later read can fail after page eviction.
 
 A fully copied pack still needs a final digest check. Progress can stay 4096 bytes short during verification. Once the check passes, the worker switches the underlying mapping to the local disk, keeps the verification device and mount in place, disconnects the read-only source and publishes a hard link to the local pack. Dragonfly’s temporary pieces may occupy extra disk until its separate garbage collection runs.
 
@@ -81,6 +83,6 @@ set -o pipefail
   '
 ```
 
-If A uses pack P and B references P plus a new 8 MiB pack Q, expect `sharedPacks=1`, `newPacks=1` and `newPackBytes=8388608`. This measures the change in referenced pack bytes. It excludes the OCI layouts, metadata, verification trees and proxy storage. Actual download volume can be smaller if another template already cached Q. The `distribution status` command lists local manifests. Use the admin API for background progress.
+If A uses pack P and B references P plus a new 8 MiB pack Q, expect `sharedPacks=1`, `newPacks=1` and `newPackBytes=8388608`. This measures the change in referenced pack bytes. It excludes build inputs, metadata, verification trees and proxy storage. Actual download volume can be smaller if another template already cached Q. The `distribution status` command lists local manifests. Use the admin API for background progress.
 
 [Reproduce the measurements](../../tests/distribution/README.md) · [v2.0.0 samples](../benchmarks/distribution-v2.0.0.json) · [Manage caching and bandwidth](../distribution.md)

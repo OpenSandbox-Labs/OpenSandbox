@@ -20,12 +20,12 @@ A coding agent may spend seconds running tests and minutes waiting for a review.
 
 ## Features
 
-- **[Read-only image sharing](docs/implementation/distribution.md).** With [signed distribution](docs/distribution.md), templates in the same sharing scope can reuse identical files, even at different paths. Workers fetch missing blocks from local storage, eligible peers or S3.
+- **[Read-only image sharing](docs/implementation/distribution.md).** On the main branch, every template uses [signed distribution](docs/distribution.md). Templates in one workspace can share identical files even at different paths. Public templates share files in a separate scope.
 - **First command.** [Create and execute in one request](docs/diagnostics.md) with a bounded command and inspect its exit status.
-- **[Image loading](docs/lazy.md) and startup.** The default loader unpacks a complete OCI image per digest. Refill warm pools from recent demand and inspect [startup stages](docs/diagnostics.md).
+- **[Image loading](docs/lazy.md) and startup.** Single-host workers mount complete local packs. Remote workers with object storage fetch missing blocks on demand by default. Workers refill warm pools based on recent demand. Inspect [startup stages](docs/diagnostics.md) in the console.
 - **Parallel branches.** Use E2B `fork()` to branch from the same execution point, handle per-branch failures and trace ancestry. [Benchmark startup and cloning](docs/benchmarks.md).
 - **Shared template data.** Map read-only assets across local sandboxes and Fork branches. Use a private window for edits. [Python example and memory measurements](docs/benchmarks.md#sharing-template-memory-on-one-worker).
-- **Reproducible environments.** Build [OCI templates](docs/template-builds.md) from Dockerfiles or [import Docker images](docs/docker-images.md). Imports are enabled by default. Subject to workspace policy, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
+- **Reproducible environments.** Build [templates from Dockerfiles](docs/template-builds.md), [import Docker images](docs/docker-images.md) or supply an [OCI layout](docs/templates.md#direct-import). Imports are enabled by default. Subject to workspace policy, workspace owners and clients with unrestricted workspace keys can import compatible images. OpenSandbox pins each tag to a digest, runs your initialization command and checks readiness before publishing the template.
 - **[Persistent volumes](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/volumes.html).** Each sandbox writes to its own work disk. Mount a volume to keep files beyond the life of a sandbox. Image sharing leaves these writes untouched.
 - **Elastic sessions.** Workers adjust CPU and memory within configured limits. Freeze processes for short waits or save an encrypted checkpoint of memory and workspace files for longer pauses.
 - **Memory pressure protection.** Set CPU, memory and disk overcommit per pool. [Move idle sandboxes](docs/pressure-management.md) to a compatible worker before a node runs out of memory. Checkpoint and restore keep the sandbox ID, process state and work disk, with a brief interruption.
@@ -46,6 +46,8 @@ cargo add opensandbox-sdk
 The [native Git API (v1.3.0)](sdk/README.md) runs Git inside the sandbox. The E2B example below installs the official E2B SDK separately.
 
 ## Install in one command
+
+The command below installs the published **v2.0.0**, where signed distribution is opt-in. For the main branch, [build from source](docs/compose.md) and [migrate existing images](docs/distribution.md#upgrade-an-existing-pool) before using old templates.
 
 Use a dedicated Ubuntu 24.04 x86-64 server with systemd, cgroup v2, 4 CPU cores, 8 GiB RAM and 40 GiB free disk. The installer starts Docker Compose services and a host gVisor worker.
 
@@ -88,7 +90,7 @@ Try the [pause and reconnect example](tests/quickstart.mjs) to verify that files
 
 <img src="docs/diagrams/overview.svg" alt="OpenSandbox runtime architecture" width="900">
 
-The Rust control plane schedules sessions across workers. Each worker runs gVisor sandboxes with a read-only root and a private workspace. The default work disk uses tmpfs, so export important files before deleting a sandbox. Recovery on another eligible worker in the same pool requires shared checkpoints and recovery keys.
+The Rust control plane schedules sessions across workers. Each worker runs gVisor sandboxes with a read-only root and a private workspace. On the main branch, ComposeFS maps paths to EROFS packs and dm-verity checks blocks on read. The default work disk uses tmpfs, so export important files before deleting a sandbox. Recovery on another eligible worker in the same pool requires shared checkpoints and recovery keys.
 
 ## Startup benchmarks
 

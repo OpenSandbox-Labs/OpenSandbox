@@ -20,12 +20,12 @@ mkdir -m 700 "$OPENSANDBOX_STATE" "$base/.cache"
 for key in pg-user redis-token; do install -m 0600 "$deps/$key" "$OPENSANDBOX_STATE/$key"; done
 for key in session.key worker.key admin.key demo.key other.key; do openssl rand -hex 32 > "$OPENSANDBOX_STATE/$key"; done
 ln -s "$home/.cache/runsc" "$base/.cache/runsc"
-mkdir "$base/.cache/images"
 cp .cache/image "$base/.cache/image"
 image=$(<.cache/image)
 [[ $image =~ ^[a-f0-9]{64}$ ]]
-# OCI 根目录不可经过软链接。复用镜像的只读文件，测试目录拥有独立的目录树。
-rsync -a --link-dest="$home/.cache/images/$image" ".cache/images/$image/" "$base/.cache/images/$image/"
+# 仅复用已验签的公共只读视图，工作盘和故障注入使用独立目录。
+export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-$deps/distribution}"
+"$bin" distribution mount public "$image" >/dev/null
 worker() { (cd "$base" && "$bin" "$@" 8>&-); }
 second() { OPENSANDBOX_PORT=$OPENSANDBOX_SECOND_PORT "$bin" "$@" 8>&-; }
 cleanup() {

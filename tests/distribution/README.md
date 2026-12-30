@@ -6,7 +6,9 @@ Run these disruptive tests only in a disposable cluster. They can drop a node's 
 
 ## Before starting
 
-- Use an Ubuntu 24.04 x86-64 publisher, three separate gVisor Workers, one pool and a private network. Follow the operator guide, install the test dependencies with `npm ci --prefix tests`, and run the commands below as root in the service directory. The publisher also needs Node.js 22+, jq, umoci, mkcomposefs and the same OCI base as the Workers. Allow at least 40 GiB of free space on each host.
+- Use an Ubuntu 24.04 x86-64 publisher, three separate gVisor Workers, one pool and a private network. Follow the operator guide, install the test dependencies with `npm ci --prefix tests`, and run the commands below as root in the service directory. The publisher also needs Node.js 22+, jq, umoci, mkcomposefs and the OCI layout for the signed base under `.cache/oci/`. Allow at least 40 GiB of free space on each host.
+- For cold starts, peer transfers and recovery, configure **all three Workers** with `OPENSANDBOX_DISTRIBUTION_MODE=lazy` before installing and starting them. On each worker load the service environment and run `bash deploy/distribution.sh check` to verify NBD and dm-clone. Keep the signing key on the publisher. Enrolled workers receive only the verification public key.
+- Run the scripts with the test service’s absolute `OPENSANDBOX_STATE` and `OPENSANDBOX_DISTRIBUTION_DIR` on each host. Export the cache path explicitly even when the service uses its default. Configure the same test bucket on the publisher and workers.
 - Use a fresh `opensandbox_test_` namespace with a 12-character lowercase hex suffix, the API and state directory expected by [runtime.mjs](../runtime.mjs), and test accounts demo, other, admin and viewer. Require different workspaces for demo and other. Verify identity before loading any test credentials. Use dedicated worker IDs A, B and C in the shell variables below.
 - Build the Linux binary and run `cargo test --locked --bin opensandbox distribution::` and `cargo test --locked --test distribution-control`. Then run `cargo test --locked --bin opensandbox distribution::build::tests -- --ignored --nocapture` on a privileged test host. The last command uses Linux mounts and builds 100 related templates.
 - No daemon cache is required for the first two tests below. Confirm all three Workers have mounted the signed public base, the P2P policy and uploads are on, and the admin view lists no other sandboxes.
@@ -49,7 +51,7 @@ Use a fresh 64 MiB addition for the temporary storage check. On the publisher ru
 
 ## Measure a cold Worker
 
-Disable **new sandbox placement** on A and B by setting their active limit to zero, leaving both ready to serve data. Only C accepts sessions. Allow 105 active sessions, 30 requested CPU cores, 14,000 MiB memory, 6,200 MiB of workspace capacity and 128 concurrent requests in this test workspace. C must retain a separate, usable bootstrap image for its own health checks. Verify that the large digest has no conventional unpacked copy on C. The complete distribution cache on C is disposable.
+Disable **new sandbox placement** on A and B by setting their active limit to zero, leaving both ready to serve data. Only C accepts sessions. Allow 105 active sessions, 30 requested CPU cores, 14,000 MiB memory, 6,200 MiB of workspace capacity and 128 concurrent requests in this test workspace. C must retain a separate, usable bootstrap image for its own health checks. The empty-cache trial clears the entire distribution cache on C before each round. Use a disposable node.
 
 ```bash
 export OPENSANDBOX_RX_COUNTER="$RX_HOOK"

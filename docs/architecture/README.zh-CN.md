@@ -56,7 +56,7 @@ sequenceDiagram
 
 [执行引擎](../../src/engine.rs)清空子进程环境，调用指定的 gVisor `runsc`，通过 `--platform=systrap` 运行客体，无需 KVM。引擎设置 `--directfs=false` 和 `--gofer-network-namespace=new`，让文件系统代理在独立网络命名空间中运行。如果运行时缺失，操作直接失败，宿主机不会代为执行客体命令。
 
-启用[签名镜像分发](../distribution.zh-CN.md)后，具备挂载能力的 Worker 可按需读取已签名的镜像。ComposeFS 元数据记录路径、属性和文件内容的对应关系。同一工作区范围内的模板，或同属管理员指定的 `public` 范围的模板，可以复用只读 EROFS 包中内容相同的文件。每个沙箱写入自己的工作盘。卷、快照和检查点各有独立的存储与访问规则。
+Worker 统一[验证签名清单](../distribution.zh-CN.md)，挂载只读根，读取数据块时由 dm-verity 校验。ComposeFS 元数据记录路径、属性和文件内容的对应关系。同一工作区范围内的模板，或同属管理员指定的 `public` 范围的模板，可以复用只读 EROFS 包中内容相同的文件。每个沙箱写入自己的工作盘。卷、快照和检查点各有独立的存储与访问规则。
 
 ## 弹性容量与恢复
 

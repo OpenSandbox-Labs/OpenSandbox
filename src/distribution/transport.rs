@@ -106,7 +106,7 @@ struct Server {
     foreground_bytes: Arc<Semaphore>,
     background_bytes: Arc<Semaphore>,
     store: Store,
-    auth: String,
+    auth: Option<String>,
     entries: Mutex<HashMap<String, Entry>>,
     local: Semaphore,
     remote: Semaphore,
@@ -280,19 +280,40 @@ pub(super) fn stats() -> Value {
     *last = (Instant::now(), u, d);
     data
 }
-// 先取签名树以便独立校验任何来源。并发有界、按偏移顺序入哈希，不在内存拼出整棵树。
-pub(super) fn fetch_tree(key: &str, path: &std::path::Path, sha: &str, size: u64) -> Result<()> {
+pub(super) fn require_origin() -> Result<()> {
+    ensure!(crate::artifact::enabled(), "缺少内容包且未配置源站");
+    if let Some(s) = SERVER.get() {
+        ensure!(s.policy()["originFallback"] != false, "已禁止内容包回源");
+    }
+    Ok(())
+}
+// 大校验树和完整内容包共用回源预算。只保留有限窗口，按偏移顺序校验整个签名对象。
+pub(super) fn fetch_object(
+    key: &str,
+    path: &std::path::Path,
+    sha: &str,
+    size: u64,
+) -> Result<Metadata> {
     use futures_util::{StreamExt, stream};
     use sha2::{Digest, Sha256};
     use std::io::Write;
     const SLICE: u64 = 2 << 20;
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("缺少树目录")?)?;
+    let pack = key.ends_with(".erofs");
+    let dir = path.parent().context("缺少分发目录")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    if pack {
+        // 先按签名包长预留磁盘，失败时临时文件自动归还空间。
+        rustix::fs::fallocate(tmp.as_file(), rustix::fs::FallocateFlags::empty(), 0, size)?;
+    }
     let mut hash = Sha256::new();
     crate::artifact::wait(async {
         let mut reads = stream::iter((0..size).step_by(SLICE as usize))
             .map(|start| async move {
-                let end = (start + SLICE).min(size) - 1;
+                let end = start.saturating_add(SLICE).min(size) - 1;
                 let _lease = if let Some(s) = SERVER.get() {
+                    if pack {
+                        require_origin()?;
+                    }
                     Some(control::origin_lease(&s.store, end - start + 1).await?)
                 } else {
                     None
@@ -301,7 +322,13 @@ pub(super) fn fetch_tree(key: &str, path: &std::path::Path, sha: &str, size: u64
                     crate::artifact::read_range(key, start, end)?.timeout(Duration::from_secs(15));
                 let bytes = fetch::receive(req, start, end, size).await?;
                 if let Some(s) = SERVER.get() {
-                    s.stats.tree_bytes.fetch_add(bytes.len() as u64, Relaxed);
+                    let n = bytes.len() as u64;
+                    if pack {
+                        s.stats.origin.fetch_add(n, Relaxed);
+                        s.stats.download.fetch_add(n, Relaxed);
+                    } else {
+                        s.stats.tree_bytes.fetch_add(n, Relaxed);
+                    }
                 }
                 Ok::<_, anyhow::Error>(bytes)
             })
@@ -313,13 +340,21 @@ pub(super) fn fetch_tree(key: &str, path: &std::path::Path, sha: &str, size: u64
         }
         Ok(())
     })?;
-    ensure!(hex::encode(hash.finalize()) == sha, "分发校验树摘要错误");
+    ensure!(hex::encode(hash.finalize()) == sha, "分发对象摘要错误");
     tmp.as_file().sync_all()?;
-    tmp.persist(path)?;
-    Ok(())
+    let meta = tmp.as_file().metadata()?;
+    ensure!(meta.len() == size, "分发对象长度错误");
+    tmp.persist_noclobber(path)?;
+    fs::File::open(dir)?.sync_all()?;
+    Ok(meta)
 }
 pub(super) async fn start(store: Store) -> Result<()> {
-    let local = TcpListener::bind(LOCAL).await?;
+    // 整包回源只需要限流和统计，单机无需 NBD 监听端口或认证文件。
+    let local = if super::lazy() {
+        Some(TcpListener::bind(LOCAL).await?)
+    } else {
+        None
+    };
     let client = || {
         reqwest::Client::builder()
             .no_proxy()
@@ -354,7 +389,7 @@ pub(super) async fn start(store: Store) -> Result<()> {
     let now = Instant::now();
     let server = Arc::new(Server {
         store,
-        auth: credential()?,
+        auth: local.is_some().then(credential).transpose()?,
         entries: Mutex::default(),
         foreground_bytes: Arc::new(Semaphore::new(128 << 20)),
         background_bytes: Arc::new(Semaphore::new(128 << 20)),
@@ -395,7 +430,9 @@ pub(super) async fn start(store: Store) -> Result<()> {
             }
         })
     };
-    serve(local, false);
+    if let Some(local) = local {
+        serve(local, false);
+    }
     if let Some((_, listener)) = peer {
         serve(listener, true);
     }
@@ -481,7 +518,8 @@ async fn handle(
         route
     } else if nbd {
         let auth = h.get("authorization").ok_or(Status::FORBIDDEN)?;
-        if !bool::from(s.auth.as_bytes().ct_eq(auth.as_bytes())) {
+        let expected = s.auth.as_ref().ok_or(Status::FORBIDDEN)?;
+        if !bool::from(expected.as_bytes().ct_eq(auth.as_bytes())) {
             return Err(Status::FORBIDDEN);
         }
         &route[4..]

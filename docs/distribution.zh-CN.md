@@ -2,25 +2,25 @@
 
 [技术文档](README.zh-CN.md) · [English](distribution.md)
 
-**v2 签名分发默认关闭。** 多个模板有相同文件，或希望大镜像边读边下载时再开启。小镜像可以沿用[默认 OCI 加载](lazy.zh-CN.md)。E2B 客户端继续用原模板 ID。
+**主干只运行签名镜像，新部署自动启用。** 单机默认用 `local`，挂载前备齐整包。接入 S3 源站的远端 Worker 默认用 `lazy`，按需读缺块。两种[加载模式](lazy.zh-CN.md)校验相同的镜像。E2B 客户端沿用模板 ID。已发布的 v2.0.0 请参阅[该版本的手动启用步骤](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/v2.0.0/docs/distribution.zh-CN.md)。
 
 | 目标 | 最短操作路径 |
 | --- | --- |
-| 单机试用 | [检查宿主机和磁盘](#宿主机与磁盘检查) → [配置发布机](#单机) → [导入一个模板验证](#先用一个模板验证)。沿用内置 MinIO，无需对等网络 |
+| 单机试用 | [检查宿主机和磁盘](#宿主机与磁盘检查) → [检查发布机](#单机) → [导入一个模板验证](#先用一个模板验证)。沿用内置 MinIO，无需对等网络 |
 | 多机用同一镜像 | 先跑通单机，再[共享 S3 源站](#多节点共享-s3-源站)并[接入 Worker](#安装打包的-worker)。需要节点互传时，打包前先配[专用网络](#可选的节点互传) |
-| 已有模板或资源池 | [升级前检查](#升级已有资源池) → [发布已导入的运行镜像](#发布与检查) → [按节点预热](#管理资源池) |
+| 已有模板或资源池 | [升级前检查](#升级已有资源池) → [迁移已有运行镜像](#发布与检查) → [按节点预热](#管理资源池) |
 
-**验证分发**时，在 **镜像分发 → 模板镜像** 核对节点、共享域和摘要。目标 Worker 的[签名镜像挂载](lazy.zh-CN.md#如何判断实际走了哪条路径)应为 `overlay`，新沙箱应能执行命令。`cachedBytes == bytes` 表示缓存已补齐。[没有上报或仍走 OCI？](#故障定位)
+**验证分发**时，在 **镜像分发 → 模板镜像** 核对节点、共享域和摘要。目标 Worker 的[签名镜像挂载](lazy.zh-CN.md#如何判断实际走了哪条路径)应为 `overlay`，新沙箱应能执行命令。`cachedBytes == bytes` 表示缓存已补齐。[排查上报或挂载失败](#故障定位)
 
 ## 选择部署方式
 
-先按[快速入门](quickstart.zh-CN.md)安装，在专用 Ubuntu 24.04 x86-64 主机确认本机 Worker 和 API 的 `/readyz` 都正常。全程使用同一 v2 版本。变更内核模块或重启 Worker 前先排空任务。下方主机命令在 root 终端执行。
+全池使用同一构建版本。体验主干请在专用 Ubuntu 24.04 x86-64 主机上[从源码构建](compose.zh-CN.md)。变更内核模块、切换模式或重启 Worker 前先排空任务。下方主机命令在 root 终端执行。
 
 ### 宿主机与磁盘检查
 
-- 首次读取前要**预留磁盘空间**。每个去重后的缺失包按完整包长计算，每个克隆位图另需 16 MiB。两个 1 GiB 的包至少预留 2 GiB 加 32 MiB。另计校验树、元数据、日志、守护进程缓存和工作盘。发布机还要容纳完整 OCI 布局、临时解包和生成包。
+- **预留磁盘空间**。每个去重后的缺失包按完整包长计算。`lazy` 模式下，每个克隆位图另需 16 MiB。另计校验树、元数据、日志、守护进程缓存和工作盘。发布机还需容纳构建输入和临时解包。
 - **创建缓存目录**时，选择支持 `fallocate`、硬链接和直接 I/O 的本地文件系统。目录归 Worker 用户所有，权限 `0700`。绝对路径不能含逗号、冒号、反斜杠或换行。
-- **安装内核模块和工具**需要访问 apt，缺少 `mkcomposefs` 时会下载 ComposeFS 源码。脚本配置 NBD（256 个设备、`max_part=0`）、loop、dm-clone、dm-verity、EROFS 和 OverlayFS。`check` 会检查模块、工具和 nbdkit 的 curl 插件。OverlayFS 纯数据下层、`metacopy` 和 `redirect_dir` 还需通过真实挂载验证。
+- **检查内核支持**。两种模式均需 loop、dm-verity、EROFS 和 OverlayFS。用真实挂载验证纯数据下层、`metacopy` 和 `redirect_dir`。只有 `lazy` 需要 NBD（256 个设备、`max_part=0`）、dm-clone、nbd-client 和带 curl 插件的 nbdkit。安装需访问 apt，发布机缺少 `mkcomposefs` 时还会下载 ComposeFS 源码。
 
 <details>
 <summary>使用 Dragonfly 时如何估算临时空间</summary>
@@ -36,29 +36,14 @@ du -sh /var/lib/opensandbox/distribution/scoped "$volume"
 
 ### 单机
 
-**1. 只在发布机安装签名工具。** 发行版先进入 `/opt/opensandbox/current`，源码构建进入仓库根目录。`publisher` 在 `/etc/opensandbox` 创建 Ed25519 密钥对。私钥 `distribution.key` 权限为 `0600`，只保留在发布机并安全备份。启用分发后，默认路径下存在私钥就会启用签名。验签节点禁止执行 `publisher`。
+安装器在发布机准备工具和 Ed25519 密钥对。请安全备份 `/etc/opensandbox/distribution.key`，权限设为 `0600`，仅发布机保留私钥，Worker 只接收 `distribution.pub`。若只剩公钥，需恢复原私钥。
+
+需要覆盖默认值时，在[主机配置](configuration/host.zh-CN.md)中设置 `OPENSANDBOX_DISTRIBUTION_MODE` 和 `OPENSANDBOX_DISTRIBUTION_DIR`。源码默认目录为 `$OPENSANDBOX_STATE/distribution`，发行包为 `/var/lib/opensandbox/distribution`。以下检查先[加载发布机环境](#发布与检查)。已有源码发布机缺工具时，先在该环境中执行 `bash deploy/distribution.sh publisher`。
 
 ```bash
 uname -r
-df -h /var/lib
-bash deploy/distribution.sh publisher
 bash deploy/distribution.sh check
-df -h /var/lib/opensandbox/distribution
-```
-
-**2. 设置发布机 Worker。** 发行版编辑 `/etc/opensandbox/opensandbox.env`，更新下面三行，保留其他配置。源码部署要给[宿主机 Worker](configuration/host.zh-CN.md) 传入相同的变量。
-
-```ini
-OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution
-OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/etc/opensandbox/distribution.pub
-OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=/etc/opensandbox/distribution.key
-```
-
-**3. 重启并检查上报。** 以下命令用于发行版默认端口。确认 **镜像分发 → 节点缓存** 有新上报，再[验证一个模板](#先用一个模板验证)。
-
-```bash
-systemctl restart opensandbox-compose-worker.service
-systemctl is-active opensandbox-compose-worker.service
+df -h "${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:?}/distribution}"
 curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:18790/readyz
 curl -fsS http://127.0.0.1:18789/readyz
 ```
@@ -74,13 +59,13 @@ curl -fsS http://127.0.0.1:18789/readyz
 | --- | --- |
 | 发布机与 Worker | `OPENSANDBOX_ARTIFACT_ENDPOINT` 填不含桶路径的 HTTPS 根地址，`OPENSANDBOX_ARTIFACT_BUCKET` 填同一系统桶。标准 Compose 固定了内部端点和桶名，[环境文件](configuration/host.zh-CN.md)不能直接改成外部源站 |
 | 凭据和读写 | 通过 `OPENSANDBOX_CONFIG_DIR` 或状态目录提供 `artifact-access` 和 `artifact-secret`。验证发布机能写入，Range GET 返回 206，`Content-Range` 和长度正确 |
-| 手动验签节点 | 运行 `bash deploy/distribution.sh install`。通过可信渠道单独传输 `distribution.pub`，比对指纹。只设置分发目录和公钥变量，省略签名变量并确认默认路径没有私钥 |
+| 手动验签节点 | 设置 `OPENSANDBOX_REMOTE_WORKER=1` 和目标模式，执行 `bash deploy/distribution.sh install`。为 Worker 指定缓存目录和公钥路径。通过可信渠道单独分发 `distribution.pub` 并核对指纹。禁止下发私钥。 |
 
 </details>
 
 ### 安装打包的 Worker
 
-在管控机上逐台接入。替换示例地址并核对 SSH 主机身份。命令读取 `/etc/opensandbox/opensandbox.env`。先设置分发目录和公钥，需要互传时先[配置专用网络](#可选的节点互传)，再选择对应命令。
+在管控机上逐台接入。替换示例地址并核对 SSH 主机身份。命令读取 `/etc/opensandbox/opensandbox.env`。配置 S3 后 `worker-add` 默认用 `lazy`，显式设置 `OPENSANDBOX_DISTRIBUTION_MODE=local` 可改用整包。没有制品端点时，接入包携带内置镜像完整签名包，仅支持 `local`。需要互传时先[配置专用网络](#可选的节点互传)，再选择对应命令。
 
 **仅用源站**时执行以下命令。
 
@@ -144,7 +129,7 @@ wg show wg-osb latest-handshakes
 
 ## 先用一个模板验证
 
-在测试池只让发布机领取[镜像导入任务](docker-images.zh-CN.md)。给其他 Worker 设置 `OPENSANDBOX_IMAGE_IMPORT=0` 并重启。为 CLI 设置 `OPENSANDBOX_URL`，安全注入工作区 `E2B_API_KEY`。
+确认测试池中有发布机能领取[镜像导入任务](docker-images.zh-CN.md)。仅验签的 Worker 无法发布模板。为 CLI 设置 `OPENSANDBOX_URL`，安全注入工作区 `E2B_API_KEY`。
 
 ```bash
 opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":512}' --wait
@@ -157,32 +142,36 @@ opensandboxctl import-image my-python python:3.12-slim --options '{"memoryMB":51
 
 ## 升级已有资源池
 
-1. 排空资源池并备份数据库、密钥和对象存储。管控和 Worker 升到同一版本，首次启动保持分发关闭，用原模板完成创建和执行。
-2. 先在一台发布机和一个测试池启用。从已校验的 OCI 布局发布选定镜像，再预热。保留完整 OCI 镜像，用同一模板验证重启和回退后再扩大范围。
-
-<details>
-<summary>使用已审批应用包或从 v1.9 升级</summary>
-
-如果使用挂载到 `/app` 和可选的 `/deps` 的已审批应用包，先核对每个工作区都有完整归档或签名视图。只有已交付的会话恢复时缺少当前私有副本，Worker 才能校验并只读使用旧本机缓存。新建实例、快照克隆和预热都需要当前授权和已校验副本。缺少归档时，先在获批的导入节点重新导入，再测试新建。
+1. **保留旧来源。** 排空资源池、停止写入，备份 PostgreSQL、密钥、Worker 状态和对象存储。盘点现用模板、回滚版本、快照及暂停会话引用的运行镜像摘要，保留原 OCI 布局和已授权应用包归档。
+2. **在发布机迁移。** 使用新版本二进制，沿用原签名密钥。首次使用签名时由安装器创建密钥对。逐域、逐摘要[核验已有签名镜像并迁移缺失项](#发布与检查)。已授权应用包要在撤权前迁移。新 Worker 无法启动或恢复未签名的镜像。
+3. **先验收再清理。** 管控和 Worker 使用同一版本。先在一个池[预热](#管理资源池)，用旧模板 ID 新建沙箱并核对已知文件，恢复暂停会话，从留存快照克隆。用到应用包时还要检查 `/app` 和 `/deps`。迁移不会自动删除旧来源。等所有引用版本和恢复路径验证通过、回退也不再依赖后，再手动清理。
 
 从 v1.9 升级时，E2B 代码继续使用原有模板 ID。使用原生 Go SDK 时，依赖和代码中的导入路径都需改为 `github.com/OpenSandbox-Labs/OpenSandbox/sdk/go/v2`。详见 [SDK 安装](../sdk/README.zh-CN.md)。
 
-</details>
-
 ## 发布与检查
 
-配置签名的发布机可以在导入时自动发布。已有镜像可按下方命令手动发布。`public` 仅供管理员批准的共享镜像使用，严禁将私有镜像发布到该域。工作区授权由服务端控制，共享域哈希无法防御不可信的宿主机管理员。
+新构建和导入自动发布。升级时按制品类型选迁移命令。服务端校验工作区权限，共享域哈希无法防御不可信的宿主机管理员。
 
 | 检查 | 能确认什么 |
 | --- | --- |
 | `distribution verify` | 清单签名、共享域、镜像、元数据和哈希树通过校验。不会下载所有包 |
+| `distribution verify-packs` | 核对所有本地内容包的长度和摘要，须等整包下载完成后执行 |
 | `distribution status` | 本地有哪些签名清单 |
 | [预热任务](#管理资源池)的 `succeeded` | 目标节点的挂载已准备好。是否全部下载仍需查看缓存进度 |
 
 <details>
-<summary>在发布机上发布已有 OCI 布局并验签</summary>
+<summary>加载发布机环境</summary>
 
-在发行版发布机的 root 终端加载分发配置、Worker 状态目录和 MinIO 端点。以下为默认路径，按实际配置调整。保持命令跟踪关闭。
+在发布机 root 终端使用新版本二进制，沿用服务状态目录、命名空间、端口、存储凭据和签名密钥。**源码 Compose** 在仓库根目录执行下列命令，示例使用默认路径。原生安装使用 `$PWD/.state` 和原存储配置。
+
+```bash
+set +x
+export OPENSANDBOX_STATE="$PWD/.state/compose-worker"
+export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}
+export OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
+```
+
+支持该功能的**发行包**改用下方配置。
 
 ```bash
 cd /opt/opensandbox/current
@@ -190,22 +179,36 @@ set +x
 set -a
 source /etc/opensandbox/opensandbox.env
 set +a
-export OPENSANDBOX_STATE=/var/lib/opensandbox/compose-worker
+export OPENSANDBOX_STATE=${OPENSANDBOX_STATE:-/var/lib/opensandbox/compose-worker}
+export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-/var/lib/opensandbox/distribution}
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}
 export OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 ```
 
-确认 `umoci` 可用，`.cache/oci/$IMAGE` 有完整布局。`TEAM_ID` 填所属工作区的准确 ID，`IMAGE` 填导入结果 `imageDigest` 去掉 `sha256:` 后的 64 位小写十六进制摘要。计算共享域时不要在 ID 后添加换行。
+</details>
+
+**运行镜像。** `TEAM_ID` 填原工作区 ID，`IMAGE` 填可信运行镜像 `imageDigest` 的 64 位小写十六进制值，去掉 `sha256:`。按原模板或快照记录核对归属，不能用仓库标签或 `sourceDigest`。发布机需要 `umoci`、签名私钥和验签公钥。
+
+迁移先查指定域内的清单并验签。未签名的镜像从原 `.cache/oci/$IMAGE` 布局或原桶的 `oci/images/<digest>/blobs/sha256/` 读取。发行包的 `.cache/oci` 指向 `/var/lib/opensandbox/oci`。仅当按镜像存放的清单不存在时才读旧 `oci/blobs/sha256/`，不同来源的层不会混用。遇到缺失或损坏的输入，应先恢复原始数据再重试。
+
+计算共享域时不要在 ID 后添加换行。仅管理员批准的公共镜像可将第一行替换为 `SCOPE=public`。禁止把私有数据发布到公共域。
 
 ```bash
-BIN=./target/debug/opensandbox
-SCOPE=$(printf %s "${TEAM_ID:?}" | sha256sum | cut -d' ' -f1)
-"$BIN" distribution publish "$SCOPE" "${IMAGE:?}"
-"$BIN" distribution verify "$SCOPE" "$IMAGE"
-"$BIN" distribution status
+SCOPE=${TEAM_ID:+$(printf %s "$TEAM_ID" | sha256sum | cut -d' ' -f1)}
+./target/debug/opensandbox distribution migrate "${SCOPE:?}" "${IMAGE:?}"
+./target/debug/opensandbox distribution verify "$SCOPE" "$IMAGE"
+./target/debug/opensandbox distribution status
 ```
 
-</details>
+已有签名镜像时，从 `distribution verify` 开始。等目标 Worker 上 `cachedBytes == bytes`，在该节点运行 `./target/debug/opensandbox distribution verify-packs "$SCOPE" "$IMAGE"` 并核对[实际挂载](lazy.zh-CN.md#如何判断实际走了哪条路径)。
+
+**已授权应用包。** 对挂载到 `/app` 和可选 `/deps` 的应用包，使用所属工作区 ID 和该工作区 `GET /console/artifacts` 返回的应用包清单摘要。`MANIFEST` 只填其中的 64 位十六进制值，下方命令会补上前缀。
+
+```bash
+./target/debug/opensandbox oci-migrate "${TEAM_ID:?}" "sha256:${MANIFEST:?}"
+```
+
+迁移时保留工作区授权。发布机须沿用服务的 PostgreSQL、Redis 连接及 `worker.key`、`session.key`，并能读取原数据库或原桶内匹配的旧归档。缺归档时，用 `./target/debug/opensandbox oci-import "$TEAM_ID" "sha256:$MANIFEST" /absolute/path/to/original-layout` 导入原始布局。使用返回的 `scope` 和 `image` 检查签名视图，应用包清单摘要与视图的镜像摘要不同。
 
 <details>
 <summary>在远端 Worker 上验签并列出本地清单</summary>
@@ -218,7 +221,7 @@ set +x
 set -a
 source .state/artifacts.env
 set +a
-export OPENSANDBOX_STATE="$PWD/.state"
+export OPENSANDBOX_STATE="$PWD/.state" OPENSANDBOX_REMOTE_WORKER=1
 ./target/debug/opensandbox distribution verify "${SCOPE:?}" "${IMAGE:?}"
 ./target/debug/opensandbox distribution status
 ```
@@ -270,17 +273,19 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
   api -X PUT "$url/pools/$POOL" -d "$(jq '.backgroundPercent=20' <<<"$policy")"
 ```
 
-节点 `POST` 仅传 `action` 为 `stop` 或 `resume` 即可暂停或恢复。定向清理时提交 `clean` 并同时传 `image` 和 `scope`。
+节点 `POST` 仅传 `action` 为 `stop` 或 `resume` 即可暂停或恢复。定向清理时提交 `clean` 并同时传 `image` 和 `scope`。未配置 `OPENSANDBOX_ARTIFACT_ENDPOINT` 时，Worker 跳过镜像自动回收并拒绝 `clean`，避免误删本地唯一副本。
 
 </details>
 
 ### 节点何时互传
 
+`local` 模式按带宽和并发预算直接从源站下载缺失的完整包。开启上传后，可向获准的对端提供本机已校验的完整包。关闭 `originFallback` 可能导致冷节点无法取回缺失数据。
+
 | 条件 | 行为 |
 | --- | --- |
 | 未保存策略 | 同池同区至少两台 `ready` 节点的当前实例在 15 秒内上报心跳和不同隧道地址时，全池自动开启 P2P 和上传。条件消失后关闭，单节点默认关闭 |
 | 直连来源 | 同池、同私网 `/24`，允许上传，心跳和上报均在 15 秒内。默认不跨区，跨区需双方允许。`seeds` 可填同池不重复的优先节点 ID |
-| 缺块读取 | 本机校验通过的内容 → 轮换尝试授权对端 → 仅公共包可用的 Dragonfly 代理 → 源站 Range 请求。私有包绕过代理。`originFallback` 默认开启，关闭后缺块可能读失败，清单和元数据仍可能访问源站 |
+| `lazy` 缺块读取 | 本机校验通过的内容 → 轮换尝试授权对端 → 仅公共包可用的 Dragonfly 代理 → 源站 Range 请求。私有包绕过代理。`originFallback` 默认开启，关闭后缺块可能读失败，清单和元数据仍可能访问源站 |
 
 <details>
 <summary>直连授权、时钟与策略过期</summary>
@@ -296,7 +301,7 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 <details>
 <summary>查看前台读取、预读、后台回填和主动复制的优先级</summary>
 
-下表描述本机调度行为。Worker 按进程统计活跃操作，无法把每个 NBD 请求归属到具体沙箱，也不保证严格抢占。
+下表描述 `lazy` 模式下的调度行为。Worker 按进程统计活跃操作，无法把每个 NBD 请求归属到具体沙箱，也不保证严格抢占。
 
 | 优先级 | 场景 | 实际行为 |
 | --- | --- | --- |
@@ -339,21 +344,21 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 
 | 现象 | 先查什么 | 如何处理 |
 | --- | --- | --- |
-| 无上报或意外走 OCI | 本机 Worker 的配置、`bash deploy/distribution.sh check`、签名索引 | 未启用、预检未通过或无清单时可走[常规加载路径](lazy.zh-CN.md)。缺 `/dev/nbd255` 时安装后安排重启，严禁在线卸载在用模块 |
+| 无上报或挂载 | 加载 Worker 环境后运行 `bash deploy/distribution.sh check`，检查验签公钥与签名索引 | [迁移旧镜像](#升级已有资源池)或恢复可信制品。`lazy` 缺 `/dev/nbd255` 时安装后安排重启，严禁在线卸载在用模块 |
 | 任务排队 | 上次上报、`effective.reasons`、[资源水位](#带宽与压力) | 解除对应限制。`resume` 只解除手动暂停 |
 | 磁盘不足 | 缓存盘剩余空间和 inode | 暂停后台任务并停止新调度，按域和摘要定向清理。手动清理可能删除闲置默认镜像。活跃会话、共享包和并发挂载可能阻止释放 |
 | 克隆停滞 | `dmsetup status`、`journalctl -k` 和 Worker 日志 | 巡检会尝试重连 NBD 只读源。设备耗尽时清理闲置镜像或扩容。严禁强拆设备、删除位图或在线卸载模块 |
 | 签名、挂载或读取错误 | 隔离节点，核对公钥指纹、共享域、摘要、源站对象和内核日志 | 选中签名镜像后挂载失败会中止准备。排空节点并恢复可信内容，再清理闲置副本和预热。严禁绕过校验或手动删除挂载中的文件 |
 | 读取变慢 | 上报时间、队列、磁盘、WireGuard 握手、dfdaemon 和源站 Range | [比较传输计数](#核对传输量)。重启后用 `status` 和新沙箱中的实际命令确认恢复 |
 
-**回退**时先排空节点，移除分发目录和代理的环境变量，重启并验证 OCI 可读后再恢复调度。保留缓存目录和位图。
+**切换模式**前先排空节点。从 `lazy` 切换到 `local` 时，先补齐下载或通过控制台清理闲置的未完整挂载。发行包发布机修改 `/etc/opensandbox/opensandbox.env` 后，先运行 `release=$(sudo readlink /opt/opensandbox/current)`，再执行 `sudo opensandbox-release install "${release##*/}"` 同步依赖和 systemd 设置，再[检查挂载](lazy.zh-CN.md#如何判断实际走了哪条路径)。移除缓存目录变量只会恢复默认路径，两种模式都要求验签。
 
 <details>
 <summary>数据如何挂载，以及磁盘不足时如何回收</summary>
 
-发布机通过 ComposeFS 元数据将文件路径关联到内容哈希，在同一共享域复用已有包，将新增内容写入只读 EROFS 包。在 `distribution/v2/<scope>/` 下先上传对象，最后发布签名清单。OverlayFS 把元数据和包内容关联起来，dm-verity 按签名中的根哈希校验块。dm-clone 从只读 NBD 源向本机复制缺失区域。Worker 通过回环地址处理 Range 请求，可在后台补齐剩余数据。沙箱写入仍相互隔离。
+发布机通过 ComposeFS 元数据将文件路径关联到内容哈希，在同一共享域复用已有包，将新增内容写入只读 EROFS 包。在 `distribution/v2/<scope>/` 下先上传对象，最后发布签名清单。OverlayFS 把元数据和包内容关联起来，dm-verity 按签名中的根哈希校验块。`lazy` 模式下，dm-clone 从只读 NBD 源向本机复制缺失区域。Worker 通过回环地址处理 Range 请求，可在后台补齐剩余数据。沙箱写入仍相互隔离。
 
-私有镜像按工作区 ID 划分共享域，公共镜像用独立域。工作盘、挂载卷、快照和[会话检查点](implementation/runtime.zh-CN.md)不占用该镜像缓存。预留空间失败时只撤回本包新申请的文件，保留已有有效断点。容量压力下每轮最多尝试回收一个无引用镜像，跳过近 120 秒修改过的清单，保护默认和桌面镜像。
+私有镜像按工作区 ID 划分共享域，公共镜像用独立域。工作盘、挂载卷、快照和[会话检查点](implementation/runtime.zh-CN.md)不占用该镜像缓存。预留空间失败时只撤回本包新申请的文件，保留已有有效断点。配置 S3 源站后，容量压力下每轮最多尝试回收一个无引用镜像，跳过近 120 秒修改过的清单，保护默认和桌面镜像。
 
 </details>
 
@@ -364,10 +369,10 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 <details>
 <summary>包复用条件和缓存指标</summary>
 
-复用要求发布机上的数据包、索引和哈希树仍可校验。改一个字节也会改变整个文件摘要。未变对象可复用整个旧包，即使包中有些字节已不再需要。构建器以 2 GiB 为目标分组，超大文件可独占一个包。为满足 256 包上限，可能重新合并复用收益较小的对象。
+更换发布机后，先挂载 A 并等待完整下载，再构建 B。构建器会从已校验的本地包重建缺失的文件索引。改一个字节也会改变整个文件摘要。未变对象可复用整个旧包，即使包中有些字节已不再需要。构建器以 2 GiB 为目标分组，超大文件可独占一个包。为满足 256 包上限，可能重新合并复用收益较小的对象。
 
 - `sharedBytes` 统计多个本地清单引用的整包字节，`addedBytes` 统计当前未共享的包字节。
-- rawBytes 按包引用累计，uniqueBytes 在各自范围内去重，physicalBytes 统计已回填字节，allocatedBytes 根据包数据占用的磁盘块估算。每个镜像的 OCI 布局、元数据、哈希树和守护进程缓存都不计入这些指标。
+- rawBytes 按包引用累计，uniqueBytes 在各自范围内去重，physicalBytes 统计已回填字节，allocatedBytes 根据包数据占用的磁盘块估算。构建输入、元数据、哈希树和守护进程缓存都不计入这些指标。
 - queue 统计未完成包数。最终校验时 cachedBytes 可能比 bytes 少 4096。等待两者相等并在 stats.packs 核对包 ID。hotBytes 统计内核接受的预读建议字节，hotCachedBytes 仅在完整缓存时计入这部分字节，两者都不能证明热点仍驻留内存。
 - mountMs 记录挂载准备时间，coldMs 和 warmMs 是按进程内历史区分的 Worker 启动样本。客户端首次有效输出耗时单独记录。
 
@@ -384,10 +389,10 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 
 | 计数器 | 统计范围 |
 | --- | --- |
-| originBytes | 直接从源站收到的包数据 Range 载荷。 |
+| originBytes | 直接从源站收到的包数据 Range 载荷，包含 `local` 模式的整包下载。 |
 | verityBytes | Worker 传输服务运行时，以 2 MiB 分段获取至少 4 MiB 的哈希树，最多六段同时在途。接收后即累计，早于最终摘要校验。排除较小的树、元数据、清单、本地复用和独立 CLI 验证。 |
 | peerBytes / dragonflyBytes | 直连对端载荷 / 代理载荷。代理可能使用本地缓存、其他守护进程或源站，不能与 originBytes 简单相加估算源站账单。 |
-| downloadBytes / uploadBytes | 新填充的读窗口 / 直连上传字节。uploadBps、downloadBps 单位为字节每秒。排查重试时查看 peerStats、windowHits、windowMisses、invalidBlocks。 |
+| downloadBytes / uploadBytes | 收到的包数据（含 `local` 整包下载）/ 直连上传字节。uploadBps、downloadBps 单位为字节每秒。排查重试时查看 peerStats、windowHits、windowMisses、invalidBlocks。 |
 | hydrationBytes | 后台复制写入量，重复写入可能再次计数。进度看 cachedBytes。 |
 
 </details>
@@ -398,4 +403,4 @@ policy=$(api "$url" | jq -ce --arg id "${POOL:?}" '.pools[] | select(.id==$id) |
 2. 保持管控服务可用，隔离镜像源站和对端，新建沙箱重复 Python 测试。结果只适用于该镜像，其他模板、导入、检查点和外部依赖仍可能需要联网。
 3. 未补齐时，应用可读本地数据，访问缺块可能报 I/O 错误。恢复来源后由应用重试失败的读取并校验结果。平台不会填零或自动重放命令。
 
-重启后 Worker 根据本地签名清单重新注册来源，并按持久化位图续传。status 中有记录仅能确认本地清单存在。本地没有匹配清单，且工作区和公共域索引均缺失（HTTP 404）时，可使用[常规加载路径](lazy.zh-CN.md)。验签失败、范围或摘要不符及源站请求异常会报错，应恢复可信公钥和匹配的制品后重试。
+重启后，`lazy` 节点根据本地签名清单重新注册来源，按持久化位图续传。`local` 节点到挂载时才处理未完成的包。`status` 有记录仅说明本地存在清单。缺签名镜像、验签失败、共享域或摘要不符、挂载出错都会中止准备，运行时不再回退到 OCI。请先恢复可信公钥和匹配的制品再重试。

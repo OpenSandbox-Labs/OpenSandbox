@@ -10,6 +10,8 @@
 
 ## 使用 Docker Compose 启动控制面
 
+下面的命令安装已发布的 v2.0.0。要体验自动启用[签名镜像分发](distribution.zh-CN.md)的主干，请[从源码构建](compose.zh-CN.md)。
+
 在 **Ubuntu 24.04 x86-64 专用服务器**上执行。预留 4 核、8 GiB 内存、40 GiB 磁盘，准备 sudo、curl、外网、systemd 和 cgroup v2（cpu、memory、pids）。
 
 ```bash
@@ -105,4 +107,4 @@ sudo opensandbox-release worker-add 192.0.2.10 ubuntu
 
 切换版本前排空任务并[备份数据](compose.zh-CN.md#数据与调优)。`sudo opensandbox-release upgrade` 升至最新版，也可追加更高版本标签。`sudo opensandbox-release rollback` 只能切回上一个已安装版本，数据保留现状。
 
-[内置模板](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/market.html) · [签名镜像分发（默认关闭）](distribution.zh-CN.md) · [各版本 SDK 兼容范围](../protocol-support.json)
+[内置模板](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/market.html) · [迁移已有镜像](distribution.zh-CN.md#升级已有资源池) · [各版本 SDK 兼容范围](../protocol-support.json)

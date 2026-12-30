@@ -10,7 +10,8 @@ const env = process.env
 assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
 assert.equal(env.OPENSANDBOX_DISTRIBUTION_TEST, 'disposable')
 assert.equal(process.getuid(), 0)
-assert.ok(isAbsolute(env.OPENSANDBOX_STATE) && env.OPENSANDBOX_DISTRIBUTION_DIR && env.OPENSANDBOX_ARTIFACT_ENDPOINT)
+assert.ok(isAbsolute(env.OPENSANDBOX_STATE) && env.OPENSANDBOX_ARTIFACT_ENDPOINT)
+if (env.OPENSANDBOX_DISTRIBUTION_DIR) assert.ok(isAbsolute(env.OPENSANDBOX_DISTRIBUTION_DIR))
 accessSync(env.OPENSANDBOX_DISTRIBUTION_SIGNING_KEY || '/etc/opensandbox/distribution.key')
 const binary = process.argv[2] || './target/debug/opensandbox'
 const tmp = mkdtempSync(join(env.OPENSANDBOX_STATE, 'runs', env.OPENSANDBOX_NAMESPACE, 'private-'))
@@ -47,10 +48,13 @@ try {
   await admin.ui('artifacts', {name, team, digest})
   cleanup.push(() => admin.ui('artifacts', {team, digest}, 'DELETE'))
   const published = JSON.parse(cli('oci-import', team, digest, layout))
-  assert.ok(published.archiveSha && published.artifact.digest === digest)
+  assert.equal(published.artifact.digest, digest)
+  assert.ok(!('archiveSha' in published))
   // 与 src/oci/views.rs 的签名绑定一致。不能以公共底图或同工作区其他应用的缓存充当证据。
   const scope = hash(team)
   const image = hash(JSON.stringify(['oci-app-v1', scope, published.artifact]))
+  assert.equal(published.scope, scope)
+  assert.equal(published.image, image)
   const mounted = id => until(async () => {
     const n = (await admin.ui('distribution')).nodes.find(n => n.id === id)
     return n?.stats?.images?.some(i => i.scope === scope && i.image === image &&
