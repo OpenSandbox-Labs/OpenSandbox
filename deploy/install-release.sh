@@ -222,6 +222,12 @@ if [[ -z $current || ! -x /usr/local/sbin/opensandbox-release ]]; then
     fi
     jq -c '{code,reason,metric,message}' "$tmp/probe.json" >&2 || true
     if (( attempt == 15 )) || ! jq -e '.code == 503 and .reason == "capacity"' "$tmp/probe.json" >/dev/null; then
+      # API 对租户隐藏宿主路径，首装管理员只读取当前实例的模板错误，不转储服务配置。
+      invocation=$(systemctl show "$service" -p InvocationID --value)
+      if [[ -n $invocation ]]; then
+        journalctl --no-pager -o cat -n 80 "_SYSTEMD_INVOCATION_ID=$invocation" |
+          jq -Rc 'fromjson? | .fields | select(.message=="模板准备失败") | {image,error}' >&2 || true
+      fi
       fail '安装后创建沙箱失败，请检查 opensandbox-compose-worker.service 日志'
     fi
     sleep 2
