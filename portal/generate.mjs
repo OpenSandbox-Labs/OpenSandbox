@@ -1,5 +1,5 @@
 import { languages } from './languages.mjs'
-import { sections } from './sidebar.mjs'
+import { manualGroups, sections } from './sidebar.mjs'
 import { renderMermaidSVG } from 'beautiful-mermaid'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -192,6 +192,18 @@ for (const zh of [false, true]) {
   }
   for (const [id, { file, body }] of Object.entries(manual))
     save(file, prefix + 'manual/' + id + '.md', languages(id, body, zh, read))
+  // Pages 不为目录自动列出文章，两个语言入口都需要生成独立的首页。
+  const guide = [zh ? '# 用户手册' : '# User guide']
+  for (const [en, cn, ids] of manualGroups) {
+    // 切换语言时沿用同一个目录锚点。
+    guide.push('## ' + (zh ? cn : en) + ' {#' + en.toLowerCase().replaceAll(' ', '-') + '}')
+    const links = ids.split(' ').map(id => {
+      const { text, link } = pages.get(prefix + 'manual/' + id + '.md')
+      return '- [' + text + '](' + link + ')'
+    })
+    guide.push(links.join('\n'))
+  }
+  save('portal/sidebar.mjs', prefix + 'manual/index.md', guide.join('\n\n') + '\n')
   for (const [file, route] of routes)
     if (route.startsWith('/zh/') === zh) save(file, route, read(file))
   navigation[prefix] = sections.map(([english, chinese, items], index) => ({

@@ -1,3 +1,23 @@
+// 按读者任务组织手册，复用 sections.json 中的稳定 ID。标题取自对应语言的原文。
+export const manualGroups = [
+  ['Getting started', '快速入门', 'prepare sdk cli'],
+  ['Workspaces and access', '工作区与访问权限', 'keys members switch quota qos'],
+  ['Sandbox lifecycle', '沙箱生命周期', 'create new connect list pause timeout env metadata kill delete'],
+  ['Templates and images', '模板与镜像', 'market template build pool images'],
+  ['Scaling', '资源伸缩', 'auto resize scale'],
+  ['E2B SDK', 'E2B SDK', 'e2b compat commands files code options'],
+  ['Shell commands', '命令执行', 'run stream background pty stop'],
+  ['Files and Git', '文件与 Git', 'read transfer stat file-metadata watch git'],
+  ['Code interpreter', '代码解释器', 'run-code contexts results code-stream languages analysis charts'],
+  ['Volumes and snapshots', '存储卷与快照', 'volumes mount append-volume storage-errors snapshot resume'],
+  ['Networking', '网络与端口', 'network update-network private http preview domains custom-domain audit'],
+  ['Credential injection', '凭证注入', 'headers credential-limits'],
+  ['Tools and integrations', '工具与集成', 'browser objects mcp'],
+  ['CLI', '命令行工具', 'opensandboxctl install auth cli-run cli-kill'],
+  ['Monitoring and usage', '监控与用量', 'monitor log-config events cost'],
+  ['API reference', '接口与开发参考', 'setup api lifecycle data errors'],
+]
+
 // 两种语言共用路由和片段名。最后两列只用于匹配原文标题，翻译变化时构建直接报错。
 export const sections = [
   [

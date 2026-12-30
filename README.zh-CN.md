@@ -84,7 +84,7 @@ unset E2B_API_KEY
 
 ## 系统架构
 
-[技术文档](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/architecture/) · [用户手册](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/prepare.html)
+[技术文档](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/architecture/) · [用户手册](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/)
 
 <img src="docs/diagrams/overview.zh-CN.svg" alt="OpenSandbox 运行时架构" width="900">
 

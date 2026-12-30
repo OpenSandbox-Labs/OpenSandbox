@@ -175,7 +175,20 @@ try {
   assert.equal(new Set(topics).size, 56)
   assert.equal(new Set(articles).size, 83)
   for (const topic of topics) assert.ok(articles.includes(topic), topic)
+  // GitHub Pages 直接访问目录时需要真实的 index.html，不能只检查已生成的文章。
   for (const prefix of ['', 'zh/']) {
+    const route = prefix + 'manual/'
+    assert.equal((await page.goto(root + route)).status(), 200, route)
+    await heading.filter({ hasText: prefix ? '用户手册' : 'User guide' }).waitFor()
+    const links = await page.locator('.vp-doc a:not(.header-anchor)').evaluateAll(
+      nodes => nodes.map(node => node.href),
+    )
+    assert.deepEqual(links.sort(), articles.map(id => root + route + id + '.html').sort())
+    const section = '#volumes-and-snapshots'
+    await page.locator('.outline-link[href="' + section + '"]').click()
+    await page.waitForURL(root + route + section)
+    await switchLanguage(prefix ? 'English' : '简体中文', (prefix ? 'manual/' : 'zh/manual/') + section)
+    await page.locator(section).waitFor()
     for (const id of articles) {
       const path = prefix + 'manual/' + id
       const original = readFileSync(resolve(dist, 'markdown', path + '.md.txt'), 'utf8')
