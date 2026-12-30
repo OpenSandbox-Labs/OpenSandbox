@@ -6,7 +6,8 @@
 | --- | --- |
 | Create a sandbox, execute code and clean up with curl | [HTTP API](rest.md) |
 | Inspect request fields, response types and authentication | [OpenAPI 3.1](openapi.json) |
-| Use an SDK or a command line client | [SDK](../../sdk/README.md) · [opensandboxctl](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/opensandboxctl.html) |
+| Native SDK examples | [Python](../../sdk/python/README.md) · [TypeScript](../../sdk/typescript/README.md) · [Go](../topics/clients.md#go) · [Rust](../sdk.md) |
+| Install a client | [Native SDKs](../../sdk/README.md) · [opensandboxctl](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/opensandboxctl.html) |
 | Configure a sandbox, workspace or host | [Find a setting](../configuration/README.md) |
 
 ## Connection settings
