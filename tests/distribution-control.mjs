@@ -25,11 +25,16 @@ try {
       VALUES ('a',1,'i','x',${time},'{}','p'),('b',2,'i','x',${time},'{}','p');
     INSERT INTO distribution_reports VALUES('b','i','z',${time},'{}',
       '{"images":[{"scope":"t","image":"x","bytes":10,"cachedBytes":8}]}');`)
-  const order = async (scope,app=null) => (await db.query(query, [
-    time-15,null,'account',null,time-120,null,'team','template','build',time-120,null,'x',scope,app
+  const order = async (scope,app=null,shared=false) => (await db.query(query, [
+    time-15,null,'account',null,time-120,shared,'team','template','build',time-120,null,'x',scope,app,null
   ])).rows.map(r => r.id)
   assert.deepEqual(await order('t'), ['b','a'])
   assert.deepEqual(await order('other'), ['a','b'])
+  // 缓存亲和不能把带共享卷的请求派给未挂载 JuiceFS 的节点。
+  assert.deepEqual(await order('t',null,true), [])
+  await db.exec(`UPDATE nodes SET health=jsonb_build_object('juicefs',id='a')`)
+  assert.deepEqual(await order('t',null,true), ['a'])
+  assert.deepEqual(await order('t'), ['b','a'])
   await db.exec("UPDATE nodes SET mode='drain' WHERE id='b'")
   assert.deepEqual(await order('t'), ['a'])
   await db.exec("UPDATE nodes SET mode='ready'; UPDATE distribution_reports SET stats=stats||'{\"queue\":10}'")

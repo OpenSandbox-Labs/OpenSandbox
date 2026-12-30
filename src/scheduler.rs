@@ -320,18 +320,13 @@ async fn select(
         }
     }
     // 新建、唤醒和扩容统一执行准入。候选可能正在停调，拿到节点锁后用同一谓词重验。
-    let storage = if shared {
-        " AND n.health->'juicefs'='true'::jsonb"
-    } else {
-        ""
-    };
-    let eligible = format!(
-        " FROM nodes n JOIN pools p ON n.pool=p.id
+    // 只有请求共享卷时才要求 JuiceFS，选候选节点和加锁重验都绑定同一个条件。
+    let eligible = " FROM nodes n JOIN pools p ON n.pool=p.id
         WHERE n.heartbeat>$1 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
         AND ($2::text IS NULL OR n.id=$2) AND n.mode='ready' AND p.mode='ready'
         AND (p.accounts='[]'::jsonb OR p.accounts ? $3) AND ($4::text IS NULL OR p.id=$4)
-        AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE{storage}"
-    );
+        AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE
+        AND (NOT $6::boolean OR n.health->'juicefs'='true'::jsonb)";
     // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
     let digest = request.map(|c| c.image.as_str()).filter(|s| !s.is_empty());
     let image_filter = digest.filter(|_| !crate::builds::image::remote());
@@ -400,8 +395,8 @@ async fn select(
             ) shared
         )
         SELECT n.id {eligible}
-        AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6
-            OR (n.health->'placement'->'privateImages') ? ($13||'/'||$6))
+        AND ($15::text IS NULL OR n.image=$15 OR (n.health->'placement'->'images') ? $15
+            OR (n.health->'placement'->'privateImages') ? ($13||'/'||$15))
         AND ($11::text[] IS NULL OR n.id=ANY($11))
         ORDER BY CASE n.health#>>'{{memoryPressure,stage}}'
             WHEN 'normal' THEN 0 WHEN 'reclaim' THEN 2 ELSE 1 END,
@@ -435,8 +430,8 @@ async fn select(
     .bind(account)
     .bind(pool)
     .bind(now() - 120.)
-    .bind(image_filter)
-    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(&scope).bind(app.as_deref())
+    .bind(shared)
+    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(&scope).bind(app.as_deref()).bind(image_filter)
     .fetch_all(&mut **tx)
     .await?
         };
@@ -452,7 +447,7 @@ async fn select(
             let lock = if skip { "SKIP LOCKED" } else { "" };
             let Some((port,cap,health,pool_id,image,instance,ratios))=sqlx::query_as::<_,(i32,V,V,String,String,String,V)>(
             &format!("SELECT n.port,n.limits,n.health,n.pool,n.image,n.instance,p.overcommit {eligible} FOR UPDATE OF n {lock} FOR SHARE OF p"))
-            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).fetch_optional(&mut **tx).await? else { if skip {pending.push_back((node,false));} continue};
+            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).bind(shared).fetch_optional(&mut **tx).await? else { if skip {pending.push_back((node,false));} continue};
             // 执行能力以节点最近一次心跳为准，连接探测不能替代运行时和镜像就绪检查。
             // 接管只允许使用同一个显式配置的恢复密钥域。
             if recovery.is_some_and(|key| health["recoveryDomain"].as_str() != Some(key)) {

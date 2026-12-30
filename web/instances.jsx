@@ -466,7 +466,7 @@ function Action({ row:r, action, close }) {
       {action==="fork"&&<Text type="number" label="克隆数量" min="1" max="8" required {...f("count")}/>}
       {!ops&&["snapshot","fork"].includes(action)&&<Select label="快照模式" {...f("mode")} disabled={r.pauseMode==="filesystem"}
         options={{full:"完整 · 内存与工作盘",filesystem:"只盘 · 冷启动"}}
-        hint={(v.mode==="filesystem"?"新实例不保留进程、内存变量和临时目录。":"")+(r.volumeMounts?.length?"外部卷只保留引用，恢复时读取最新数据。":"")}/>}
+        hint={(v.mode==="filesystem"?"新实例不保留进程、内存变量和临时目录。":"")+(r.volumeMounts?.length?"新实例获得独立的 /home/user。/mnt 下的卷沿用原卷，读取当前数据。":"")}/>}
       {action==="snapshot"&&!ops&&<>
         <Text label="快照名称" placeholder="可选，如 baseline:v1" {...f("name")}/>
         <Text label="保留时长（秒）" type="number" required min="60" max="2592000" {...f("retentionSeconds")}/>
