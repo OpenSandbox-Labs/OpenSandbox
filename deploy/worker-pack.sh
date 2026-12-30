@@ -12,7 +12,7 @@ exec 9>.cache/setup.lock
 flock -s 9
 base=$(<.cache/image)
 [[ $base =~ ^[0-9a-f]{64}$ ]] || fail '基础镜像摘要无效'
-files=(deploy/worker-install.sh deploy/distribution.sh target/debug/opensandbox .cache/runsc .cache/image)
+files=(deploy/worker-install.sh deploy/distribution.sh deploy/volumes.sh deploy/compose/juicefs-client.sh target/debug/opensandbox .cache/runsc .cache/image)
 if [[ -x .cache/runsc-control ]]; then files+=(.cache/runsc-control); fi
 images=("$base")
 if [[ -f .cache/desktop/$base ]]; then
@@ -33,6 +33,9 @@ zone=${OPENSANDBOX_DISTRIBUTION_ZONE:-}
 proxy=${OPENSANDBOX_DRAGONFLY_PROXY:-}
 [[ -z $proxy || $proxy == http://127.0.0.1:65001 ]] || fail 'P2P 需要连接本机 dfdaemon'
 keys=(pg-user redis-token session.key worker.key)
+size=${OPENSANDBOX_XFS_SIZE_GIB:-64}
+[[ $size =~ ^[1-9][0-9]{0,4}$ ]] || fail 'XFS 初始容量无效'
+juicefs=0
 endpoint=${OPENSANDBOX_ARTIFACT_ENDPOINT:-}
 bucket=${OPENSANDBOX_ARTIFACT_BUCKET:-opensandbox}
 if [[ -n $endpoint ]]; then
@@ -45,6 +48,12 @@ if [[ -n $endpoint ]]; then
   fi
   [[ $bucket =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] || fail '桶名称无效'
   keys+=(artifact-access artifact-secret)
+  # 共享卷的对象存储配置保存在独立元数据库里，远端不接收 MinIO 管理员和格式化凭据。
+  if [[ -n ${OPENSANDBOX_JUICEFS_ROOT:-} ]]; then
+    [[ $endpoint == http://127.0.0.1:39000 ]] || fail '自动纳管 JuiceFS 需要 Compose 回环制品端点'
+    juicefs=1
+    keys+=(juicefs-pg)
+  fi
 else
   # 离线节点只能用完整包。按验签通过的公开清单选取文件，不复制租户域、挂载点、设备或密钥。
   mode=${OPENSANDBOX_DISTRIBUTION_MODE:-local}
@@ -86,7 +95,10 @@ cat > "$private/.state/artifacts.env" <<EOF
 OPENSANDBOX_DISTRIBUTION_MODE=$mode
 OPENSANDBOX_DISTRIBUTION_DIR=/var/lib/opensandbox/distribution
 OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/opt/opensandbox-worker/.state/distribution.pub
+OPENSANDBOX_XFS_ROOT=/opt/opensandbox-worker/.state/xfs
+OPENSANDBOX_XFS_SIZE_GIB=$size
 EOF
+if (( juicefs )); then echo OPENSANDBOX_JUICEFS_ROOT=/opt/opensandbox-worker/.state/juicefs >> "$private/.state/artifacts.env"; fi
 if [[ -n $endpoint ]]; then
   printf 'OPENSANDBOX_ARTIFACT_ENDPOINT=%s\nOPENSANDBOX_ARTIFACT_BUCKET=%s\n' "$endpoint" "$bucket" >> "$private/.state/artifacts.env"
 fi

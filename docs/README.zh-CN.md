@@ -14,6 +14,7 @@
 | --- | --- |
 | 在沙箱里跑代码 | [运行命令](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/run.html) · [执行 Python](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/run-code.html) · [操作 Git 仓库](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/git.html) |
 | 使用自己的环境 | [导入 Docker 镜像](docker-images.zh-CN.md) · [从 Dockerfile 构建](templates.zh-CN.md) |
+| 释放后保留文件 | [本地卷和共享卷](volumes.zh-CN.md) · 主干未发布 |
 | 保存工作进度 | [暂停沙箱](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/pause.html) · [创建快照](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/snapshot.html) · [挂载持久卷](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/mount.html) |
 | 访问网络 | [预览服务](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/preview.html) · [限制出网](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/update-network.html) · [注入凭证](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/headers.html) |
 

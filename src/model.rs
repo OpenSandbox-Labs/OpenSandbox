@@ -334,8 +334,19 @@ impl Autoscaling {
     }
 }
 
+fn default_shareable() -> bool {
+    true
+}
+fn is_shareable(v: &bool) -> bool {
+    *v
+}
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Mount {
+    // 后端和并发权限来自控制面锁定的卷记录，客户端无法覆盖。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
+    #[serde(default = "default_shareable", skip_serializing_if = "is_shareable")]
+    pub shareable: bool,
     pub id: String,
     pub path: String,
     #[serde(rename = "subPath", default, skip_serializing_if = "String::is_empty")]
@@ -391,6 +402,8 @@ pub struct Config {
     #[serde(default)]
     pub exclusive: String,
     pub mounts: Vec<Mount>,
+    #[serde(default)]
+    pub keep_workspace: bool,
     pub start: String,
     pub ready: String,
     pub source: Option<String>,
@@ -616,6 +629,7 @@ impl Session {
             result["metadata"] = json!(c.meta);
             result["network"] = crate::outbound::public(&c.network);
             result["volumeMounts"] = json!(c.mounts);
+            result["keepWorkspace"] = json!(c.keep_workspace);
             result["envNames"] = json!(c.env.keys().collect::<Vec<_>>());
         }
         result

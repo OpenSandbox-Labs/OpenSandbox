@@ -42,14 +42,19 @@ stage() {
 distribution=$(mktemp -d "$PWD/.cache/regression.XXXXXXXX")
 distribution_ns=opensandbox_test_$(openssl rand -hex 6)
 unset OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT OPENSANDBOX_REMOTE_WORKER OPENSANDBOX_DRAGONFLY_PROXY
+unset OPENSANDBOX_JUICEFS_ROOT
+# 不在部署盘上跑配额、盘损坏和回收演练。验收进程沿用测试库凭据，盘由本次目录独占。
+export OPENSANDBOX_XFS_ROOT="$distribution/.state/xfs"
 export OPENSANDBOX_DISTRIBUTION_MODE=local OPENSANDBOX_DISTRIBUTION_DIR="$distribution/.state/distribution"
 export OPENSANDBOX_DISTRIBUTION_SIGNING_KEY="$distribution/key" OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$distribution/pub"
 cleanup_distribution() {
+  OPENSANDBOX_STATE="$distribution/.state" bash deploy/volumes.sh unmount || return 1
   OPENSANDBOX_STATE="$distribution/.state" OPENSANDBOX_NAMESPACE="$distribution_ns" OPENSANDBOX_REMOTE_WORKER=0 \
     bash tests/worker-clean.sh || return 1
   rm -rf --one-file-system -- "$distribution"
 }
 trap cleanup_distribution EXIT
+stage xfs-init env OPENSANDBOX_STATE="$distribution/.state" bash deploy/volumes.sh xfs
 stage distribution-init bash deploy/distribution.sh init
 stage guest-test cargo test --locked --manifest-path guest/Cargo.toml
 stage guest-build bash deploy/build-guest.sh
@@ -65,6 +70,8 @@ if [[ -s .cache/desktop/$base ]]; then
   stage distribution-desktop target/debug/opensandbox distribution mount public "$(<".cache/desktop/$base")"
 fi
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
+test_bin=$(cargo test --locked --bin opensandbox --no-run --message-format=json |
+  jq -er 'select(.reason=="compiler-artifact" and .target.name=="opensandbox" and .profile.test and .executable) | .executable')
 if [[ -x .cache/runsc-control ]]; then
   stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
 fi
@@ -77,6 +84,8 @@ stage incremental-image node tests/incremental-image.mjs
 stage lazy-image bash tests/lazy-image.sh
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
+stage xfs-quota bash tests/xfs.sh "$test_bin"
+stage juicefs bash tests/juicefs.sh "$test_bin"
 stage worker-mtls bash tests/worker-mtls.sh
 if command -v patchelf >/dev/null && command -v umoci >/dev/null; then stage template-rootfs bash tests/template-rootfs.sh; fi
 stage rust-sdk bash tests/accept.sh rust-sdk

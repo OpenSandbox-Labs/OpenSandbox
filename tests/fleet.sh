@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}" OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)"
+export OPENSANDBOX_XFS_ROOT=${OPENSANDBOX_XFS_ROOT:-$OPENSANDBOX_STATE/xfs}
+bash deploy/volumes.sh xfs
 exec 8>"$OPENSANDBOX_STATE/accept.lock"
 flock 8
 unset OPENSANDBOX_POOL_ID

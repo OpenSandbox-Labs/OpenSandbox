@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 # 每套用例独享 schema，避免上个套件的余额、配额或登录策略影响下个套件。
-core=(setup fast sdk fork sharing density state-cost lineage append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
+core=(setup fast sdk fork sharing density state-cost lineage append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount volume-scheduling retain-volume scenarios soak oci-web)
 export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
 export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-$OPENSANDBOX_STATE/distribution}"
 if [[ -s .cache/image ]]; then
@@ -20,6 +20,7 @@ case "${1:-all}" in
   list) printf '%s\n' "${core[@]}"; exit ;;
   all) for suite in "${core[@]}"; do bash tests/accept.sh "$suite"; done; exit ;;
 esac
+bash deploy/volumes.sh xfs
 # SSH 安装会改写目标机的 systemd 服务，必须单独指定可销毁的目标，不加入 all。
 if [[ "$1" = ssh-fleet ]]; then
   [[ -n "${OPENSANDBOX_SSH_FILE:-}" && -n "${OPENSANDBOX_DISPOSABLE_SSH_IP:-}" ]] || {
@@ -110,6 +111,6 @@ case "$1" in
   web) node tests/browser.mjs; node tests/builds-web.mjs; node tests/filetools-web.mjs ;;
   oci-web) OPENSANDBOX_OCI_WEB=1 node tests/oci.mjs ;;
   desktop) node tests/desktop.mjs; node tests/desktop-web.mjs ;;
-  append-read|cells|governance|performance|ports|keys|placement|catalog-rollout|template-online|elastic-forecast|service|private-network|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount) node "tests/$1.mjs" ;;
+  append-read|cells|governance|performance|ports|keys|placement|catalog-rollout|template-online|elastic-forecast|service|private-network|desktop-web|oci|soak|scenarios|filetools|budget|mcp|billing|builds|builds-web|chromium|snapshot|shallow|subtasks|hotmount|volume-scheduling|retain-volume) node "tests/$1.mjs" ;;
   *) echo "未知验收套件 $1" >&2; exit 2 ;;
 esac

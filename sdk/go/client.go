@@ -129,15 +129,24 @@ func (c *Client) CreateAndRun(template string, seconds, timeoutMs int, argv ...s
 }
 
 func (c *Client) Create(template string, seconds int) (*Sandbox, error) {
-	return c.CreateWithNetwork(template, seconds, nil)
+	return c.CreateWithOptions(template, seconds, nil)
 }
 
 // CreateWithNetwork 仅在调用方明确指定时传递出口策略，默认沿用服务端隔离。
 func (c *Client) CreateWithNetwork(template string, seconds int, network map[string]any) (*Sandbox, error) {
-	body := map[string]any{"templateID": template, "timeout": seconds}
-	if network != nil {
-		body["network"] = network
+	if network == nil {
+		return c.Create(template, seconds)
 	}
+	return c.CreateWithOptions(template, seconds, map[string]any{"network": network})
+}
+
+// CreateWithOptions 支持 volumeMounts、keepWorkspace 和 network。显式空挂载列表可覆盖模板绑定。
+func (c *Client) CreateWithOptions(template string, seconds int, options map[string]any) (*Sandbox, error) {
+	body := map[string]any{}
+	for key, value := range options {
+		body[key] = value
+	}
+	body["templateID"], body["timeout"] = template, seconds
 	return c.open("/sandboxes", body)
 }
 func (c *Client) Resume(id string) (*Sandbox, error) {

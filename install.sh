@@ -46,6 +46,7 @@ if [[ ${OPENSANDBOX_REMOTE_WORKER:-0} == 1 ]]; then
 else
   bash deploy/distribution.sh publisher
 fi
+bash deploy/volumes.sh install
 if ! docker info >/dev/null 2>&1; then systemctl start docker; fi
 docker compose version
 mkdir -p .cache

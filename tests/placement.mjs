@@ -68,7 +68,8 @@ async function inspectBrowser(node,pool){
 const created=new Set()
 let probe,shot
 try {
-  const {requirements,limits,pools}=await capabilities()
+  const {requirements,limits,pools,hostRequirements}=await capabilities()
+  for(const feature of ['xfs','projectQuota'])assert.ok(hostRequirements.kernelFeatures.includes(feature))
   const local=pools.find(p=>p.poolID==='pool-local')
   const health=original.health.placement
   assert.equal(local.execution,'local')

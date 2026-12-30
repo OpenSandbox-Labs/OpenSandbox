@@ -46,12 +46,15 @@ export function ResourceUse({row,values,fields,loading}){
   const sampled=usage?.cpuSampledAt
   const labels=[paused?"暂停前用量":"当前用量","可缩下界","实际生效"]
   const target=values||row.desired||row
+  // 已有工作卷独立调整容量，实例变配只展示可调的计算资源。
+  const named=row.volumeMounts?.some(m=>m.path==="/home/user")
   return <div className="grid gap-3">
     <div className="tabular-nums">
       <div className={"hidden sm:grid grid-cols-5 gap-2 pb-2 "+desc}>
         {["资源",...labels,paused?"恢复规格":"期望规格"].map(title=><span key={title}>{title}</span>)}
       </div>
       {resources.map(([key,title,unit,minimum,max,step,metric])=>{
+        if(named&&key==="diskSizeMB")return null
         const used=usage?.[metric]
         // 下界只限制缩容。已接近上限的实例可以维持原量，仍可独立调整其他资源。
         const floor=row.minimum?.[key]

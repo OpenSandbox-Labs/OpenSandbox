@@ -6,6 +6,8 @@ export type FirstCommand =
   | { error: { code: number; reason: string } }
   | { pid: number; exitCode: number; exitCause: string; truncated: boolean; stdout: Buffer; stderr: Buffer };
 type Session = { sandboxID: string; envdAccessToken: string };
+export type VolumeMount = { name: string; path: string; subPath?: string; readOnly?: boolean };
+export type CreateOptions = { volumeMounts?: readonly VolumeMount[]; keepWorkspace?: boolean };
 type Request = (
   method: string,
   path: string,
@@ -167,7 +169,8 @@ export class Client {
       ).toString(),
     ).templateID;
   }
-  async create(templateID = "base", timeout = 300, options: object = {}) {
+  // 继续透传网络等已有选项，省略挂载和显式空列表由服务端分别处理。
+  async create<T extends object>(templateID = "base", timeout = 300, options?: T & CreateOptions) {
     return new Sandbox(
       this.#request,
       JSON.parse(

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
-import { assert, client, request, root } from './runtime.mjs'
+import { assert, client, request, root, xfsNode } from './runtime.mjs'
 
 const ns = process.env.OPENSANDBOX_NAMESPACE
 assert.match(ns, /^opensandbox_test_[a-f0-9]{12}$/)
@@ -16,9 +16,11 @@ const dir = join(process.env.OPENSANDBOX_STATE, 'runs', ns, 'worker', process.en
 const js = async (box, code) => (await box.runCode(code, { language: 'javascript' })).text
 const fails = (promise, status) => assert.rejects(promise, e => e.status === status)
 const volume = await u.ui('volumes', { name: 'shared-' + suffix, sizeMB: 32 })
+const localVolume = join(xfsNode(), 'volumes', volume.id)
 const mount = { name: volume.id, path: '/mnt/data', subPath: 'reports/today', readOnly: true }
 const seed = await Sandbox.create({ ...u.opts, volumeMounts: { '/mnt/shared': volume.id } })
 await seed.commands.run('mkdir -p /mnt/shared/reports/today; echo first >/mnt/shared/reports/today/note; echo parent >/mnt/shared/reports/other; ln -s reports /mnt/shared/alias')
+assert.equal(readFileSync(join(localVolume,'reports/today/note'),'utf8'),'first\n')
 for (const subPath of ['/tmp', 'reports/..', '../x', 'reports//today']) {
   await fails(u.api('/sandboxes', { volumeMounts: [{ ...mount, subPath }] }), 400)
 }
@@ -152,7 +154,7 @@ for (const item of [snap, paused]) {
   assert.ok(!existsSync(join(dir, 'snapshots', item.id)))
 }
 await u.ui('volumes/' + volume.id, undefined, 'DELETE')
-assert.ok(!existsSync(join(dir, 'volumes', volume.id)))
+assert.ok(!existsSync(localVolume))
 const final = await u.quota()
 for (const key of ['sessions', 'active', 'snapshots', 'snapshotMB', 'volumes', 'volumeMB', 'keys']) assert.equal(final[key], initial[key], key)
 await Promise.all([u.logout(), outsider.logout()])

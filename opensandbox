@@ -53,7 +53,7 @@ if [[ -d "$managed" ]]; then
     status|doctor|smoke|link|admin|ops|reviewer|viewer|other|demo|checkpoint-keys)
       while IFS='=' read -r key value; do
         case "$key" in
-          OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR|OPENSANDBOX_DISTRIBUTION_MODE|OPENSANDBOX_DISTRIBUTION_DIR) export "$key=$value" ;;
+          OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR|OPENSANDBOX_DISTRIBUTION_MODE|OPENSANDBOX_DISTRIBUTION_DIR|OPENSANDBOX_XFS_ROOT|OPENSANDBOX_JUICEFS_ROOT) export "$key=$value" ;;
         esac
       done < "$managed/env"
       ;;
@@ -62,6 +62,12 @@ fi
 # 仅在需要执行或发布模板时检查宿主依赖，故障时仍可查看状态、停止和卸载。
 case "$cmd" in
   up|restart|start|worker-up|template-import|template-build|template-builder) bash deploy/distribution.sh init ;;
+esac
+case "$cmd" in
+  up|restart|start|worker-up)
+    # 直接运行源码时没有共享元数据服务，只准备 XFS。外部 JuiceFS 必须已经挂载。
+    export OPENSANDBOX_XFS_ROOT=${OPENSANDBOX_XFS_ROOT:-$OPENSANDBOX_STATE/xfs}
+    if [[ -n ${OPENSANDBOX_JUICEFS_ROOT:-} ]]; then bash deploy/volumes.sh mount; else bash deploy/volumes.sh xfs; fi ;;
 esac
 case "$cmd" in
   doctor)

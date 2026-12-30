@@ -1,5 +1,5 @@
 // 同机独立 gVisor 节点。只对本目录、当前验收空间内通过身份校验的第二个 Worker 注入故障。
-import {assert,client,root,testReplica,until} from './runtime.mjs'
+import {assert,client,root,testReplica,until,workPath} from './runtime.mjs'
 import {existsSync,readFileSync,realpathSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {createHmac,randomUUID} from 'node:crypto'
@@ -35,7 +35,7 @@ const patch=async(id,update)=>admin.ui('nodes/'+id,{revision:(await node(id)).re
 const policy=(id,change)=>admin.ui('pools/'+id,{reason:'资源池准入演练',...change},'PATCH')
 const drain=async id=>admin.ui('nodes/'+id+'/drain',{confirm:id,revision:(await node(id)).revision,reason:'保留进行中的任务'})
 const reject=(promise,status)=>assert.rejects(promise,e=>e.status===status)
-const work=(name,sid)=>dir+'/worker/'+name+'/'+sid+'/work'
+const work=(name,sid)=>workPath(sid,name)
 const session=sid=>admin.ui('sandboxes/'+sid)
 const receipt=rid=>admin.ui('requests/'+rid)
 async function post(api,path,body,codes=[200],extra={}){

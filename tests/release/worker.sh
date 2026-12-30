@@ -10,7 +10,7 @@ trap 'rm -rf -- "$temp"' EXIT
 tar -xzf "$name" -C "$temp"
 cd "$temp"
 [[ ! -e .state && ! -e Cargo.toml ]]
-for file in deploy/{install-release,init-pg,worker-install,distribution,compose/{init,worker,ssh,artifacts}}.sh; do
+for file in deploy/{install-release,init-pg,worker-install,distribution,volumes,compose/{init,worker,ssh,artifacts,juicefs,juicefs-client}}.sh; do
   bash -n "$file"
 done
 docker compose config -q
@@ -42,14 +42,16 @@ for key in pg-user redis-token session.key worker.key artifact-access artifact-s
 # 独立构造接入所需的公钥，不能借用构建机的密钥或状态目录。
 export OPENSANDBOX_STATE=$temp/.state OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:19000
 export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$temp/test.pub
-unset OPENSANDBOX_DISTRIBUTION_MODE
+unset OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_JUICEFS_ROOT OPENSANDBOX_XFS_ROOT
 openssl genpkey -algorithm ed25519 | openssl pkey -pubout > test.pub
 bash deploy/worker-pack.sh --check
 mkdir worker
 bash deploy/worker-pack.sh | tar -C worker -xzf -
-for file in target/debug/opensandbox .cache/{runsc,runsc-control,image} deploy/{worker-install,distribution}.sh; do
+for file in target/debug/opensandbox .cache/{runsc,runsc-control,image} deploy/{worker-install,distribution,volumes,compose/juicefs-client}.sh; do
   cmp "$file" "worker/$file"
 done
 cmp test.pub worker/.state/distribution.pub
 grep -Fxq OPENSANDBOX_DISTRIBUTION_MODE=lazy worker/.state/artifacts.env
+grep -Fxq OPENSANDBOX_XFS_ROOT=/opt/opensandbox-worker/.state/xfs worker/.state/artifacts.env
+[[ ! -e worker/.state/juicefs-pg && ! -e worker/.state/xfs.img ]]
 [[ ! -e worker/.cache/images && ! -e worker/.cache/oci && ! -e worker/scoped && ! -e worker/.state/distribution.key ]]

@@ -609,6 +609,8 @@ pub async fn clean() -> anyhow::Result<()> {
     let db = Store::connect(false).await?;
     // 清理整个命名空间前，必须持有每个已建工作目录的锁。不能因默认节点已退出而删掉另一节点的数据。
     let mut leases = Vec::new();
+    let namespace_root = crate::disk::xfs::root().join(&ns);
+    let mut projects = Vec::new();
     let workers = run_root().join("worker");
     if workers.is_dir() {
         for entry in std::fs::read_dir(workers)? {
@@ -624,6 +626,7 @@ pub async fn clean() -> anyhow::Result<()> {
             lease.try_lock()?;
             ensure!(e.live()?.is_empty(), "测试节点仍有进程，拒绝移除目录");
             leases.push(lease);
+            projects.push(e.local);
         }
     }
     for file in walkdir::WalkDir::new(run_root())
@@ -639,6 +642,30 @@ pub async fn clean() -> anyhow::Result<()> {
         !mounts.contains(&format!("{}/", run_root().display())),
         "测试挂载尚未退出"
     );
+    // 工作盘和本地命名卷位于独立 XFS，删除运行目录不会回收配额。只处理已锁定的本轮节点，
+    // 并由卷管理器核对 inode 与项目记录，不能递归删除整个共享盘或其他节点目录。
+    for node in projects {
+        if !node.try_exists()? {
+            continue;
+        }
+        ensure!(node.canonicalize()? == node, "测试节点盘路径异常");
+        for kind in ["work", "volumes"] {
+            let dir = node.join(kind);
+            if dir.try_exists()? {
+                ensure!(dir.canonicalize()? == dir, "测试盘目录异常");
+                for entry in std::fs::read_dir(&dir)? {
+                    let entry = entry?;
+                    ensure!(entry.file_type()?.is_dir(), "测试项目目录异常");
+                    crate::disk::xfs::remove(&entry.path())?;
+                }
+                std::fs::remove_dir(dir)?;
+            }
+        }
+        std::fs::remove_dir(node)?;
+    }
+    if namespace_root.try_exists()? && namespace_root.read_dir()?.next().is_none() {
+        std::fs::remove_dir(namespace_root)?;
+    }
     sqlx::query(&format!("DROP SCHEMA {ns} CASCADE"))
         .execute(&db.db)
         .await?;

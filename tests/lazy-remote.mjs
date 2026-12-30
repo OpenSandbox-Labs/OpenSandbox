@@ -16,6 +16,7 @@ export async function remote(admin,node,object){
   const lazy={...e}
   delete lazy.OPENSANDBOX_DISTRIBUTION_MODE
   delete lazy.OPENSANDBOX_DRAGONFLY_PROXY
+  delete lazy.OPENSANDBOX_JUICEFS_ROOT
   execFileSync('bash',['deploy/distribution.sh','check'],{env:lazy})
   const tmp=mkdtempSync(resolve('.cache/lazy-worker-')),state=join(tmp,'.state')
   const cache=join(state,'distribution')
@@ -40,6 +41,7 @@ export async function remote(admin,node,object){
       await done
     }
     proxy.close()
+    if(env)execFileSync('bash',['deploy/volumes.sh','unmount'],{env,stdio:'inherit'})
     // 在线清理在磁盘压力下会保留引导镜像。停机后只用原测试节点身份拆除专属挂载和设备。
     if(worker)execFileSync('target/debug/opensandbox',['distribution','unmount-test'],{cwd:tmp,env,stdio:'inherit'})
     assert.ok(!readFileSync('/proc/self/mountinfo','utf8').includes(tmp+'/'),'临时 Worker 仍有挂载')
@@ -52,13 +54,14 @@ export async function remote(admin,node,object){
     assert.ok(!existsSync(join(tmp,'.cache/images'))&&!existsSync(join(tmp,'.cache/oci')))
     proxy.listen(0,'127.0.0.1')
     await once(proxy,'listening')
-    env={...lazy,OPENSANDBOX_NODE:node,OPENSANDBOX_STATE:state,OPENSANDBOX_REMOTE_WORKER:'1',
+    env={...lazy,OPENSANDBOX_NODE:node,OPENSANDBOX_STATE:state,OPENSANDBOX_XFS_ROOT:join(state,'xfs'),OPENSANDBOX_REMOTE_WORKER:'1',
       OPENSANDBOX_WORKER_PORT:String(Number(e.OPENSANDBOX_WORKER_PORT)+10),
       OPENSANDBOX_DISTRIBUTION_DIR:cache,
       OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:join(state,'distribution.pub'),
       OPENSANDBOX_ARTIFACT_ENDPOINT:'http://127.0.0.1:'+proxy.address().port}
     delete env.OPENSANDBOX_DISTRIBUTION_SIGNING_KEY
     delete env.OPENSANDBOX_CONFIG_DIR
+    execFileSync('bash',['deploy/volumes.sh','xfs'],{env,stdio:'inherit'})
     worker=spawn('target/debug/opensandbox',['worker'],{cwd:tmp,env,stdio:'inherit'})
     await until(async()=>{
       assert.equal(worker.exitCode,null,'验签 Worker 启动失败')

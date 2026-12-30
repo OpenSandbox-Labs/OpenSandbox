@@ -125,7 +125,14 @@ class Client:
             "teamID": team, "name": name, "runtimeConfig": runtime_config
         })["templateID"]
 
-    def create(self, template="base", timeout=300, **options):
+    def create(self, template="base", timeout=300, *, volumeMounts: list[dict] | None = None,
+               keepWorkspace: bool | None = None, **options):
+        """Mount by name and path, with optional subPath and readOnly. An existing /home/user volume replaces the private workspace."""
+        # 省略挂载沿用模板，传空列表则移除模板绑定。
+        if volumeMounts is not None:
+            options["volumeMounts"] = volumeMounts
+        if keepWorkspace is not None:
+            options["keepWorkspace"] = keepWorkspace
         return Sandbox(self, self._request("POST", "/sandboxes", {
             "templateID": template, "timeout": timeout, **options
         }))

@@ -1,8 +1,8 @@
 //! 版本只保存通过隔离试跑的配置。别名和当前指针属于模板，不能在历史版本里再递归保存。
 pub mod image;
 pub mod imports;
-pub mod policy;
 pub mod online;
+pub mod policy;
 pub mod registry;
 pub mod seed;
 use crate::{
@@ -190,10 +190,12 @@ pub async fn versions(c: &Call, uid: &str) -> Result<V> {
 // 切换引用时锁住版本中原来的卷，不能让删除与回滚交错后留下悬空引用。
 pub async fn lock_volumes(tx: &mut Tx<'_>, team: &str, mounts: &V) -> Result<()> {
     for m in mounts.as_array().into_iter().flatten() {
-        let row=sqlx::query("SELECT id FROM objects WHERE team=$1 AND kind='volume' AND id=$2 AND data->>'status'='ready' FOR SHARE SKIP LOCKED")
-            .bind(team).bind(m["name"].as_str()).fetch_optional(&mut **tx).await?;
-        if row.is_none() {
-            return Err(Fault::conflict("模板绑定的原始存储卷已不可用"));
+        let row:V=sqlx::query_scalar("SELECT data FROM objects WHERE team=$1 AND kind='volume' AND id=$2 AND data->>'status'='ready' FOR SHARE SKIP LOCKED")
+            .bind(team).bind(m["name"].as_str()).fetch_optional(&mut **tx).await?
+            .ok_or_else(|| Fault::conflict("模板绑定的原始存储卷已不可用"))?;
+        crate::catalog::check_mount_access(&row)?;
+        if row["readOnly"] == true && m["readOnly"] != true {
+            return Err(Fault::conflict("模板的卷写权限已失效"));
         }
     }
     Ok(())

@@ -1,4 +1,4 @@
-//! 同一工作区的已有卷可在运行期间追加或撤挂。实例锁保护配置，存储锁阻止并发回写和删除卷。
+//! 同一工作区的已有卷可在运行期间追加或撤挂。实例锁保护配置，卷锁防止独占挂载与其他挂载或删除操作并发执行。
 use crate::{
     catalog, disk,
     engine::Engine,
@@ -91,8 +91,8 @@ fn release(target: &Path) -> Result<()> {
 
 pub fn bind(e: &Engine, sid: &str, m: &Mount) -> Result<()> {
     let target = endpoint(e, sid, m)?;
-    let source = e.volume(&m.id).join("disk");
-    if !disk::mounted(&source) {
+    let source = e.volume(&m.id, m.shared)?;
+    if !source.is_dir() {
         return Err(Fault::conflict("源卷尚未挂载"));
     }
     if fs::symlink_metadata(&target).is_ok() {
@@ -132,11 +132,14 @@ pub fn bind(e: &Engine, sid: &str, m: &Mount) -> Result<()> {
 // 撤挂前核对设备，防止误卸载其他卷。
 fn bound(e: &Engine, sid: &str, m: &Mount) -> Result<bool> {
     let target = endpoint(e, sid, m)?;
-    let source = e.volume(&m.id).join("disk");
+    let source = e.volume(&m.id, m.shared)?;
     if !disk::mounted(&target) {
         return Ok(false);
     }
-    if !disk::mounted(&source) || target.metadata()?.dev() != source.metadata()?.dev() {
+    // 项目卷共享同一文件系统设备号。整卷挂载还必须匹配源目录的 inode。
+    let src = source.metadata()?;
+    let dest = target.metadata()?;
+    if src.dev() != dest.dev() || m.sub_path.is_empty() && src.ino() != dest.ino() {
         return Err(Fault::conflict("挂载与原卷不一致，请核对实例状态"));
     }
     Ok(true)
@@ -189,11 +192,13 @@ fn unsupported_backend() -> Fault {
 }
 
 pub(crate) fn check_volume(body: &V) -> Result<()> {
-    if body.get("type").is_some_and(|kind| kind != "local")
+    if body
+        .get("type")
+        .is_some_and(|kind| kind != "local" && kind != "shared")
         || body.as_object().unwrap().keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "name" | "sizeMB" | "readOnly" | "poolID" | "type"
+                "name" | "sizeMB" | "readOnly" | "poolID" | "type" | "shareable"
             )
         })
     {
@@ -366,26 +371,21 @@ impl Worker {
                 if s.cfg.mounts.len() >= 5 {
                     return Err(Fault::conflict("每个实例最多挂载 5 个卷"));
                 }
-                self.load_volumes(s, std::slice::from_ref(&m), false)
-                    .await?;
                 s.cfg.mounts.push(m.clone());
             }
             let mut tx = self.st.db.begin().await?;
             // 先按原始卷 ID 加锁并检查权限，再预写引用与事件。物理发布失败时整笔回滚。
-            let row: V = sqlx::query_scalar(
-                "SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind='volume' FOR SHARE",
-            )
-            .bind(&s.team)
-            .bind(&m.id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if !remove {
-                catalog::check_mount_access(&row)?;
-            }
-            if row["node"] != self.st.node
-                || !remove && (row["status"] != "ready" || row["readOnly"] == true && !m.read_only)
-            {
-                return Err(Fault::conflict("存储卷状态或权限已变化"));
+            if remove {
+                // 被管理员禁止新增挂载后仍允许撤挂。
+                sqlx::query(
+                    "SELECT id FROM objects WHERE team=$1 AND id=$2 AND kind='volume' FOR SHARE",
+                )
+                .bind(&s.team)
+                .bind(&m.id)
+                .fetch_one(&mut *tx)
+                .await?;
+            } else {
+                self.open_volume(&mut tx, s, &m).await?;
             }
             let action = if remove {
                 "volume_detach"

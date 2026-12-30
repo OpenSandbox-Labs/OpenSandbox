@@ -470,7 +470,11 @@ async fn fork(c: &Call, sid: &str) -> Result<Response> {
     let snap = match c
         .job(
             sid,
-            "snapshot",
+            if count > 1 && memory {
+                "batch_fork"
+            } else {
+                "snapshot"
+            },
             json!({"retentionSeconds":600,"memory":memory}),
         )
         .route(st)

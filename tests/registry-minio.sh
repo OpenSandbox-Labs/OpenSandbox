@@ -8,6 +8,8 @@ export COMPOSE_PROJECT_NAME=osciregistry$(openssl rand -hex 6)
 export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-$PWD/.cache/registry-distribution}
 export OPENSANDBOX_DISTRIBUTION_MODE=local
 OPENSANDBOX_STATE=$(mktemp -d "$PWD/.cache/registry.XXXXXXXX")
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+unset OPENSANDBOX_JUICEFS_ROOT
 export OPENSANDBOX_STATE OPENSANDBOX_ARTIFACT_PORT=45295 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45295
 export OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT="$OPENSANDBOX_ARTIFACT_ENDPOINT"
@@ -15,10 +17,14 @@ unset OPENSANDBOX_IMAGE_IMPORT
 export OPENSANDBOX_REGISTRIES=docker.io,ghcr.io
 unset OPENSANDBOX_CONFIG_DIR OPENSANDBOX_DATABASE_URL
 cleanup() {
-  docker compose down -v --timeout 3
-  rm -rf -- "$OPENSANDBOX_STATE"
+  local failed=0
+  bash deploy/volumes.sh unmount || failed=1
+  docker compose down -v --timeout 3 || failed=1
+  (( failed == 0 )) || return 1
+  rm -rf --one-file-system -- "$OPENSANDBOX_STATE"
 }
 trap cleanup EXIT
+bash deploy/volumes.sh xfs
 cp .state/{pg-user,redis-token,session.key,admin.key,demo.key,other.key,worker.key} "$OPENSANDBOX_STATE/"
 docker compose up -d minio --wait --wait-timeout 90
 docker compose run --rm -T --no-deps -e BUCKET="$OPENSANDBOX_ARTIFACT_BUCKET" init-artifacts

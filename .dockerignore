@@ -11,3 +11,4 @@
 !web/*.svg
 !web/*.txt
 !LICENSE
+!deploy/compose/juicefs-client.sh

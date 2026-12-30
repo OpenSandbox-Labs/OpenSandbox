@@ -22,9 +22,9 @@
 
 配置共享制品端点和桶。同一恢复池内，各 Worker 的 `OPENSANDBOX_RECOVERY_KEY_FILE` 都要指向密钥文件的绝对路径。各文件须包含相同的 64 个十六进制字符。文件须归 Worker 运行用户所有，且仅该用户可访问。镜像签名密钥和桶凭证不能代替恢复密钥。设置 `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=300` 可每五分钟请求一次恢复点，最短间隔 30 秒。采集时会短暂暂停会话，任务繁忙则延后。最多保留三个恢复点。将 `OPENSANDBOX_ARCHIVE_AFTER_SECONDS` 设为正值可在长时间暂停后清理已验证的本地缓存。远端检查点仍随会话过期。
 
-管理员可参照[恢复示例](../tests/recovery-points.mjs)采集恢复点、按 Unix 时间选择保留点或在排空 Worker 时迁移。迁移会暂停实例并在合格的新 Worker 上恢复，需要空闲容量、兼容资源和相同恢复域。外部挂载或依赖节点本地输入的会话不参与迁移。恢复会丢失所选时间点之后的更改。禁止重放结果未知的写入。PostgreSQL 租约限制并发归属，无法关闭失联主机。
+管理员可参照[恢复示例](../tests/recovery-points.mjs)采集恢复点、按 Unix 时间选择保留点或在排空 Worker 时迁移。迁移会暂停实例并在合格的新 Worker 上恢复，需要空闲容量、兼容资源和相同恢复域。挂载本地卷或依赖节点本地输入的会话不参与迁移。共享卷允许同池已挂载 JuiceFS 的目标节点重新挂载。恢复会丢失所选时间点之后的更改。禁止重放结果未知的写入。PostgreSQL 租约限制并发归属，无法关闭失联主机。
 
-将 `OPENSANDBOX_JUICEFS_ROOT` 指向每个 Worker 上已有的 JuiceFS 绝对挂载路径。卷仍限定在单个节点且只有一个所有者。[存储测试](../tests/juicefs.sh)在支持 reflink 的文件系统上验证重新挂载和经过认证的检查点克隆。快照配额按逻辑 MiB 计算，与物理去重无关。在线制品回收只处理过期的孤立快照对象，共享块仍需[离线回收](incremental.zh-CN.md)。
+主干未发布的[本地卷使用 XFS，共享卷使用 JuiceFS](volumes.zh-CN.md)。外部卷数据需与快照分开备份。快照配额按逻辑 MiB 计算。在线制品回收只处理超龄的孤立快照对象，共享分块仍需[离线回收](incremental.zh-CN.md)。
 
 ## 调度和弹性
 

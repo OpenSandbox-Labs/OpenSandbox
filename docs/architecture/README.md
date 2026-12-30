@@ -56,7 +56,7 @@ See [pool configuration](../scheduling.md) and [request failures](../implementat
 
 The [engine](../../src/engine.rs) clears the child environment and invokes a specific gVisor `runsc` binary with `--platform=systrap`. Guest execution needs no KVM. With `--directfs=false` and `--gofer-network-namespace=new`, the filesystem proxy runs in a separate network namespace. A missing runtime fails the operation. Guest commands never fall back to a host shell.
 
-Every worker [verifies the signed manifest](../distribution.md) and mounts a read-only root. dm-verity checks blocks as they are read. ComposeFS metadata maps paths and attributes to file contents. Templates in the same workspace scope or in the operator-managed `public` scope can reuse identical file contents in read-only EROFS packs. Each sandbox writes to its own work disk. Volumes, snapshots and checkpoints have separate storage and access rules.
+Every worker [verifies the signed manifest](../distribution.md) and mounts a read-only root. dm-verity checks blocks as they are read. ComposeFS metadata maps paths and attributes to file contents. Templates in the same workspace scope or in the operator-managed `public` scope can reuse identical file contents in read-only EROFS packs. On main (unreleased), [volumes](../volumes.md) back `/home/user` and data mounts. Local XFS binds data to one worker. Shared JuiceFS mounts directly across eligible workers in a pool. Volumes, snapshots and checkpoints have separate storage and access rules.
 
 ## Serverless capacity and recovery
 
@@ -75,7 +75,7 @@ sequenceDiagram
     participant D as Checkpoint storage
     A->>W: Pause
     W->>P: pausing
-    W->>D: Persist work disk and optional execution state
+    W->>D: Capture private files, volume references and optional execution state
     W->>P: paused
     A->>P: Reacquire capacity on connect
     A->>W: Resume
@@ -90,7 +90,7 @@ sequenceDiagram
 
 </details>
 
-A [pause](../../src/lifecycle.rs) continues the same session on resume. A [named snapshot](../../src/storage.rs) can seed a **new** session. If that restore fails, the worker removes the incomplete branch and retains the source snapshot. Mounted volumes keep their own lifetime. Check a file, an interpreter variable and a volume write independently. Reopen external streams after restore.
+A [pause](../../src/lifecycle.rs) continues the same session on resume. A [named snapshot](../../src/storage.rs) can seed a **new** session. If that restore fails, the worker removes the incomplete branch and retains the source snapshot. Fork and named snapshots give each new sandbox a private copy of `/home/user` and drop its original volume mount. Mounts under `/mnt` still reference live volumes. Check a file, an interpreter variable and a volume write independently. Reopen external streams after restore.
 
 For host loss, verify shared artifacts, keys and fencing before takeover. [Incremental storage](../incremental.md) reuses remote blocks while local archives remain complete. See [runtime modes](../implementation/runtime.md), [memory reclaim](../memory-reclaim.md) and [fleet recovery](../platform.md).
 

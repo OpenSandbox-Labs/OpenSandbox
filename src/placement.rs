@@ -119,7 +119,7 @@ pub async fn describe(st: &Store, u: &User) -> Result<V> {
     requirements["concurrency"] = limits["perSandbox"].clone();
     Ok(
         json!({"requirements":requirements,"pools":pools,"limits":limits,
-        "hostRequirements":{"distribution":"Ubuntu 24.04","cgroup":2,"kernelFeatures":["namespaces","seccomp","tmpfs"]},
+        "hostRequirements":{"distribution":"Ubuntu 24.04","cgroup":2,"kernelFeatures":["namespaces","seccomp","tmpfs","xfs","projectQuota"]},
         "minimum":{"cpuCount":0.25,"memoryMB":128,"diskSizeMB":16}}),
     )
 }

@@ -14,6 +14,7 @@
 | --- | --- |
 | Run code | [Shell commands](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/run.html) · [Python](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/run-code.html) · [Git](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/git.html) |
 | Use my own environment | [Import a Docker image](docker-images.md) · [Build from a Dockerfile](templates.md) |
+| Keep files after release | [Local and shared volumes](volumes.md) · main, unreleased |
 | Save progress | [Pause a sandbox](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/pause.html) · [Take a snapshot](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/snapshot.html) · [Mount a volume](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/mount.html) |
 | Connect to the network | [Preview a service](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/preview.html) · [Restrict outbound traffic](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/update-network.html) · [Inject credentials](https://opensandbox-labs.github.io/OpenSandbox/docs/manual/headers.html) |
 

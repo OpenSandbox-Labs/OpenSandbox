@@ -154,16 +154,30 @@ pub async fn mounts(st: &Store, u: &User, raw: &V) -> Result<Vec<Mount>> {
     resolve_mounts(st, u, raw, false).await
 }
 
-// 创建与运行中追加使用相同的卷归属、子路径和只读策略，目标路径分开，避免相互遮盖。
 pub(crate) async fn resolve_mounts(st: &Store, u: &User, raw: &V, hot: bool) -> Result<Vec<Mount>> {
+    let (mounts, workspace) = mount_specs(st, u, raw, hot).await?;
+    if workspace.is_some() {
+        return Err(Fault::bad("工作目录卷只能在新建实例时指定"));
+    }
+    Ok(mounts)
+}
+
+// 创建与运行中追加使用相同的卷归属、子路径和只读策略，目标路径分开，避免相互遮盖。
+async fn mount_specs(
+    st: &Store,
+    u: &User,
+    raw: &V,
+    hot: bool,
+) -> Result<(Vec<Mount>, Option<i64>)> {
     if raw.is_null() {
-        return Ok(vec![]);
+        return Ok((vec![], None));
     }
     let list = raw
         .as_array()
         .filter(|l| l.len() <= 5)
         .ok_or_else(|| Fault::bad("挂载数量不能超过 5"))?;
     let mut items: Vec<Mount> = vec![];
+    let mut workspace = None;
     for m in list {
         let v = st.item(&u.team, "volume", label(m, "name", 80)?).await?;
         check_mount_access(&v)?;
@@ -171,7 +185,10 @@ pub(crate) async fn resolve_mounts(st: &Store, u: &User, raw: &V, hot: bool) -> 
         if hot && !path.strip_prefix("/mnt/live/").is_some_and(safe_id) {
             return Err(Fault::bad("追加路径应为 /mnt/live/单级目录"));
         }
-        if !hot && (path == "/mnt/live" || !path.strip_prefix("/mnt/").is_some_and(safe_id)) {
+        if !hot
+            && path != "/home/user"
+            && (path == "/mnt/live" || !path.strip_prefix("/mnt/").is_some_and(safe_id))
+        {
             return Err(Fault::bad("挂载路径应为 /mnt/卷目录"));
         }
         let id = v["id"].as_str().unwrap();
@@ -193,14 +210,24 @@ pub(crate) async fn resolve_mounts(st: &Store, u: &User, raw: &V, hot: bool) -> 
         if m.get("readOnly").is_some_and(|v| !v.is_boolean()) {
             return Err(Fault::bad("只读标志必须为布尔值"));
         }
+        let read_only = v["readOnly"] == true || m["readOnly"] == true;
+        // 工作目录承载运行时写入，不能被只读卷、子目录或另一份工作盘遮盖。
+        if path == "/home/user" {
+            if read_only || !sub_path.is_empty() {
+                return Err(Fault::bad("工作目录只能挂载完整的可写卷"));
+            }
+            workspace = Some(v["sizeMB"].as_i64().ok_or_else(Fault::absent)?);
+        }
         items.push(Mount {
             id: id.into(),
             path: path.into(),
             sub_path: sub_path.into(),
-            read_only: v["readOnly"] == true || m["readOnly"] == true,
+            read_only,
+            shared: v["type"] == "shared",
+            shareable: v["shareable"] != false,
         });
     }
-    Ok(items)
+    Ok((items, workspace))
 }
 // 版本配置保存的是卷 ID。卷删除后即使有人用该 ID 作为新卷名称，也不能悄悄换源。
 pub async fn bound_mounts(st: &Store, u: &User, raw: &V) -> Result<Vec<Mount>> {
@@ -273,6 +300,27 @@ pub fn metadata(value: &V) -> Result<BTreeMap<String, String>> {
     Ok(meta)
 }
 
+pub(crate) fn check_workspace(cfg: &Config, disk: i64) -> Result<()> {
+    if cfg.mounts.iter().any(|m| m.path == "/home/user") {
+        if cfg.keep_workspace {
+            return Err(Fault::bad("已有工作目录卷，不能同时指定 keepWorkspace"));
+        }
+        if disk != cfg.shape.disk {
+            return Err(Fault::conflict("实例变配不能改变已有工作目录卷的容量"));
+        }
+    }
+    if cfg.keep_workspace {
+        // 删除时工作盘会变成团队可见的命名卷，不能放宽私享权限或保留内部任务数据。
+        if !cfg.exclusive.is_empty() || cfg.warm.is_some() || cfg.trial {
+            return Err(Fault::bad("私享、预热和试跑实例不能保留工作目录"));
+        }
+        if disk > 8192 {
+            return Err(Fault::bad("保留工作目录的容量上限为 8192 MiB"));
+        }
+    }
+    Ok(())
+}
+
 pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     crate::hotmount::check_create(b)?;
     let profile = crate::placement::profile();
@@ -304,6 +352,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
                 | "secrets"
                 | "envVars"
                 | "volumeMounts"
+                | "keepWorkspace"
                 | "autoscaling"
                 | "cpuCount"
                 | "memoryMB"
@@ -318,6 +367,9 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     }
     if b["autoPauseMemory"] == false {
         return Err(Fault::bad("自动暂停仅支持完整快照，只盘暂停需手动请求"));
+    }
+    if b.get("keepWorkspace").is_some_and(|v| !v.is_boolean()) {
+        return Err(Fault::bad("keepWorkspace 必须为布尔值"));
     }
     let timeout = int(&b["timeout"], 300, 1, 604800)? as u64;
     let template = b["templateID"]
@@ -362,6 +414,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
             _ => return Err(Fault::bad("visibility 必须为 private 或 workspace")),
         },
         mounts: Vec::new(),
+        keep_workspace: b["keepWorkspace"] == true,
         start: String::new(),
         ready: String::new(),
         source: None,
@@ -415,6 +468,8 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
             // 从快照派生的沙箱不继承源实例的出网凭据和放行策略。
             origin.network = config.network.clone();
             u.check_env(&origin)?;
+            // 新分支单独选择是否保留工作盘，不继承源实例的保留意愿。
+            origin.keep_workspace = config.keep_workspace;
             // 克隆和恢复只继承分支点实际规格，不复制原实例的伸缩授权与预留。
             if b.get("autoscaling").is_some() {
                 return Err(Fault::bad("快照恢复不支持指定自动伸缩策略"));
@@ -466,6 +521,7 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
             origin.template = row["id"].as_str().unwrap().into();
             origin.source = Some(origin.template.clone());
             origin.title = row["name"].as_str().unwrap().into();
+            check_workspace(&origin, origin.shape.disk)?;
             return Ok(origin);
         }
         row
@@ -477,6 +533,20 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     config.build = t["build"].as_str().unwrap_or("").into();
     config.edition = t["edition"].as_str().unwrap_or(edition).into();
     config.shape = Shape::default().patch(&t)?.patch(b)?;
+    config.mounts = if let Some(list) = b.get("volumeMounts") {
+        let (mounts, workspace) = mount_specs(st, u, list, false).await?;
+        if let Some(size) = workspace {
+            if b.get("diskSizeMB").is_some() && config.shape.disk != size {
+                return Err(Fault::bad("工作目录卷容量由存储卷决定，请省略 diskSizeMB"));
+            }
+            // 先按已有卷的配额确定工作盘规格，避免弹性上下限沿用模板的默认容量。
+            config.shape.disk = size;
+        }
+        mounts
+    } else {
+        bound_mounts(st, u, &t["volumeMounts"]).await?
+    };
+    check_workspace(&config, config.shape.disk)?;
     if let Some(value) = b.get("autoscaling") {
         let policy = Autoscaling::parse(value, config.shape)?;
         if policy.min.patch(b)? != policy.min {
@@ -522,13 +592,9 @@ pub async fn resolve(st: &Store, u: &User, b: &V) -> Result<Config> {
     if config.env.len() > 32 {
         return Err(Fault::bad("合并后的环境变量最多 32 个"));
     }
-    config.mounts = if let Some(list) = b.get("volumeMounts") {
-        mounts(st, u, list).await?
-    } else {
-        bound_mounts(st, u, &t["volumeMounts"]).await?
-    };
     Ok(config)
 }
+
 pub async fn create(st: &Store, u: &User, b: &V, key: Option<&str>, rid: &str) -> Result<V> {
     if key.is_some_and(|k| k.is_empty() || k.len() > 128) {
         return Err(Fault::bad("幂等键长度需在 1 到 128 之间"));
@@ -544,6 +610,8 @@ pub async fn launch(
     b: &V,
     rid: &str,
 ) -> Result<V> {
+    // 内部调用在解析后才设置预热、试跑标记和最终规格，按实际启动配置复核。
+    check_workspace(&cfg, cfg.shape.disk)?;
     let started = scheduler::allocate(st, u, cfg, key, b, rid).await?;
     finish(st, u, started, rid).await
 }

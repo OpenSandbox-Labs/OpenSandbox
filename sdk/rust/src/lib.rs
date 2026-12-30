@@ -103,11 +103,27 @@ impl Client {
         idempotency_key: Option<&str>,
         network: Value,
     ) -> Result<Reply<Sandbox>> {
+        let mut options = serde_json::json!({});
+        if !network.is_null() {
+            options["network"] = network;
+        }
+        self.create_with_options(template, lease, idempotency_key, options)
+            .await
+    }
+
+    /// 创建选项使用网关字段名，支持 volumeMounts、keepWorkspace 和 network。
+    pub async fn create_with_options(
+        &self,
+        template: &str,
+        lease: Duration,
+        idempotency_key: Option<&str>,
+        options: Value,
+    ) -> Result<Reply<Sandbox>> {
         if lease.is_zero() || lease.subsec_nanos() != 0 {
             return Err(Error::local("input", "租期应为正整数秒"));
         }
         self.0
-            .create_with_network(template, lease.as_secs(), idempotency_key, network)
+            .create_with_options(template, lease.as_secs(), idempotency_key, options)
             .await?
             .map(|session| Ok(self.bind(session)))
     }

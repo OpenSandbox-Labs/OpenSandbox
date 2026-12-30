@@ -32,7 +32,7 @@ function sample(stage,used,reason){
     SELECT extract(epoch FROM clock_timestamp());`))
 }
 async function idleCache(id){
-  // 工作盘是 tmpfs，不能冒充可丢弃的文件页。只在本轮独占 cgroup 加载干净文件缓存，
+  // 不改动客户工作盘。只在本轮独占 cgroup 加载干净文件缓存，
   // 写入进程退出后由真实 Worker 的监控循环判断空闲并回收，不直接调用回收函数。
   const group='/sys/fs/cgroup/'+id, file=state+'/runs/'+ns+'/cold-cache'
   const read=key=>Number(readFileSync(group+'/memory.'+key,'utf8'))

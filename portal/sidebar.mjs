@@ -170,6 +170,7 @@ export const sections = [
     '沙箱存储',
     [
       ['Persistent volumes', '持久卷', 'manual/volumes'],
+      ['Volume storage and API', '存储卷配置与 API', 'volumes'],
       ['Mount and unmount volumes', '在线挂载和卸载卷', 'manual/mount'],
       ['Object storage transfers', '对象存储文件传输', 'manual/objects'],
       ['Snapshots', '快照', 'manual/snapshot'],

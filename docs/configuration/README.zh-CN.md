@@ -8,6 +8,7 @@
 
 | 要改什么 | 参数或入口 |
 | --- | --- |
+| [工作盘与数据卷](../volumes.zh-CN.md) | `keepWorkspace` `volumeMounts` `type` `shareable` `readOnly` |
 | [网关地址与工作区密钥](sandbox.zh-CN.md#连接网关) | `OPENSANDBOX_URL` `E2B_API_KEY` `apiUrl` `sandboxUrl` |
 | [环境变量与标签](sandbox.zh-CN.md#创建沙箱并运行命令) | `envs` `metadata` |
 | [请求、租期和命令超时](sandbox.zh-CN.md#调整超时与到期行为) | `request_timeout` `timeout` `requestTimeoutMs` `timeoutMs` |

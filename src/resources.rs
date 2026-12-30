@@ -38,6 +38,8 @@ pub async fn list(c: &Call, kind: &str) -> Result<V> {
                 r["id"].as_str().unwrap(),
             )
             .await?;
+            // 完整暂停释放独占权，但仍保留删除保护；两个计数分别用于挂载选择和引用展示。
+            r["activeInstances"] = json!(refs.iter().filter(|x| x["active"] == true).count());
             r["instances"] = json!(refs.iter().filter(|x| x["kind"] == "sandbox").count());
             r["references"] = json!(refs);
         }
@@ -266,21 +268,31 @@ pub async fn secret(c: &Call) -> Result<V> {
 pub async fn volume(c: &Call) -> Result<V> {
     let b = c.body()?;
     crate::hotmount::check_volume(&b)?;
-    if b.get("readOnly").is_some_and(|v| !v.is_boolean()) {
-        return Err(Fault::bad("只读标志必须为布尔值"));
+    if ["readOnly", "shareable"]
+        .iter()
+        .any(|k| b.get(*k).is_some_and(|v| !v.is_boolean()))
+    {
+        return Err(Fault::bad("readOnly 和 shareable 必须为布尔值"));
     }
+    let kind = b["type"].as_str().unwrap_or("local");
+    let shared = kind == "shared";
+    let pool = crate::placement::check(&c.st, &c.user, &b).await?;
     let title = name(label(&b, "name", 48)?)?;
     let size = int(&b["sizeMB"], 128, 16, 8192)?;
     let vol = id("vol");
     let mut tx = c.st.db.begin().await?;
     quota::resource(&mut tx, &c.user.account, "volume", size).await?;
+    // 共享卷也保留一个管理节点处理扩容和删除，运行时只绑定资源池和实际可用的 JuiceFS。
     let (node,pool):(String,String)=sqlx::query_as("SELECT n.id,n.pool FROM nodes n JOIN pools p ON p.id=n.pool
         WHERE n.mode='ready' AND n.heartbeat>$1 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
         AND p.mode='ready' AND (p.accounts='[]'::jsonb OR p.accounts ? $2)
         AND p.checked>$1-105 AND (p.probe->>'connected')::boolean IS TRUE
-        AND ($3::text IS NULL OR n.pool=$3) ORDER BY n.heartbeat DESC LIMIT 1 FOR SHARE OF n,p")
-        .bind(now()-15.).bind(&c.user.account).bind(b["poolID"].as_str().filter(|s|!s.is_empty()))
-        .fetch_optional(&mut *tx).await?.ok_or_else(Fault::capacity)?;
+        AND ($3::text IS NULL OR n.pool=$3) AND (NOT $4 OR n.health->'juicefs'='true'::jsonb)
+        ORDER BY n.heartbeat DESC LIMIT 1 FOR SHARE OF n,p")
+        .bind(now()-15.).bind(&c.user.account).bind(pool).bind(shared)
+        .fetch_optional(&mut *tx).await?.ok_or_else(|| if shared {
+            Fault::new(503, "capacity", "指定资源池没有可用的 JuiceFS 执行节点")
+        } else { Fault::capacity() })?;
     let item = Store::add(
         &mut tx,
         &c.user,
@@ -288,7 +300,7 @@ pub async fn volume(c: &Call) -> Result<V> {
         &vol,
         title,
         json!({"status":"ready","sizeMB":size,
-        "node":node,"pool":pool,"type":"local","createdBy":c.user.actor,
+        "node":node,"pool":pool,"type":kind,"shareable":b["shareable"]!=false,"createdBy":c.user.actor,
         "accessRevision":0,"mountBlocked":false,"readOnly":b["readOnly"]==true}),
     )
     .await?;
@@ -324,17 +336,12 @@ pub async fn volume_access(c: &Call, uid: &str) -> Result<V> {
     if (obj["mountBlocked"] == true) == blocked {
         return Ok(public(obj));
     }
-    if blocked {
-        let active:bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE team=$1 AND active AND doc->'cfg'->'mounts' @> $2::jsonb)")
-            .bind(&c.user.team).bind(json!([{"id":uid}])).fetch_one(&mut *tx).await?;
-        if active {
-            return Err(Fault::new(
-                409,
-                "volume_in_use",
-                "请先撤挂此卷或完整暂停所有使用中的实例",
-            ));
-        }
+    if blocked && crate::scheduler::volume_in_use(&mut tx, &c.user.team, "", uid).await? {
+        return Err(Fault::new(
+            409,
+            "volume_in_use",
+            "请先撤挂此卷或完整暂停所有使用中的实例",
+        ));
     }
     obj["mountBlocked"] = json!(blocked);
     obj["accessRevision"] = json!(revision + 1);
@@ -602,6 +609,17 @@ async fn publish(st: &Store, pending: &V, ts: f64, checked: Result<String>) -> R
         if conflict {
             checked = Err(Fault::conflict("模板或快照名称已存在"))
         }
+    }
+    // 试跑不挂载客户卷。发布时再次锁定引用，避免试跑期间被撤回的权限进入新版本。
+    if checked.is_ok()
+        && let Err(error) = crate::builds::lock_volumes(
+            &mut tx,
+            pending["team"].as_str().unwrap(),
+            &pending["volumeMounts"],
+        )
+        .await
+    {
+        checked = Err(error);
     }
     // 试跑过程中若管理员撤回授权，不能再将它发布为当前可用版本。
     if checked.is_ok()

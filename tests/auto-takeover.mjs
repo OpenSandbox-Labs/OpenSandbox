@@ -1,10 +1,10 @@
-// 同机两节点共享内核，cgroup 按 sid 命名。模拟节点离线时必须一并停止源客体并卸载工作盘。
+// 同机两节点共享内核，cgroup 按 sid 命名。停掉源客体，保留其独立 XFS 盘模拟节点离线。
 import { Sandbox } from '@e2b/code-interpreter'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assert, client, until, sleep } from './runtime.mjs'
+import { assert, client, until, sleep, workPath } from './runtime.mjs'
 
 const [phase,tmp]=process.argv.slice(2)
 const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_NODE:node,OPENSANDBOX_WORKER_PORT:port}=process.env
@@ -53,11 +53,6 @@ const present=n=>existsSync(join(dir(n),'runsc')) && (JSON.parse(runsc(n,'list',
 function removeGuest(n){
   if(present(n))runsc(n,'delete','--force',sid)
   assert.ok(!present(n))
-  const work=join(dir(n),sid,'work')
-  if(existsSync(work) && text('/proc/self/mountinfo').split('\n').some(line=>line.split(' ')[4]===work)){
-    assert.equal(realpathSync(work),work)
-    execFileSync('/usr/bin/umount',['--',work],{timeout:15000})
-  }
 }
 if(phase==='cleanup'){
   for(const n of ['node-a','node-b'])removeGuest(n)
@@ -98,6 +93,7 @@ if(phase==='failover'){
   },'目标节点自动接管',120)
   assert.ok(moved.generation>saved.generation)
   assert.ok(!present('node-a') && present('node-b'))
+  assert.equal(text(join(workPath(sid,'node-b',join(tmp,'.state/xfs')),'automatic.txt')),marker)
   console.log('PASS 失联后无需客户请求，第二节点已自动接管')
 } else {
   assert.equal(phase,'verify')

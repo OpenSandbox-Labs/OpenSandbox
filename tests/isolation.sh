@@ -14,6 +14,8 @@ fi
 deps=${OPENSANDBOX_STATE:-$home/.state}
 base=$(mktemp -d /tmp/opensandbox-iso.XXXXXXXX)
 export OPENSANDBOX_ISOLATION_DIR=$base OPENSANDBOX_STATE=$base/state OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+unset OPENSANDBOX_JUICEFS_ROOT
 export OPENSANDBOX_PORT=21787 OPENSANDBOX_SECOND_PORT=21788 OPENSANDBOX_WORKER_PORT=21790 OPENSANDBOX_TLS_PORT=0
 export OPENSANDBOX_NODE=node-local OPENSANDBOX_URL=http://127.0.0.1:21787
 mkdir -m 700 "$OPENSANDBOX_STATE" "$base/.cache"
@@ -37,11 +39,13 @@ cleanup() {
   "$bin" api-down
   worker worker-down
   worker clean-test
+  bash deploy/volumes.sh unmount
   rm -rf --one-file-system -- "$base"
   exit "$result"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+bash deploy/volumes.sh xfs
 worker worker-up
 "$bin" api-up 8>&-
 second api-up

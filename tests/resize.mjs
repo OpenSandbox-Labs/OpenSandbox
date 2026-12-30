@@ -1,13 +1,12 @@
-// 真实进程、独立卷与双 API。控制面结果另与 cgroup、宿主挂载容量和写入内容交叉核对。
+// 真实进程、独立卷与双 API。控制面结果另与 cgroup、XFS 项目容量和写入内容交叉核对。
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, readlinkSync, statfsSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { assert, client, request, root, save, testReplica, until } from './runtime.mjs'
+import { assert, client, request, root, save, testReplica, until, workPath, xfsNode } from './runtime.mjs'
 
 const env=process.env
 assert.match(env.OPENSANDBOX_NAMESPACE,/^opensandbox_test_[a-f0-9]{12}$/)
 const privateDir=env.OPENSANDBOX_ISOLATION_DIR
-const nodeDir=env.OPENSANDBOX_STATE+'/runs/'+env.OPENSANDBOX_NAMESPACE+'/worker/'+(env.OPENSANDBOX_NODE||'node-local')
 const otherApi=await testReplica()
 const [owner,other,admin]=await Promise.all([client(),client('other'),client('admin')])
 const token=randomBytes(6).toString('hex')
@@ -15,7 +14,7 @@ const initial=await owner.quota()
 const MiB=1024*1024
 const volume=await owner.ui('volumes',{name:'resize-'+token,sizeMB:32})
 const mount='/mnt/files'
-const volpath=nodeDir+'/volumes/'+volume.id+'/disk'
+const volpath=xfsNode()+'/volumes/'+volume.id
 const resizeVolume=sizeMB=>owner.ui('volumes/'+volume.id,{sizeMB},'PATCH')
 async function create(user,body){
   const r=await request('/sandboxes',user.login,{timeout:600,idleSeconds:300,...body},'POST',[503])
@@ -26,7 +25,7 @@ const sandbox=await create(owner,{cpuCount:1,memoryMB:512,diskSizeMB:64,envVars:
   volumeMounts:[{name:volume.id,path:mount}]})
 const sid=sandbox.sandboxID
 assert.match(sid,/^rl-[a-z0-9]+$/)
-const dir=nodeDir+'/'+sid+'/work'
+const dir=workPath(sid)
 const cg='/sys/fs/cgroup/'+sid
 const path='/sandboxes/'+sid
 const inspect=(who=owner)=>who.ui('sandboxes/'+sid)
@@ -34,7 +33,11 @@ const change=body=>request(path+'/resources',owner.login,body,'PATCH')
 const shape=({cpuCount,memoryMB,diskSizeMB})=>({cpuCount,memoryMB,diskSizeMB})
 const text=file=>readFileSync(file,'utf8')
 const sha=v=>createHash('sha256').update(v).digest('hex')
-const disk=file=>{const s=statfsSync(file);return s.bsize*s.blocks/MiB}
+const disk=file=>{
+  const s=statfsSync(file)
+  assert.equal(s.type,0x58465342,'需要实际挂载的 XFS')
+  return s.bsize*s.blocks/MiB
+}
 const report={rounds:[]}
 async function shell(who,id,code){
   const r=await who.ui('sandboxes/'+id+'/tool',{type:'shell',code})
@@ -208,7 +211,9 @@ try{
   await request(path+'/pause',owner.login,{})
   const paused=await inspect()
   assert.ok(!paused.actual&&paused.captured.memoryBytes>0)
-  await until(async()=> (await owner.ui('volumes/'+volume.id)).actualMB===null,'暂停后卷落盘')
+  // 直接挂载的项目配额在实例暂停之后仍然存在，卷无需等待回写。
+  assert.equal((await owner.ui('volumes/'+volume.id)).actualMB,disk(volpath))
+  assert.equal(disk(volpath),32)
   assert.ok((await owner.ui('volumes/'+volume.id)).minimumMB>=18)
   await refuse(resizeVolume(16),409)
   await refuse(change({diskSizeMB:16}),409)

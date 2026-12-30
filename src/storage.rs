@@ -11,12 +11,6 @@ use crate::{
 use serde_json::{Value as V, json};
 use std::{fs, time::Instant};
 
-fn saved_usage(root: &std::path::Path) -> Option<u64> {
-    fs::read(root.join("usedBytes"))
-        .ok()
-        .and_then(|s| serde_json::from_slice(&s).ok())
-}
-
 pub fn snapshot_segment(value: &str) -> bool {
     safe_id(value)
         && value.len() <= 64
@@ -141,7 +135,7 @@ pub async fn volume_references(
     uid: &str,
 ) -> Result<Vec<V>> {
     Ok(sqlx::query_scalar(
-        "SELECT jsonb_build_object('kind','sandbox','id',id)
+        "SELECT jsonb_build_object('kind','sandbox','id',id,'active',active)
         FROM sessions WHERE team=$1 AND state<>'deleted' AND doc->'cfg'->'mounts' @> $2::jsonb
         UNION ALL SELECT jsonb_build_object('kind',kind,'id',id) FROM objects WHERE team=$1
         AND kind IN ('snapshot','template') AND (data->'_cfg'->'mounts' @> $2::jsonb
@@ -154,17 +148,22 @@ pub async fn volume_references(
     .await?)
 }
 
-// 只有复制完全成功并清除标记的挂载才有资格回写。中断留下的半卷始终从上一版重新加载。
-fn discard_partial(root: &std::path::Path) -> Result<()> {
-    let flag = root.join("loading");
-    if flag.exists() {
-        disk::detach(&root.join("disk"))?;
-        fs::remove_file(flag)?;
+fn volume_space(path: &std::path::Path, shared: bool) -> Result<(u64, u64)> {
+    if shared {
+        disk::juice::space(path)
+    } else {
+        disk::xfs::space(path)
     }
-    Ok(())
 }
+
 impl Worker {
-    pub async fn capture(&self, s: &mut Session, args: &V, rid: &str) -> Result<V> {
+    pub async fn capture(
+        &self,
+        s: &mut Session,
+        args: &V,
+        rid: &str,
+        batch_fork: bool,
+    ) -> Result<V> {
         let live = s.state == "running";
         if (!live && s.state != "paused") || s.inflight {
             return Err(Fault::conflict("当前状态不可创建快照"));
@@ -209,15 +208,22 @@ impl Worker {
         if taken {
             return Err(Fault::conflict("快照名与已有模板冲突"));
         }
-        let data = merge(
+        // 命名快照与分叉封存工作目录内容。附加卷仍是引用，外接 HOME 不继承写入权限。
+        let mut cfg = s.cfg.clone();
+        cfg.mounts.retain(|m| m.path != "/home/user");
+        cfg.keep_workspace = false;
+        let mut data = merge(
             s.cfg.shape.value(),
             json!({"source":s.id,"template":s.cfg.template,"node":s.node,"anonymous":anonymous,
             "visibility":if s.cfg.exclusive.is_empty(){"workspace"}else{"private"},
-            "edition":s.cfg.edition,"status":"creating","generation":s.generation,"_cfg":s.cfg,
+            "edition":s.cfg.edition,"status":"creating","generation":s.generation,"_cfg":cfg,
             "sizeMB":reserved,"mode":if memory{"full"}else{"filesystem"},"memory":memory,"metadata":metadata,
-            "build":s.cfg.build,"image":s.cfg.image,"volumePolicy":"reference","volumeMounts":s.cfg.mounts,
+            "build":s.cfg.build,"image":s.cfg.image,"volumePolicy":"reference","volumeMounts":cfg.mounts,
             "retentionSeconds":retention,"expiresAt":now()+retention as f64,"encryption":"AES-256-GCM"}),
         );
+        if batch_fork && live && memory && anonymous {
+            data["_batchFork"] = json!(true);
+        }
         Store::add(&mut tx, &user, "snapshot", &uid, &label, data).await?;
         tx.commit().await?;
         let started = Instant::now();
@@ -325,128 +331,59 @@ impl Worker {
         if s.cfg.mounts.is_empty() {
             return Ok(());
         }
-        let _lock = self.storage.lock().await;
-        self.load_volumes(
-            s,
-            &s.cfg.mounts,
-            s.state != "starting" || s.cfg.source.is_some(),
-        )
-        .await
+        let _hold = self.storage.lock().await;
+        for m in &s.cfg.mounts {
+            let mut tx = self.st.db.begin().await?;
+            self.open_volume(&mut tx, s, m).await?;
+            tx.commit().await?;
+            if m.path == "/home/user" {
+                let dir = self.e.bundle(&s.id);
+                fs::create_dir_all(&dir)?;
+                disk::atomic(&dir.join("home-volume"), &json!([m.id, m.shared]))?;
+            }
+        }
+        Ok(())
     }
 
-    // 调用方持续持有 storage 锁。运行中首次追加新卷与恢复旧引用的空盘判定不同。
-    pub(crate) async fn load_volumes(
+    // 跨 Worker 首次打开时串行分配配额。已登记的卷丢失必须显式报错，不能再创建空目录。
+    pub(crate) async fn open_volume(
         &self,
+        tx: &mut crate::store::Tx<'_>,
         s: &Session,
-        mounts: &[Mount],
-        restoring: bool,
+        m: &Mount,
     ) -> Result<()> {
-        for m in mounts {
-            let vol = self.st.item(&s.team, "volume", &m.id).await?;
-            crate::catalog::check_mount_access(&vol)?;
-            // 删除后同名重建不能顶替旧卷。恢复时也不能带着历史写权限打开已经改为只读的源卷。
-            if vol["id"] != m.id
-                || vol["node"] != self.st.node
-                || vol["status"] != "ready"
-                || (vol["readOnly"] == true && !m.read_only)
-            {
-                return Err(Fault::conflict("存储卷不可用"));
+        let row: V = sqlx::query_scalar(
+            "SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind='volume' FOR UPDATE",
+        )
+        .bind(&s.team)
+        .bind(&m.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        crate::scheduler::lock_mount(tx, s, m).await?;
+        let initialized = row["_initialized"] == true;
+        let size = row["sizeMB"].as_i64().ok_or_else(Fault::absent)?;
+        let shared = m.shared;
+        let path = self.e.volume(&m.id, shared)?;
+        self.io(move |_| {
+            if initialized {
+                if !path.is_dir() || volume_space(&path, shared)?.0 != size as u64 * MIB {
+                    return Err(Fault::conflict("存储卷数据缺失或配额不一致"));
+                }
+            } else if shared {
+                disk::juice::create(&path, size)?;
+            } else {
+                disk::xfs::create(&path, size)?;
             }
-            let size = vol["sizeMB"].as_i64().ok_or_else(Fault::absent)?;
-            let root = self.e.volume(&m.id);
-            let initialized = vol["_initialized"] == true;
-            // 老版本没有首挂标记。暂停检查点或命名快照已经证明原实例挂过该卷。
-            let needs_data = initialized || restoring;
-            self.io(move |_| {
-                let p = root.join("disk");
-                discard_partial(&root)?;
-                if disk::mounted(&p) {
-                    if !root.join("dirty").exists() {
-                        disk::atomic(&root.join("dirty"), &json!(true))?;
-                    }
-                    return Ok(());
-                }
-                let saved = root.join("saved");
-                let backup = root.join("prior");
-                // 首挂才允许创建空卷。已挂过的卷丢失回写副本或尚未回写就失去挂载，必须阻止写入错误数据。
-                if root.join("dirty").exists()
-                    || (needs_data && !saved.is_dir() && !backup.is_dir())
-                {
-                    return Err(Fault::conflict("存储卷缺少最新数据，请先核对原节点"));
-                }
-                fs::create_dir_all(&root)?;
-                disk::atomic(&root.join("loading"), &json!(true))?;
-                disk::mount(&p, size)?;
-                if backup.is_dir() && !saved.is_dir() {
-                    fs::rename(backup, &saved)?;
-                }
-                if saved.is_dir()
-                    && let Err(e) = disk::copy(&saved, &p)
-                {
-                    discard_partial(&root)?;
-                    return Err(e);
-                }
-                fs::remove_file(root.join("loading"))?;
-                disk::atomic(&root.join("dirty"), &json!(true))?;
-                Ok(())
-            })
-            .await?;
-            if !initialized {
-                self.st
-                    .update(&s.team, "volume", &m.id, json!({"_initialized":true}))
-                    .await?;
-            }
+            Ok(())
+        })
+        .await?;
+        if !initialized {
+            sqlx::query("UPDATE objects SET data=jsonb_set(data,'{_initialized}','true') WHERE id=$1 AND team=$2 AND kind='volume'")
+                .bind(&m.id).bind(&s.team).execute(&mut **tx).await?;
         }
         Ok(())
     }
 
-    pub async fn flush(&self) -> Result<()> {
-        let _lock = self.storage.lock().await;
-        for entry in fs::read_dir(&self.e.volumes)? {
-            let root = entry?.path();
-            discard_partial(&root)?;
-            let p = root.join("disk");
-            if !disk::mounted(&p) {
-                continue;
-            }
-            let uid = root.file_name().unwrap().to_string_lossy().to_string();
-            let busy: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM sessions WHERE node=$1 AND active
-                AND doc->'cfg'->'mounts' @> $2::jsonb)",
-            )
-            .bind(&self.st.node)
-            .bind(json!([{"id":uid}]))
-            .fetch_one(&self.st.db)
-            .await?;
-            if busy {
-                continue;
-            }
-            // 最后一个使用者退出后再切换版本。复制失败保留原挂载和上次成功的副本。
-            self.io(move |_| {
-                let next = root.join("pending");
-                let saved = root.join("saved");
-                let prior = root.join("prior");
-                disk::remove(&next)?;
-                disk::copy(&p, &next)?;
-                if saved.is_dir() {
-                    disk::remove(&prior)?;
-                    fs::rename(&saved, &prior)?;
-                }
-                fs::rename(next, saved)?;
-                // 卸载后不能用宿主磁盘容量代替卷用量，保存末次无写入时的实际读数。
-                let (total, free) = disk::space(&p)?;
-                disk::atomic(&root.join("usedBytes"), &json!(total - free))?;
-                if root.join("dirty").exists() {
-                    fs::remove_file(root.join("dirty"))?;
-                }
-                disk::detach(&p)?;
-                disk::remove(&prior)?;
-                Ok(())
-            })
-            .await?;
-        }
-        Ok(())
-    }
     pub async fn reconcile_storage(&self) -> Result<()> {
         let rows:Vec<V>=sqlx::query_scalar("SELECT data FROM objects WHERE data->>'node'=$1 AND (
             (kind='snapshot' AND data->>'status'='creating') OR (kind='volume' AND data->>'status'='resizing'))")
@@ -493,47 +430,36 @@ impl Worker {
         let target = obj["targetMB"].as_i64().ok_or_else(Fault::absent)?;
         let before = obj["priorMB"].as_i64().ok_or_else(Fault::absent)?;
         let uid = obj["id"].as_str().unwrap();
-        let root = self.e.volume(uid);
+        let shared = obj["type"] == "shared";
+        let path = self.e.volume(uid, shared)?;
+        let initialized = obj["_initialized"] == true;
         let result = self
             .io(move |_| {
-                discard_partial(&root)?;
-                let mount = root.join("disk");
-                let trial = root.join("trial");
-                if disk::mounted(&trial) {
-                    disk::detach(&trial)?;
+                if !initialized {
+                    return Ok(true);
                 }
-                if disk::mounted(&mount) {
-                    let (total, free) = disk::space(&mount)?;
-                    if total == target as u64 * MIB {
-                        return Ok(true);
-                    }
-                    if target < before && total - free + MIB > target as u64 * MIB {
-                        return Ok(false);
-                    }
-                    let remounted = disk::remount(&mount, target);
-                    let (size, _) = disk::space(&mount)?;
-                    if size == target as u64 * MIB {
-                        return Ok(true);
-                    }
-                    if size == before as u64 * MIB {
-                        return Ok(false);
-                    }
-                    remounted?;
-                    return Err(Fault::worker("卷容量与目标不一致，等待对账"));
-                } else if target < before && root.join("saved").exists() {
-                    // 离线复制会把零块变成稀疏空洞，不能因此绕过末次挂载的缩容下界。
-                    if saved_usage(&root).is_some_and(|n| n + MIB > target as u64 * MIB) {
-                        return Ok(false);
-                    }
-                    disk::mount(&trial, target)?;
-                    let copied =
-                        disk::copy(&root.join("saved"), &trial).and_then(|_| disk::space(&trial));
-                    disk::detach(&trial)?;
-                    if !copied.is_ok_and(|(_, free)| free >= MIB) {
-                        return Ok(false);
-                    }
+                let (total, free) = volume_space(&path, shared)?;
+                if total == target as u64 * MIB {
+                    return Ok(true);
                 }
-                Ok(true)
+                if target < before && total.saturating_sub(free) + MIB > target as u64 * MIB {
+                    return Ok(false);
+                }
+                let change = if shared {
+                    disk::juice::resize(&path, target)
+                } else {
+                    disk::xfs::resize(&path, target)
+                };
+                // 配额写入后若返回异常，先核对实际值再结束工单；未知状态交给后续对账。
+                let actual = volume_space(&path, shared)?.0;
+                if actual == target as u64 * MIB {
+                    return Ok(true);
+                }
+                if actual == before as u64 * MIB {
+                    return Ok(false);
+                }
+                change?;
+                Err(Fault::worker("存储卷配额回读不一致"))
             })
             .await?;
         let failure = "卷无法调整到目标容量，已保留原容量和数据";
@@ -558,15 +484,13 @@ impl Worker {
             if row["node"] != self.st.node {
                 return Err(Fault::absent());
             }
-            let root = self.e.volume(&j.sid);
-            let mounted = root.join("disk");
-            let (actual, used) = if disk::mounted(&mounted) {
-                let (total, free) = disk::space(&mounted)?;
-                (Some(total / MIB), Some(total - free))
-            } else if root.join("saved").is_dir() && !root.join("dirty").exists() {
-                (None, saved_usage(&root))
+            let shared = row["type"] == "shared";
+            let (actual, used) = if row["_initialized"] == true {
+                let path = self.e.volume(&j.sid, shared)?;
+                let (total, free) = self.io(move |_| volume_space(&path, shared)).await?;
+                (Some(total / MIB), Some(total.saturating_sub(free)))
             } else {
-                (None, (row["_initialized"] != true).then_some(0))
+                (None, Some(0))
             };
             let rate: f64 = sqlx::query_scalar("SELECT volume FROM billing_prices")
                 .fetch_one(&self.st.db)
@@ -604,6 +528,11 @@ impl Worker {
             return Ok(json!({}));
         }
         if j.op == "resize_volume" {
+            let busy:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE team=$1 AND state<>'deleted' AND doc->'cfg'->'mounts' @> $2::jsonb)")
+                .bind(&j.team).bind(json!([{"id":j.sid,"path":"/home/user"}])).fetch_one(&mut *tx).await?;
+            if busy {
+                return Err(Fault::conflict("卷仍用作工作目录，请先释放实例再调整容量"));
+            }
             let target = int(&j.args["sizeMB"], 0, 16, 8192)?;
             let before = obj["sizeMB"].as_i64().unwrap_or_default();
             let account: String = sqlx::query_scalar("SELECT account FROM teams WHERE id=$1")
@@ -651,6 +580,7 @@ impl Worker {
             tx.commit().await?;
             return self.settle_volume(obj).await;
         }
+        let shared = obj["type"] == "shared";
         let path = if kind == "volume" {
             if !volume_references(&mut tx, &j.team, &j.sid)
                 .await?
@@ -658,7 +588,7 @@ impl Worker {
             {
                 return Err(Fault::conflict("卷仍被实例、模板或快照引用"));
             }
-            self.e.volume(&j.sid)
+            self.e.volume(&j.sid, shared)?
         } else {
             let busy: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM sessions WHERE team=$1 AND state='starting'
@@ -683,12 +613,15 @@ impl Worker {
         let prefix = format!("snapshots/{}", j.sid);
         self.io(move |_| {
             if kind == "volume" {
-                disk::detach(&path.join("disk"))?;
-                disk::detach(&path.join("trial"))?;
+                if shared {
+                    disk::juice::remove(&path)
+                } else {
+                    disk::xfs::remove(&path)
+                }
             } else {
                 remote::remove(&prefix)?;
+                disk::remove(&path)
             }
-            disk::remove(&path)
         })
         .await?;
         if j.rid == "retention" {

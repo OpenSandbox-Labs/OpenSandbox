@@ -4,7 +4,7 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { existsSync, readFileSync, statfsSync } from 'node:fs'
 import { arch, availableParallelism, cpus, release, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { assert, client, save, sleep, until } from './runtime.mjs'
+import { assert, client, save, sleep, until, workPath } from './runtime.mjs'
 
 const env = process.env
 assert.match(env.OPENSANDBOX_NAMESPACE || '', /^opensandbox_test_[a-f0-9]{12}$/)
@@ -75,7 +75,7 @@ function stats(values) {
   return { n:values.length, p50:p(.5), p95:p(.95), p99:p(.99) }
 }
 function footprint(s) {
-  const fs = statfsSync(s.dir+'/work')
+  const fs = statfsSync(s.work)
   assert.ok(existsSync(s.group+'/memory.current'))
   return { memoryBytes:Number(read(s.group+'/memory.current')), workUsedBytes:(fs.blocks-fs.bfree)*fs.bsize }
 }
@@ -95,6 +95,7 @@ async function launch(s, workload) {
   assert.match(sid,/^rl-[a-f0-9]+$/)
   s.group = '/sys/fs/cgroup/'+sid
   s.dir = join(root,sid)
+  s.work = workPath(sid)
   s.row.stage="measure"
   s.row.initial = footprint(s)
   if (workload==='browser') {
@@ -193,7 +194,7 @@ async function run(workload,count) {
     try {
       await until(async()=>{
         level.quotaAfter=await quota()
-        return slots.every(s=>!s.group || (!existsSync(s.group) && !existsSync(s.dir))) &&
+        return slots.every(s=>!s.group || (!existsSync(s.group) && !existsSync(s.dir) && !existsSync(s.work))) &&
           JSON.stringify(level.quotaBefore)===JSON.stringify(level.quotaAfter)
       },'资源回收',30)
       level.cleaned=true

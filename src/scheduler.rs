@@ -70,7 +70,7 @@ pub fn node_limits() -> V {
             })
             .unwrap_or_default()
             / 1024;
-        let disk = crate::disk::space(&crate::store::state_root())
+        let disk = crate::disk::space(&crate::disk::xfs::root())
             .map_or(0, |(_, free)| free.saturating_sub(MIN_FREE) / MIB);
         // 并发上限沿用本地策略，低配机器还要能容纳对应数量的最小规格。
         let active = 4_u64.min(memory / 128).min(disk / 16);
@@ -143,6 +143,89 @@ pub(crate) async fn reserve_migration(
     .await
 }
 
+// 先拿卷的排他锁，再用新语句查看前一个持有者提交的会话。撤权与独占准入共用这个判断，
+// 跨节点接管同一实例时排除自身，避免把所有权转移当成并发使用。
+pub(crate) async fn volume_in_use(
+    tx: &mut Tx<'_>,
+    team: &str,
+    sid: &str,
+    id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM sessions WHERE team=$1 AND id<>$2 AND active
+        AND doc->'cfg'->'mounts' @> $3::jsonb)",
+    )
+    .bind(team)
+    .bind(sid)
+    .bind(json!([{"id":id}]))
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+// 卷权限和独占状态必须与写入 active 或热挂载引用同事务。
+async fn lock_volume(
+    tx: &mut Tx<'_>,
+    team: &str,
+    sid: &str,
+    m: &Mount,
+    disk: i64,
+) -> Result<String> {
+    let lock = if m.shareable { "SHARE" } else { "UPDATE" };
+    let row: V = sqlx::query_scalar(&format!(
+        "SELECT data FROM objects WHERE team=$1 AND kind='volume' AND id=$2 FOR {lock}"
+    ))
+    .bind(team)
+    .bind(&m.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    crate::catalog::check_mount_access(&row)?;
+    // 从解析请求到扣减额度之间卷可能已扩缩容，不能拿旧容量预留工作盘。
+    if m.path == "/home/user" && row["sizeMB"] != disk {
+        return Err(Fault::conflict("工作目录卷容量已变化，请刷新后重试"));
+    }
+    if row["status"] != "ready"
+        || (row["readOnly"] == true && !m.read_only)
+        || (row["type"] == "shared") != m.shared
+        || (row["shareable"] != false) != m.shareable
+    {
+        return Err(Fault::conflict("存储卷状态或权限已变化"));
+    }
+    if !m.shareable && volume_in_use(tx, team, sid, &m.id).await? {
+        return Err(Fault::new(
+            409,
+            "volume_in_use",
+            "独占卷已由其他活跃实例使用",
+        ));
+    }
+    row[if m.shared { "pool" } else { "node" }]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Fault::conflict("存储卷缺少资源归属"))
+}
+
+// 热挂载无法重新调度，必须按已运行实例所在的节点复核资源池授权和共享文件系统。
+pub(crate) async fn lock_mount(tx: &mut Tx<'_>, s: &Session, m: &Mount) -> Result<()> {
+    let bound = lock_volume(tx, &s.team, &s.id, m, s.cfg.shape.disk).await?;
+    if (m.shared && s.cfg.pool.as_ref() != Some(&bound)) || (!m.shared && s.node != bound) {
+        return Err(Fault::conflict("存储卷不在当前执行节点或资源池"));
+    }
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT (p.accounts='[]'::jsonb OR p.accounts ? $2)
+            AND (NOT $3 OR (n.pool=$4 AND n.health->'juicefs'='true'::jsonb) IS TRUE)
+        FROM nodes n JOIN pools p ON n.pool=p.id WHERE n.id=$1 FOR SHARE OF n,p",
+    )
+    .bind(&s.node)
+    .bind(&s.account)
+    .bind(m.shared)
+    .bind(&bound)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !allowed {
+        return Err(Fault::conflict("当前节点无权或无法访问存储卷"));
+    }
+    Ok(())
+}
+
 async fn select(
     tx: &mut Tx<'_>,
     owner: (&str, &str),
@@ -154,8 +237,26 @@ async fn select(
     request: Option<&Config>,
     recovery: Option<&str>,
 ) -> Result<Allocation> {
-    // 先账号再节点，全入口锁序一致。不同账号可独立申请，只有同一节点上的预留互斥。
     let (account, team) = owner;
+    // 新建、唤醒、离线接管、压力迁移都按固定顺序锁卷。共享卷的管理节点不限制执行节点。
+    let mut pin = pin.map(str::to_owned);
+    let mut pool = pool.map(str::to_owned);
+    let mut shared = false;
+    if let Some(cfg) = request {
+        let mut mounts: Vec<_> = cfg.mounts.iter().collect();
+        mounts.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        for m in mounts {
+            let owner = lock_volume(tx, team, sid, m, target.disk).await?;
+            let bound = if m.shared { &mut pool } else { &mut pin };
+            if bound.as_ref().is_some_and(|id| *id != owner) {
+                return Err(Fault::conflict("存储卷、快照与指定的节点或资源池不一致"));
+            }
+            *bound = Some(owner);
+            shared |= m.shared;
+        }
+    }
+    let (pin, pool) = (pin.as_deref(), pool.as_deref());
+    // 先账号再节点，全入口锁序一致。不同账号可独立申请，只有同一节点上的预留互斥。
     let limits = account_lock(tx, account, true).await?;
     let live_request = change != Change::Paused;
     // 恢复峰值只影响目标节点，不能拿它和工作区额度作比较。
@@ -219,11 +320,13 @@ async fn select(
         }
     }
     // 新建、唤醒和扩容统一执行准入。候选可能正在停调，拿到节点锁后用同一谓词重验。
+    // 只有请求共享卷时才要求 JuiceFS，选候选节点和加锁重验都绑定同一个条件。
     let eligible = " FROM nodes n JOIN pools p ON n.pool=p.id
         WHERE n.heartbeat>$1 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())
         AND ($2::text IS NULL OR n.id=$2) AND n.mode='ready' AND p.mode='ready'
         AND (p.accounts='[]'::jsonb OR p.accounts ? $3) AND ($4::text IS NULL OR p.id=$4)
-        AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE";
+        AND p.checked>$5 AND (p.probe->>'connected')::boolean IS TRUE
+        AND (NOT $6::boolean OR n.health->'juicefs'='true'::jsonb)";
     // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
     let digest = request.map(|c| c.image.as_str()).filter(|s| !s.is_empty());
     let image_filter = digest.filter(|_| !crate::builds::image::remote());
@@ -257,8 +360,10 @@ async fn select(
     let mut rejection = Fault::capacity();
     let mut missing_runtime = false;
     loop {
-        // 预热领取、恢复和变配已有唯一目标，直接进入带锁准入。指定镜像时仍需筛选缓存。
-        let nodes: Vec<String> = if let Some(node) = pin.filter(|_| image_filter.is_none()) {
+        // 原节点唤醒已经在同一事务持锁复查缓存，无需再按所有候选节点给镜像打分。
+        let nodes: Vec<String> = if let Some(node) =
+            pin.filter(|_| image_filter.is_none() || change == Change::Wake)
+        {
             vec![node.to_owned()]
         } else {
             sqlx::query_scalar(&format!(
@@ -290,8 +395,8 @@ async fn select(
             ) shared
         )
         SELECT n.id {eligible}
-        AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6
-            OR (n.health->'placement'->'privateImages') ? ($13||'/'||$6))
+        AND ($15::text IS NULL OR n.image=$15 OR (n.health->'placement'->'images') ? $15
+            OR (n.health->'placement'->'privateImages') ? ($13||'/'||$15))
         AND ($11::text[] IS NULL OR n.id=ANY($11))
         ORDER BY CASE n.health#>>'{{memoryPressure,stage}}'
             WHEN 'normal' THEN 0 WHEN 'reclaim' THEN 2 ELSE 1 END,
@@ -325,8 +430,8 @@ async fn select(
     .bind(account)
     .bind(pool)
     .bind(now() - 120.)
-    .bind(image_filter)
-    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(&scope).bind(app.as_deref())
+    .bind(shared)
+    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(&scope).bind(app.as_deref()).bind(image_filter)
     .fetch_all(&mut **tx)
     .await?
         };
@@ -342,7 +447,7 @@ async fn select(
             let lock = if skip { "SKIP LOCKED" } else { "" };
             let Some((port,cap,health,pool_id,image,instance,ratios))=sqlx::query_as::<_,(i32,V,V,String,String,String,V)>(
             &format!("SELECT n.port,n.limits,n.health,n.pool,n.image,n.instance,p.overcommit {eligible} FOR UPDATE OF n {lock} FOR SHARE OF p"))
-            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).fetch_optional(&mut **tx).await? else { if skip {pending.push_back((node,false));} continue};
+            .bind(now()-15.).bind(&node).bind(account).bind(pool).bind(now()-120.).bind(shared).fetch_optional(&mut **tx).await? else { if skip {pending.push_back((node,false));} continue};
             // 执行能力以节点最近一次心跳为准，连接探测不能替代运行时和镜像就绪检查。
             // 接管只允许使用同一个显式配置的恢复密钥域。
             if recovery.is_some_and(|key| health["recoveryDomain"].as_str() != Some(key)) {
@@ -391,7 +496,13 @@ async fn select(
             // 真实存储余量不按超卖比放大，磁盘扩容也须保留每个在运行实例的恢复空间。
             let disk = held_disk + disk_growth;
             let budget = snapshot_budget(running as u64, savings as u64) + MIN_FREE;
-            if disk > 0 && free < budget + disk as u64 * MIB {
+            let local_work =
+                !request.is_some_and(|cfg| cfg.mounts.iter().any(|m| m.path == "/home/user"));
+            let xfs_free = health["xfsFree"].as_u64().unwrap_or(free);
+            if disk > 0
+                && (free < budget + disk as u64 * MIB
+                    || (local_work && xfs_free < disk as u64 * MIB))
+            {
                 rejection.metric = Some("storageFree".into());
                 continue;
             }
@@ -504,34 +615,26 @@ pub async fn allocate(
         tx.commit().await?;
         return Ok(claim);
     }
-    // 卷和快照有节点亲和性。共享存储接入前不能静默在另一节点新建空目录。
-    let mut pin: Option<String> = None;
-    let mut refs: Vec<&str> = cfg.mounts.iter().map(|m| m.id.as_str()).collect();
-    if let Some(src) = &cfg.source {
-        refs.push(src)
-    }
-    refs.sort_unstable();
+    // 快照本体仍固定在原节点。它引用的卷在调度事务里按各自的存储类型重新校验。
+    let mut pin = None;
     let mut branch_point = V::Null;
-    for object in refs {
-        let obj:V=sqlx::query_scalar("SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind IN ('volume','snapshot') FOR SHARE")
-            .bind(&u.team).bind(object).fetch_one(&mut *tx).await?;
-        crate::catalog::check_mount_access(&obj)?;
+    if let Some(src) = &cfg.source {
+        let obj: V = sqlx::query_scalar(
+            "SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind='snapshot' FOR SHARE",
+        )
+        .bind(&u.team)
+        .bind(src)
+        .fetch_one(&mut *tx)
+        .await?;
         if obj["status"] != "ready" {
-            return Err(Fault::conflict("挂载卷或快照尚未就绪"));
+            return Err(Fault::conflict("快照尚未就绪"));
         }
-        if obj["kind"] == "snapshot" && obj["expiresAt"].as_f64().unwrap_or(0.) <= now() {
+        if obj["expiresAt"].as_f64().unwrap_or(0.) <= now() {
             return Err(Fault::conflict("快照已过期"));
         }
         // 与快照共享锁和实例写入同事务，回收快照后仍可追溯分叉来源。
-        if obj["kind"] == "snapshot" {
-            branch_point = json!({"source":obj["source"],"created":obj["createdAt"]});
-        }
-        if let Some(node) = obj["node"].as_str() {
-            if pin.as_deref().is_some_and(|p| p != node) {
-                return Err(Fault::conflict("资源位于不同执行节点"));
-            }
-            pin = Some(node.to_owned());
-        }
+        branch_point = json!({"source":obj["source"],"created":obj["createdAt"]});
+        pin = obj["node"].as_str().map(str::to_owned);
     }
     let alloc = reserve(
         &mut tx,
@@ -577,7 +680,6 @@ pub async fn change(
     rid: &str,
 ) -> Result<()> {
     let mut tx = st.db.begin().await?;
-    // 恢复和新建持相同的共享锁，直到 active 与当前代次提交。挂载停用在扣额之前就要拒绝。
     if let Some(bounds) = s.cfg.autoscaling {
         // 本机控制器只在创建时已预留的上下限内调整，手动变配由 Worker 入口拒绝。
         let local = mode == Change::Live
@@ -585,18 +687,6 @@ pub async fn change(
             && target.max(bounds.max) == bounds.max;
         if mode != Change::Wake && !local {
             return Err(Fault::conflict("自动伸缩实例不支持手动变配"));
-        }
-    }
-    if mode == Change::Wake {
-        for mount in &s.cfg.mounts {
-            let obj: V = sqlx::query_scalar(
-                "SELECT data FROM objects WHERE team=$1 AND id=$2 AND kind='volume' FOR SHARE",
-            )
-            .bind(&s.team)
-            .bind(&mount.id)
-            .fetch_one(&mut *tx)
-            .await?;
-            crate::catalog::check_mount_access(&obj)?;
         }
     }
     // 纯缩容不会占用新配额，运维停调和租户限新增期间也允许归还资源。
@@ -615,7 +705,7 @@ pub async fn change(
             &s.id,
             Some(&s.node),
             s.cfg.pool.as_deref(),
-            None,
+            (mode == Change::Wake && !s.cfg.mounts.is_empty()).then_some(&s.cfg),
         )
         .await?;
         if mode == Change::Wake && !crate::builds::image::remote() {
@@ -667,20 +757,12 @@ pub async fn relocate(
         || (!lost && s.state != "paused")
         || s.inflight
         || s.expires <= now()
-        || !s.cfg.mounts.is_empty()
-        || s.cfg.source.is_some()
-        // 子任务和独立应用挂载不在当前跨机检查点的恢复范围内。
-        || s.cfg.exclusive.starts_with("subtask:")
-        || s.cfg.artifact.is_some()
-        || s.cfg.trial
-        || s.cfg.warm.is_some()
+        || !s.portable()
         || (job.op == "call"
             && (!s.cfg.auto_wake
                 || s.disk_paused
                 || job.args["_runningOnly"] == true
                 || job.args.get("_fileLink").is_some()))
-        || !crate::builds::image::remote()
-        || s.cfg.pool.is_none()
         || !s.checkpoint_hashes["manifest"].is_string()
         || !s.checkpoint_hashes["work.enc"].is_string()
         || (!s.disk_paused && !s.checkpoint_hashes["memory.enc"].is_string())

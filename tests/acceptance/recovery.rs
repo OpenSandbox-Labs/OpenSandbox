@@ -90,7 +90,7 @@ pub async fn run() -> anyhow::Result<()> {
     ensure!(
         parked["populated"] == false
             && parked["state"] == "paused"
-            && !disk::mounted(&e.work(&sid))
+            && !e.work(&sid).try_exists()?
     );
     ensure!(u.get("/console/quota").await?["usage"]["active"] == 0);
     u.patch(&path, json!({"idleSeconds":100})).await?;
@@ -188,7 +188,7 @@ pub async fn run() -> anyhow::Result<()> {
         json!({"sizeMB":48,"status":"resizing","targetMB":48,"priorMB":32,"resizeID":"test"}),
     )
     .await?;
-    disk::remount(&e.volume(&vid).join("disk"), 48)?;
+    disk::xfs::resize(&e.volume(&vid, false)?, 48)?;
     let mut tx = db.db.begin().await?;
     let actor = User {
         team: "demo".into(),
@@ -239,7 +239,7 @@ pub async fn run() -> anyhow::Result<()> {
     ensure!(
         volume["status"] == "ready"
             && volume["sizeMB"] == 48
-            && disk::space(&e.volume(&vid).join("disk"))?.0 == 48 * MIB
+            && disk::xfs::space(&e.volume(&vid, false)?)?.0 == 48 * MIB
     );
     ensure!(
         tpl["status"] == "ready"
@@ -263,7 +263,7 @@ pub async fn run() -> anyhow::Result<()> {
     let resumed = u.cell(&sid, "(counter,open('journal').read())").await?;
     ensure!(resumed == "(21, 'ABC')");
     println!("PASS 破坏快照后拒绝恢复，修复内容后从原恢复点继续");
-    // 运行时实际挂载、卸载两轮。第一次回写留下完整版本，模拟第二次复制中只写入了半卷。
+    // 持久卷直接使用 XFS 目录。恢复时必须核对项目归属，不能把同名空目录当成已交付的卷。
     ensure!(
         u.cell(&sid, "open('/mnt/reports/b','w').write('also-kept')")
             .await?
@@ -271,27 +271,25 @@ pub async fn run() -> anyhow::Result<()> {
     );
     u.post(&pause, json!({})).await?;
     cli::manage("worker-down").await?;
-    let root = e.volume(&vid);
-    let disk_path = root.join("disk");
-    ensure!(fs::read(root.join("saved/b"))? == b"also-kept");
-    let missing = temp.path().join("offline");
+    let root = e.volume(&vid, false)?;
+    ensure!(fs::read(root.join("b"))? == b"also-kept");
+    let missing = root.with_file_name(format!(".offline-{vid}"));
+    ensure!(!missing.try_exists()?);
     fs::rename(&root, &missing)?;
     cli::manage("worker-up").await?;
     u.expect(Method::POST, &wake, json!({}), 409).await?;
     ensure!(!root.exists() && u.get(&inspect).await?["state"] == "paused");
-    // 模拟升级前未记录首挂标记的卷，恢复请求同样不能当成新卷处理。
-    sqlx::query("UPDATE objects SET data=data-'_initialized' WHERE kind='volume' AND id=$1")
-        .bind(&vid)
-        .execute(&db.db)
-        .await?;
-    u.expect(Method::POST, &wake, json!({}), 409).await?;
-    ensure!(!root.exists() && u.get(&inspect).await?["state"] == "paused");
-    cli::manage("worker-down").await?;
-    fs::rename(&missing, &root)?;
     println!("PASS 挂载卷数据缺失时拒绝恢复，不创建同名空目录，保留原检查点");
-    disk::atomic(&root.join("loading"), &json!(true))?;
-    disk::mount(&disk_path, 48)?;
-    fs::write(disk_path.join("a"), b"incomplete")?;
+    // 同名替代目录缺少原项目号和 inode。不能覆盖替代文件，也不能误改原卷。
+    fs::create_dir(&root)?;
+    fs::write(root.join("a"), b"incomplete")?;
+    u.expect(Method::POST, &wake, json!({}), 409).await?;
+    ensure!(u.get(&inspect).await?["state"] == "paused");
+    ensure!(fs::read(root.join("a"))? == b"incomplete" && !root.join("b").try_exists()?);
+    cli::manage("worker-down").await?;
+    fs::remove_file(root.join("a"))?;
+    fs::remove_dir(&root)?;
+    fs::rename(&missing, &root)?;
     cli::manage("worker-up").await?;
     ensure!(
         u.cell(
@@ -304,11 +302,12 @@ pub async fn run() -> anyhow::Result<()> {
     u.post(&pause, json!({})).await?;
     cli::manage("worker-down").await?;
     ensure!(
-        fs::read(root.join("saved/a"))? == b"kept"
-            && fs::read(root.join("saved/b"))? == b"also-kept"
+        fs::read(root.join("a"))? == b"kept"
+            && fs::read(root.join("b"))? == b"also-kept"
+            && disk::xfs::space(&root)?.0 == 48 * MIB
     );
     cli::manage("worker-up").await?;
-    println!("PASS 半加载存储卷不会覆盖已验证的完整版本，再挂载、回刷后两个文件一致");
+    println!("PASS 同名替代目录不能接管原卷，恢复原目录后文件和配额一致");
     u.delete(&path).await?;
     u.delete(&format!("/console/templates/{tid}")).await?;
     let bad = u

@@ -1,5 +1,7 @@
 //! 节点专属工作盘和 cgroup v2。路径只由服务生成的 ID 组成。
+pub(crate) mod juice;
 pub(crate) mod reclaim;
+pub(crate) mod xfs;
 use crate::model::*;
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
@@ -73,41 +75,6 @@ fn run(c: &mut Command) -> Result<()> {
         tracing::warn!(cmd=?c.get_program(),status=?out.status.code(),"disk command failed");
         Err(Fault::worker("节点存储操作失败"))
     }
-}
-pub fn mount(p: &Path, mb: i64) -> Result<()> {
-    fs::create_dir_all(p)?;
-    if mounted(p) {
-        return Ok(());
-    }
-    // 冷启动直接挂载工作盘，省去每个实例的 mount 子进程。安全标志单独传给内核。
-    use std::ffi::CString;
-    let target = CString::new(p.as_os_str().as_encoded_bytes()).map_err(io::Error::other)?;
-    let options = CString::new(format!(
-        "size={mb}m,mode=0700,uid=1000,gid=1000,nr_inodes=16384"
-    ))
-    .unwrap();
-    if unsafe {
-        libc::mount(
-            c"opensandbox".as_ptr(),
-            target.as_ptr(),
-            c"tmpfs".as_ptr(),
-            libc::MS_NOSUID | libc::MS_NODEV,
-            options.as_ptr().cast(),
-        )
-    } != 0
-    {
-        tracing::warn!(error=%io::Error::last_os_error(),"tmpfs mount failed");
-        return Err(Fault::worker("节点存储操作失败"));
-    }
-    Ok(())
-}
-pub fn remount(p: &Path, mb: i64) -> Result<()> {
-    if !mounted(p) {
-        return Err(Fault::worker("工作盘不在挂载状态"));
-    }
-    run(Command::new("/usr/bin/mount")
-        .args(["-o", &format!("remount,nosuid,nodev,size={mb}m")])
-        .arg(p))
 }
 pub fn detach(p: &Path) -> Result<()> {
     if mounted(p) {
@@ -295,12 +262,13 @@ fn counter(text: &str, key: &str) -> u64 {
         .unwrap_or(0)
 }
 pub fn usage(sid: &str, work: &Path) -> Result<Stats> {
-    if !mounted(work) {
-        return Err(Fault::worker("工作盘未挂载"));
-    }
     let cg = group(sid);
     let cpu = fs::read_to_string(cg.join("cpu.stat"))?;
-    let (size, free) = space(work)?;
+    let (size, free) = if work.starts_with(xfs::root()) {
+        xfs::space(work)?
+    } else {
+        juice::space(work)?
+    };
     let events = fs::read_to_string(cg.join("memory.events"))?;
     let memstat = fs::read_to_string(cg.join("memory.stat"))?;
     let raw = read(&cg.join("memory.current"))?;
@@ -351,7 +319,7 @@ pub(super) fn apply_limits(sid: &str, work: &Path, target: Shape) -> Result<Stat
     fits(old, target, &actual)?;
     let apply = |from: Shape, to: Shape| -> Result<Stats> {
         if from.disk != to.disk {
-            remount(work, to.disk)?
+            xfs::resize(work, to.disk)?
         }
         if from.cpu != to.cpu {
             fs::write(

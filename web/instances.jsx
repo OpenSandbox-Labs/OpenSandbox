@@ -10,7 +10,7 @@ import { Deliveries } from "./filetools"
 import { Governance } from "./governance"
 import { DebugKey } from "./keyscope"
 import { LogTable, Trends } from "./observe"
-import { AttachVolume, Mounts, Subtask } from "./session-actions"
+import { AttachVolume, Mounts, Subtask, mountable, volumeOption } from "./session-actions"
 
 export const shape = o=>({cpuCount:Number(o.cpuCount),memoryMB:Number(o.memoryMB),diskSizeMB:Number(o.diskSizeMB)})
 export const spec = r=>[fmt(r.cpuCount,2)+" 核",mb(r.memoryMB),mb(r.diskSizeMB)].join(" / ")
@@ -23,14 +23,14 @@ function LastActivity({value}) {
   return <span title={date(value)}>{time||"—"}{time&&<span className={desc+" block"}>{day}</span>}</span>
 }
 export const endpoint = r => "/sandboxes/"+r.sandboxID
-export function Shape({ f, disabled=false, elastic=false }) {
+export function Shape({ f, disabled=false, elastic=false, workspace=false }) {
   return <div className="grid sm:grid-cols-3 gap-3">
     <Text label={elastic?"CPU 下限（核）":"CPU（核）"} type="number" step=".25" min=".25" max="16" required disabled={disabled} {...f("cpuCount")}/>
     <Text label={elastic?"内存下限（MiB）":"内存（MiB）"} type="number" min="128" max="32768" required disabled={disabled} {...f("memoryMB")}/>
-    <Text label="磁盘（MiB）" type="number" min="16" max="204800" required disabled={disabled} {...f("diskSizeMB")}/>
+    {!workspace&&<Text label="磁盘（MiB）" type="number" min="16" max="204800" required disabled={disabled} {...f("diskSizeMB")}/>}
   </div>
 }
-export function PoolField({ f }) {
+export function PoolField({ f, onChange }) {
   const {me}=useApp()
   // 多池时标明执行环境，租户只看获授权的池，不暴露节点或内部超卖配置。
   const kind={local:"gVisor",probe_only:"仅探测"}
@@ -38,7 +38,7 @@ export function PoolField({ f }) {
     const detail=me.pools.length>1&&kind[p.execution]
     return [p.id,[p.name,detail,!p.available&&"暂不可用"].filter(Boolean).join(" · "),!p.available]
   })
-  return <Select label="资源池" {...f("poolID")} options={[["","自动选择"],...options]}/>
+  return <Select label="资源池" {...f("poolID")} onChange={onChange||f("poolID").onChange} options={[["","自动选择"],...options]}/>
 }
 export function ports(value) {
   const list=String(value??"").split(/[,，\s]+/).filter(Boolean)
@@ -64,7 +64,16 @@ function outbound(v) {
 }
 export function Addons({ v,patch, template=false, networkOpen=false }) {
   const volumes=useData("volumes")
-  const available=(volumes.data||[]).filter(row=>row.status==="ready"&&!row.mountBlocked)
+  const workspace=v.workspaceVolume?.id||""
+  const used=(v.volumeMounts||[]).map(m=>m.name)
+  // 自动选池时，先选的卷限定后续候选范围；共享卷只约束池，不绑定执行节点。
+  const candidates=except=>{
+    const selected=(volumes.data||[]).filter(r=>r.id!==except&&(r.id===workspace||used.includes(r.id)))
+    const pool=v.poolID||selected[0]?.pool
+    const node=selected.find(r=>r.type!=="shared")?.node
+    return (volumes.data||[]).filter(r=>!selected.includes(r)&&mountable(r,pool,node))
+  }
+  const workspaces=candidates(workspace).filter(r=>!r.readOnly)
   const {owner}=useApp()
   const secrets=useData(template||!owner?null:"secrets")
   const env=v.env||[],mounts=v.volumeMounts||[]
@@ -91,10 +100,20 @@ export function Addons({ v,patch, template=false, networkOpen=false }) {
         <div><Btn type="button" size="md" onClick={()=>patch({headers:[...(v.headers||[]),{target:"",key:"Authorization",value:""}]})}><Plus/>添加请求头</Btn></div>
       </div>
     </details>}
+    {!template&&<div className={section}>
+      <Select label="工作盘 · /home/user" value={workspace} disabled={used.length>=5}
+        options={[["","新建本地私有卷"],...workspaces.map(volumeOption)]}
+        onChange={workspaceVolume=>patch({workspaceVolume:workspaces.find(r=>r.id===workspaceVolume),keepWorkspace:false})}/>
+      <div className="self-end py-2">{workspace?<span className={desc}>已有卷在实例释放后保留。</span>:
+        <Toggle value={!v.keepWorkspace} onChange={remove=>patch({keepWorkspace:!remove})}>随实例释放工作盘</Toggle>}
+      </div>
+      {v.keepWorkspace&&<span className={desc}>释放时保留为 workspace-实例ID，同一时间仅能挂载到一个沙箱。</span>}
+    </div>}
     {mounts.map((m,i)=><div className="flex flex-wrap gap-2 items-end" key={i}>
-      <Select label="存储卷" required options={{"":"选择存储卷",...pairs(available)}} {...put("volumeMounts",i,"name")}/>
-      <Text label="挂载路径" required placeholder="/mnt/data" {...put("volumeMounts",i,"path")}/>
-      <span className="mb-2"><Toggle {...put("volumeMounts",i,"readOnly")}>只读</Toggle></span>
+      <Select label="存储卷" required value={m.name} options={[["","选择存储卷"],...candidates(m.name).map(volumeOption)]}
+        onChange={name=>patch({volumeMounts:mounts.map((r,j)=>j===i?{...r,name,readOnly:!!volumes.data?.find(a=>a.id===name)?.readOnly}:r)})}/>
+      <Text label="挂载路径" required maxLength={80} placeholder="/mnt/data" pattern={"/mnt/(?!live$)[A-Za-z0-9_\\-]+"} {...put("volumeMounts",i,"path")}/>
+      <span className="mb-2"><Toggle {...put("volumeMounts",i,"readOnly")} disabled={volumes.data?.find(r=>r.id===m.name)?.readOnly}>只读</Toggle></span>
       <Btn type="button" icon="移除挂载" quiet onClick={()=>patch({volumeMounts:mounts.filter((_,n)=>i!==n)})}><X/></Btn>
     </div>)}
     {env.map((row,i)=><div className="flex flex-wrap gap-2 items-end" key={i}>
@@ -104,7 +123,7 @@ export function Addons({ v,patch, template=false, networkOpen=false }) {
       <Btn type="button" icon="移除变量" quiet onClick={()=>patch({env:env.filter((_,n)=>i!==n)})}><X/></Btn>
     </div>)}
     <div className={line}>
-      <Btn type="button" size="md" disabled={mounts.length>=5||!available.length} onClick={()=>patch({volumeMounts:[...mounts,{name:"",path:"/mnt/data",readOnly:false}]})}><Plus/>挂载卷</Btn>
+      <Btn type="button" size="md" disabled={used.length+Number(!!workspace)>=5||!candidates().length} onClick={()=>patch({volumeMounts:[...mounts,{name:"",path:"/mnt/data",readOnly:false}]})}><Plus/>挂载卷</Btn>
       <Btn type="button" size="md" onClick={()=>patch({env:[...env,{}]})}><Plus/>环境变量</Btn>
       {!template&&owner&&<Btn type="button" size="md" disabled={!secrets.data?.length} onClick={()=>patch({env:[...env,{secret:true}]})}><Plus/>引用密文</Btn>}
     </div>
@@ -135,7 +154,7 @@ function Options({v,f,patch,create=false}){
         <Text label="调用后至少保留（秒）" type="number" min="1" max="604800" placeholder="不自动续期" {...f("renewOnActivitySeconds")}/>
         {create&&<Text label="创建后强制释放（秒）" type="number" min="1" max="2592000" placeholder="不设上限" {...f("maxLifetimeSeconds")}/>}
       </div>
-      {create&&+v.maxLifetimeSeconds>0&&<p className="text-danger">到时释放实例和工作盘。暂停、恢复和续期都不会延后释放时间。</p>}
+      {create&&+v.maxLifetimeSeconds>0&&<p className="text-danger">到时释放实例。暂停、恢复和续期都不会延后释放时间。</p>}
       {rows.map((row,i)=><div className="grid grid-cols-[1fr_1.3fr_auto] items-end gap-2" key={i}>
         <Text label="标签名" required maxLength={120} {...input(i,"key")}/>
         <Text label="标签值" maxLength={512} {...input(i,"value")}/>
@@ -167,7 +186,7 @@ function Creation({ source, close, networkOpen }) {
   const custom=useData("templates")
   const snaps=useData("snapshots")
   const choices=[...(custom.data||[]),...(builtin.data||[]),...(snaps.data||[])].filter(t=>t.status==="ready"&&!t.protected&&(t.kind!=="snapshot"||(!t.restricted&&t.expiresAt>Date.now()/1000)))
-  const chosen=t=>({...shape(t),headers:undefined,allowOut:"",denyOut:"",ports:(t.network?.allowedPorts||[]).join(", "),templateID:t.id,templateVersion:t.templateVersion||"",volumeMounts:t.volumeMounts||[],originalMounts:t.volumeMounts||[],snapshot:t.kind==="snapshot",cold:t.memory===false,visibility:t.kind==="snapshot"&&t.visibility==="private"?"private":"workspace",locked:t.kind==="snapshot"&&t.visibility==="private"})
+  const chosen=t=>({...shape(t),workspaceVolume:null,keepWorkspace:false,headers:undefined,allowOut:"",denyOut:"",ports:(t.network?.allowedPorts||[]).join(", "),templateID:t.id,templateVersion:t.templateVersion||"",volumeMounts:t.volumeMounts||[],originalMounts:t.volumeMounts||[],snapshot:t.kind==="snapshot",cold:t.memory===false,visibility:t.kind==="snapshot"&&t.visibility==="private"?"private":"workspace",locked:t.kind==="snapshot"&&t.visibility==="private"})
   const [idempotency]=useState(()=>crypto.randomUUID())
   const initial={name:"",timeout:1800,idleSeconds:60,pausedRetentionSeconds:86400,autoPause:true,autoResume:true,protectBackground:true,poolID:"",...chosen(source||{id:"base",cpuCount:1,memoryMB:256,diskSizeMB:64})}
   async function save(v) {
@@ -184,7 +203,14 @@ function Creation({ source, close, networkOpen }) {
     if(!v.snapshot)Object.assign(config.network,outbound(v))
     if(v.templateVersion)config.templateVersion=v.templateVersion
     // 未编辑的挂载由服务端按版本绑定的原卷 ID 解引用。
-    if(JSON.stringify(config.volumeMounts)===JSON.stringify(v.originalMounts))delete config.volumeMounts
+    // 工作盘只在新建时指定，已有命名卷无需保留标志，且必须整卷读写挂载。
+    if(!v.snapshot&&v.workspaceVolume){
+      delete config.diskSizeMB
+      config.volumeMounts=[...v.volumeMounts,{name:v.workspaceVolume.id,path:"/home/user",readOnly:false}]
+    }else if(!v.snapshot){
+      if(JSON.stringify(config.volumeMounts)===JSON.stringify(v.originalMounts))delete config.volumeMounts
+      if(v.keepWorkspace)config.keepWorkspace=true
+    }
     const item=await api("/sandboxes",config,"POST",{"Idempotency-Key":idempotency})
     return item
   }
@@ -201,7 +227,7 @@ function Creation({ source, close, networkOpen }) {
         <Text label="实例名称" placeholder="选填，默认显示实例 ID" maxLength={64} {...f("name")}/>
       </div>
       {me.autoscalingEngine==="local-cgroup"&&!v.snapshot&&<Toggle {...f("elastic")}>按负载自动调整 CPU 和内存</Toggle>}
-      <Shape f={f} disabled={v.snapshot} elastic={elastic(v)}/>
+      <Shape f={f} disabled={v.snapshot} elastic={elastic(v)} workspace={!!v.workspaceVolume}/>
       {elastic(v)&&<>
         <div className={section}>
           <Text label="CPU 上限（核）" type="number" step=".25" min={+v.cpuCount||.25} max="16" required {...f("maxCPU")}/>
@@ -211,7 +237,7 @@ function Creation({ source, close, networkOpen }) {
       </>}
       <div className={section}>
         <Text label="运行时长（秒）" type="number" required min="1" max="604800" {...f("timeout")}/>
-        {!v.snapshot&&<PoolField f={f}/>}
+        {!v.snapshot&&<PoolField f={f} onChange={poolID=>patch({poolID,...(v.workspaceVolume&&poolID&&poolID!==v.workspaceVolume.pool&&{workspaceVolume:null})})}/>}
         {v.autoPause && <Text type="number" label="空闲时长（秒）" min="1" max="604800" required {...f("idleSeconds")}/>}
         <Text type="number" label="暂停保留时长（秒）" min="1" max="604800" required {...f("pausedRetentionSeconds")}/>
       </div>
@@ -220,7 +246,7 @@ function Creation({ source, close, networkOpen }) {
         <Toggle {...f("autoResume")}>请求自动唤醒</Toggle>
         {v.autoPause&&<Toggle {...f("protectBackground")}>后台任务执行时保活</Toggle>}
       </div>
-      {!v.autoPause && <p className="text-danger">关闭自动暂停后，到期将直接释放沙箱和工作盘。</p>}
+      {!v.autoPause && <p className="text-danger">关闭自动暂停后，到期将直接释放沙箱。</p>}
       <Options create {...{v,f,patch}}/>
       {v.snapshot?<p className={desc}>{v.cold?"恢复工作盘后重新启动，内存和临时目录会清空。":"恢复内存、进程和工作盘。"}{v.volumeMounts.length>0&&"外部卷挂载当前数据。"}</p>:<Addons {...{v,patch,networkOpen}}/>}
     </>}
@@ -432,7 +458,7 @@ function Action({ row:r, action, close }) {
       {action==="connect"&&light&&<p>解除浅休眠，继续运行原有进程。</p>}
       {action==="connect"&&r.pauseMode==="filesystem"&&<p>从保留的工作盘冷启动，重新运行模板启动命令。</p>}
       {action==="delete"&&<div className="space-y-2">
-        <p className="text-danger">释放后无法恢复实例内存和工作盘。独立存储卷、命名快照、交付物、备份与审计记录单独保留。</p>
+        <p className="text-danger">释放后无法恢复实例内存。{r.keepWorkspace?<>工作盘将保留为 <code>workspace-{r.sandboxID}</code>，同一时间仅能挂载到一个沙箱。</>:r.volumeMounts?.some(m=>m.path==="/home/user")?"已有卷在实例释放后保留。":r.keepWorkspace===false&&"私有工作盘将被删除。"}独立存储卷、命名快照、交付物、备份与审计记录单独保留。</p>
         <Link onClick={()=>open(end=><Governance sid={r.sandboxID} close={end}/>)}>查看删除计划</Link>
       </div>}
       {action==="renew"&&<Text type="number" label="从现在起保留（秒）" min="1" max="604800" required {...f("timeout")}/>}
@@ -440,7 +466,7 @@ function Action({ row:r, action, close }) {
       {action==="fork"&&<Text type="number" label="克隆数量" min="1" max="8" required {...f("count")}/>}
       {!ops&&["snapshot","fork"].includes(action)&&<Select label="快照模式" {...f("mode")} disabled={r.pauseMode==="filesystem"}
         options={{full:"完整 · 内存与工作盘",filesystem:"只盘 · 冷启动"}}
-        hint={(v.mode==="filesystem"?"新实例不保留进程、内存变量和临时目录。":"")+(r.volumeMounts?.length?"外部卷只保留引用，恢复时读取最新数据。":"")}/>}
+        hint={(v.mode==="filesystem"?"新实例不保留进程、内存变量和临时目录。":"")+(r.volumeMounts?.length?"新实例获得独立的 /home/user。/mnt 下的卷沿用原卷，读取当前数据。":"")}/>}
       {action==="snapshot"&&!ops&&<>
         <Text label="快照名称" placeholder="可选，如 baseline:v1" {...f("name")}/>
         <Text label="保留时长（秒）" type="number" required min="60" max="2592000" {...f("retentionSeconds")}/>

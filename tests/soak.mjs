@@ -3,7 +3,7 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { existsSync, readFileSync, readdirSync, statSync, statfsSync } from 'node:fs'
 import { arch, availableParallelism, cpus, release, totalmem } from 'node:os'
 import { resolve } from 'node:path'
-import { assert, client, save, sleep, timed, until } from './runtime.mjs'
+import { assert, client, save, sleep, timed, until, workPath } from './runtime.mjs'
 
 const namespace = process.env.OPENSANDBOX_NAMESPACE || ''
 assert.match(namespace, /^opensandbox_test_[a-f0-9]{12}$/)
@@ -36,8 +36,7 @@ function failure(stage, e) {
 
 // 共享宿主的剩余容量会受其他任务影响。回收断言只比较本轮会话的 cgroup、工作盘和快照。
 function physical() {
-  const value = { bundles: 0, mounts: 0, files: 0, processes: 0, pids: 0, memoryBytes: 0, cacheBytes: 0, diskBytes: 0, snapshotBytes: 0 }
-  const mounts = new Set(read('/proc/self/mountinfo').split('\n').map(line => line.split(' ')[4]))
+  const value = { bundles: 0, workspaces: 0, files: 0, processes: 0, pids: 0, memoryBytes: 0, cacheBytes: 0, diskBytes: 0, snapshotBytes: 0 }
   for (const { sid } of live) {
     assert.match(sid, /^rl-[a-f0-9]+$/)
     const group = '/sys/fs/cgroup/' + sid
@@ -49,10 +48,12 @@ function physical() {
     }
     const bundle = root + '/' + sid
     if (existsSync(bundle)) value.bundles++
-    if (mounts.has(bundle + '/work')) {
-      value.mounts++
-      const fs = statfsSync(bundle + '/work')
-      value.files += readdirSync(bundle + '/work').length
+    const work = workPath(sid)
+    if (existsSync(work)) {
+      value.workspaces++
+      const fs = statfsSync(work)
+      assert.equal(fs.type, 0x58465342, '工作盘必须是 XFS 项目目录')
+      value.files += readdirSync(work).length
       value.diskBytes += (fs.blocks - fs.bfree) * fs.bsize
     }
     if (existsSync(bundle + '/snapshot/manifest')) {
@@ -162,7 +163,7 @@ async function boundary() {
   assert.equal(cmd.stdout, neighbor.marker)
   report.peak = await snapshot()
   assert.deepEqual(report.peak.quota.map((q, i) => q.active - report.before.quota[i].active), [2, 1])
-  assert.equal(report.peak.owned.mounts, 3)
+  assert.equal(report.peak.owned.workspaces, 3)
   assert.ok(report.peak.owned.processes >= 3 && report.peak.owned.files >= 3)
 }
 async function resize({ user, sid, box, row }) {
@@ -219,7 +220,7 @@ async function cycle(s, round) {
   assert.equal(cold.state, 'paused')
   assert.equal(cold.populated, false)
   assert.ok(cold.snapshotBytes > 0 && cold.snapshotBytes === row.paused.snapshotBytes)
-  assert.ok(!row.paused.processes && !row.paused.mounts && row.paused.files > 0)
+  assert.ok(!row.paused.processes && !row.paused.workspaces && row.paused.files > 0)
   row.pausedQuota = pick(await s.user.quota(), quotaKeys)
   assert.equal(row.pausedQuota.active, report.before.quota[0].active)
   const start = performance.now()
@@ -236,7 +237,7 @@ async function cycle(s, round) {
   row.generation = hot.generation
   row.resumed = physical()
   assert.equal(hot.generation, cold.generation + 1)
-  assert.ok(hot.populated && row.resumed.mounts === 1 && row.resumed.processes > 0 && !row.resumed.snapshotBytes)
+  assert.ok(hot.populated && row.resumed.workspaces === 1 && row.resumed.processes > 0 && !row.resumed.snapshotBytes)
   // 显式长跑时保持在默认每分钟 60 核的滚动准入预算内。
   if (rounds > 50) await sleep(Math.max(0, 1150 - (elapsed(started) - row.atMs)))
 }

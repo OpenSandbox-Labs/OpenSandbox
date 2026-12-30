@@ -6,7 +6,7 @@ OpenSandbox gives an agent a Linux environment to run commands, edit files and u
 
 - A **workspace** groups members, permissions, API keys and quotas. Use a key scoped to the task.
 - A **template** supplies the starting environment. A **sandbox** is one instance with its own ID and writable work disk. Save the ID to continue a task.
-- A **volume** outlives a sandbox. A **snapshot** records a point in time. Restoring a sandbox does not rewind an attached volume.
+- A **volume** can outlive a sandbox. A named **snapshot** copies `/home/user` and keeps references to volumes under `/mnt`.
 - A **worker** hosts the process. API replicas share placement information so another replica can route a request to the same worker.
 
 ## Why OpenSandbox?

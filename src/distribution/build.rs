@@ -110,9 +110,10 @@ fn describe(root: &Path, mut out: impl Write) -> Result<Tree> {
         } else {
             ensure!(m.is_dir(), "unsupported special image file");
         }
+        // 与内置镜像的可重复构建时间一致。写入 Unix 纪元会导致 Python 无法把只读文件打成 ZIP。
         writeln!(
             out,
-            "{name} {size} {prefix}{:o} {} {} {} 0 0.0 {payload} - -",
+            "{name} {size} {prefix}{:o} {} {} {} 0 946684800.0 {payload} - -",
             m.mode(),
             m.nlink(),
             m.uid(),

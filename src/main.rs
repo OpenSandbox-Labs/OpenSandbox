@@ -51,6 +51,7 @@ mod quota;
 mod recovery;
 mod resize;
 mod resources;
+mod retained;
 mod runtime_logs;
 mod s3;
 mod scheduler;

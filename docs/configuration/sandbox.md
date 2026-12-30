@@ -82,7 +82,7 @@ try {
 The server defaults to a 300-second lease on creation and accepts 1–604800 seconds. After renewal, check `box.get_info().end_at` or `(await box.getInfo()).endAt`. A longer lease leaves the idle timer unchanged.
 
 - **Keep work between turns**. Keep the example’s `pause` and auto-resume settings. Save `box.sandbox_id` / `box.sandboxId` and replace `kill()` in `finally` with `pause()`. Next turn, resume with `Sandbox.connect(sid, **opts)` / `await Sandbox.connect(sid, opts)`. Release after the last turn. [Test pause and resume](../guides/serverless.md)
-- **Delete on expiry**. Set `on_timeout` / `onTimeout` to `"kill"` and omit the auto-resume field. Expiry deletes the sandbox and its working disk.
+- **Delete on expiry**. Set `on_timeout` / `onTimeout` to `"kill"` and omit the auto-resume field. Expiry deletes the sandbox and its default private volume. See [retention settings](../volumes.md).
 
 ## Override resources and idle policy for one sandbox
 

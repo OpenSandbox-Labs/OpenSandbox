@@ -1,4 +1,5 @@
 //! 数据库记录每个密封文件的摘要。本地缓存丢失时只读取该版本，不能回退到其他代。
+mod fork;
 use super::*;
 use crate::artifact;
 use std::sync::OnceLock;
@@ -137,31 +138,48 @@ pub fn pin(dir: &Path, parent: &Path, memory: bool) -> Option<tempfile::TempDir>
 }
 
 // 同一个不可变快照的并发恢复共用只读输入。最后一个分支退出时同时回收密文链接和
-// 临时内存文件，后台分页持有自己的只读 fd。每个分支的可写工作盘始终单独解包。
+// 临时内存文件，后台分页持有自己的只读 fd。普通快照分支单独解包，在线 Fork 可共享未交付子盘的只读数据块。
 pub struct RestoreBatch {
     pub files: tempfile::TempDir,
     state: OnceLock<Result<tempfile::TempDir>>,
+    fork: fork::ForkBatch,
 }
 impl RestoreBatch {
     pub fn pin(dir: &Path, parent: &Path, memory: bool) -> Option<Self> {
         Some(Self {
             files: pin(dir, parent, memory)?,
             state: OnceLock::new(),
+            fork: fork::ForkBatch::default(),
         })
     }
 
     pub fn load(&self, point: &Checkpoint<'_>, work: &Path) -> Result<&Path> {
+        self.restore(point, work, false)
+    }
+
+    pub fn load_fork(&self, point: &Checkpoint<'_>, work: &Path) -> Result<&Path> {
+        self.restore(point, work, true)
+    }
+
+    fn restore(&self, point: &Checkpoint<'_>, work: &Path, live_fork: bool) -> Result<&Path> {
         // 每个请求独立校验归属、镜像、代次和密钥。禁止把失败或未写完的内存交给 runsc。
         let dir = self.files.path();
         let key = keys::resolve(&point.manifest(dir, true)?)?;
         let (_, state) = parallel_parts(
             || {
-                unpack(
-                    &dir.join("work.enc"),
-                    Some(work),
-                    &point.identity("work"),
-                    &key,
-                )
+                let extract = || {
+                    unpack(
+                        &dir.join("work.enc"),
+                        Some(work),
+                        &point.identity("work"),
+                        &key,
+                    )
+                };
+                if live_fork {
+                    self.fork.restore(work, extract)
+                } else {
+                    extract()
+                }
             },
             || {
                 self.state

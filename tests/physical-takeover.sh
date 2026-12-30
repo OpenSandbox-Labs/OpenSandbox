@@ -17,6 +17,8 @@ if [[ $mode == pressure ]]; then PHYSICAL_DIR=$(mktemp -d "$PWD/.cache/physical-
 export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
 export COMPOSE_PROJECT_NAME=oscihost${OPENSANDBOX_NAMESPACE##*_}
 export OPENSANDBOX_STATE=$PHYSICAL_DIR/state OPENSANDBOX_NODE=node-b
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+unset OPENSANDBOX_JUICEFS_ROOT
 export OPENSANDBOX_PG_PORT=${OPENSANDBOX_PG_PORT:-35436} OPENSANDBOX_REDIS_PORT=${OPENSANDBOX_REDIS_PORT:-36383}
 export OPENSANDBOX_PORT=46601 OPENSANDBOX_WORKER_PORT=46602 OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_URL=http://127.0.0.1:46601
 export OPENSANDBOX_ARTIFACT_PORT=46603 OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:46603 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
@@ -56,14 +58,16 @@ cleanup(){
   fi
   "${sshcmd[@]}" -O exit "$host" 2>/dev/null || :
   "$bin" clean-test || rc=1
+  bash deploy/volumes.sh unmount || rc=1
   OPENSANDBOX_STATE="$distribution/.state" OPENSANDBOX_REMOTE_WORKER=0 bash tests/worker-clean.sh &&
     rm -rf --one-file-system -- "$distribution" || rc=1
   docker compose down -v --timeout 3 || rc=1
   rm -f "$OPENSANDBOX_RECOVERY_KEY_FILE"
-  if [[ $rc == 0 ]];then rm -rf -- "$OPENSANDBOX_STATE";fi
+  if [[ $rc == 0 ]];then rm -rf --one-file-system -- "$OPENSANDBOX_STATE";fi
   exit "$rc"
 }
 trap cleanup EXIT
+bash deploy/volumes.sh xfs
 bash deploy/distribution.sh init
 docker compose up -d minio --wait --wait-timeout 90
 docker compose run --rm -T --no-deps -e BUCKET=opensandbox init-artifacts
@@ -100,12 +104,15 @@ cp tests/worker-clean.sh "$stage/"
 cat > "$stage/worker.sh" <<SCRIPT
 set -eu
 export OPENSANDBOX_STATE=$remote/.state OPENSANDBOX_NAMESPACE=$OPENSANDBOX_NAMESPACE OPENSANDBOX_NODE=node-a
+export OPENSANDBOX_XFS_ROOT=$remote/.state/xfs
+unset OPENSANDBOX_JUICEFS_ROOT
 export OPENSANDBOX_WORKER_PORT=46604 OPENSANDBOX_WORKER_BIND=127.0.0.1 OPENSANDBOX_PG_PORT=45611 OPENSANDBOX_REDIS_PORT=45612
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45613 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
 export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_MODE=local OPENSANDBOX_DISTRIBUTION_DIR=$remote/.state/distribution
 export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$remote/.state/distribution.pub
 export OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=$(if [[ $mode == pressure ]]; then echo 0; else echo 30; fi) OPENSANDBOX_RECOVERY_KEY_FILE=$remote/recovery.key
-if [[ \$1 == clean ]]; then exec bash worker-clean.sh; fi
+if [[ \$1 == clean ]]; then bash deploy/volumes.sh unmount; exec bash worker-clean.sh; fi
+if [[ \$1 == worker-up ]]; then bash deploy/volumes.sh xfs; fi
 exec target/debug/opensandbox "\$@"
 SCRIPT
 base=$(<.cache/image)

@@ -2,6 +2,8 @@
 
 [参考手册](README.zh-CN.md) · [English](rest.md) · [OpenAPI 3.1](openapi.json)
 
+[存储卷示例](../volumes.zh-CN.md)介绍主干未发布的工作盘保留和在 `/home/user` 挂载已有项目两种用法。
+
 这 43 项操作覆盖 [Rust 核心路由](../../src/e2b.rs)。Connect 进程流和文件传输见 [SDK](../sdk.zh-CN.md)。扩展路由、控制台会话和管理接口不在此规范内。
 
 ## 运行一次短会话
@@ -42,7 +44,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `GET /capabilities` | 查询限制与调度能力 | — | 200 |
 | `GET /operations/{operationID}` | 查询创建进度 | — | 200 |
 | `DELETE /operations/{operationID}` | 取消等待中的创建 | — | 200/202 |
-| `POST /sandboxes` | 创建沙箱 | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, visibility, envVars, autoPause, autoResume, idleSeconds, lightSleepAfterSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
+| `POST /sandboxes` | 创建沙箱 | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, poolID, keepWorkspace, volumeMounts, visibility, envVars, autoPause, autoResume, idleSeconds, lightSleepAfterSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
 | `GET /sandboxes` | 列出沙箱 | state, template, metadata, limit, nextToken | 200 |
 | `GET /sandboxes/{sandboxID}` | 查询详情 | — | 200 |
 | `PATCH /sandboxes/{sandboxID}` | 替换元数据 | metadata, expectedRevision | 200 |
@@ -56,7 +58,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `GET /sandboxes/{sandboxID}/activity` | 查询活动 | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands` | 查询进程 | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands/{pid}/logs` | 读取进程日志 | stdoutOffset, stderrOffset | 200 |
-| `POST /sandboxes/{sandboxID}/volume-mounts` | 挂载或卸载卷 | name, path, readOnly, action, expectedRevision | 200 |
+| `POST /sandboxes/{sandboxID}/volume-mounts` | 挂载或卸载卷 | name, path, readOnly, subPath, action, expectedRevision | 200 |
 | `POST /sandboxes/{sandboxID}/fc-volume-mounts` | 追加命名卷 | namedVolumeMounts | 204 |
 | `PATCH /sandboxes/{sandboxID}/resources` | 调整规格 | cpuCount, memoryMB, diskSizeMB | 200 |
 | `GET /sandboxes/{sandboxID}/network` | 查询出网策略 | — | 200 |

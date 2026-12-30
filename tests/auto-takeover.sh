@@ -5,10 +5,12 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ ${COMPOSE_PROJECT_NAME:-} == osci* && $OPENSANDBOX_ARTIFACT_ENDPOINT == http://127.0.0.1:* ]]
 export OPENSANDBOX_DISTRIBUTION_MODE=local
+unset OPENSANDBOX_JUICEFS_ROOT
 tmp=$(mktemp -d "$PWD/.cache/auto-takeover.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 bash deploy/worker-pack.sh | tar -C "$tmp" -xz
 export OPENSANDBOX_STATE=$(realpath "${OPENSANDBOX_STATE:-.state}")
+export OPENSANDBOX_XFS_ROOT=${OPENSANDBOX_XFS_ROOT:-$OPENSANDBOX_STATE/xfs}
 export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
 export OPENSANDBOX_NODE=node-a OPENSANDBOX_TLS_PORT=0
 unset OPENSANDBOX_POOL_ID OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS
@@ -39,9 +41,14 @@ b() (
   # 接管端只凭纳管包中的公钥从对象存储恢复，不能继承发布端的本地缓存或签名权。
   unset OPENSANDBOX_DISTRIBUTION_SIGNING_KEY OPENSANDBOX_CONFIG_DIR
   export OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT="$second" OPENSANDBOX_STATE="$tmp/.state"
+  export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
   export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_DIR="$tmp/.state/distribution"
   export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$tmp/.state/distribution.pub"
-  if [[ $1 == clean ]]; then bash "$cleanup_script"; else "$bin" "$@"; fi
+  case $1 in
+    xfs) bash deploy/volumes.sh xfs ;;
+    clean) bash deploy/volumes.sh unmount && bash "$cleanup_script" ;;
+    *) "$bin" "$@" ;;
+  esac
 )
 cleanup(){
   local ret=$?
@@ -56,6 +63,8 @@ cleanup(){
   exit "$ret"
 }
 trap cleanup EXIT
+bash deploy/volumes.sh xfs
+b xfs
 a worker-up
 "$bin" api-up
 node tests/auto-takeover.mjs create "$tmp"

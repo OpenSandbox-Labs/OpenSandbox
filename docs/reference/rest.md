@@ -2,6 +2,8 @@
 
 [Reference](README.md) · [简体中文](rest.zh-CN.md) · [OpenAPI 3.1](openapi.json)
 
+[Volume examples](../volumes.md) cover workspace retention and mounting an existing project at `/home/user` on the unreleased main branch.
+
 These 43 operations cover the core [Rust dispatcher](../../src/e2b.rs). Use the [SDK](../sdk.md) for Connect process streams and file transfers. Extension routes, console sessions and administrator endpoints are outside this specification.
 
 ## Run a short session
@@ -42,7 +44,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `GET /capabilities` | Discover limits and placement | — | 200 |
 | `GET /operations/{operationID}` | Poll creation | — | 200 |
 | `DELETE /operations/{operationID}` | Cancel pending creation | — | 200/202 |
-| `POST /sandboxes` | Create sandbox | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, visibility, envVars, autoPause, autoResume, idleSeconds, lightSleepAfterSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
+| `POST /sandboxes` | Create sandbox | Idempotency-Key, Prefer, templateID, timeout, metadata, cpuCount, memoryMB, diskSizeMB, poolID, keepWorkspace, volumeMounts, visibility, envVars, autoPause, autoResume, idleSeconds, lightSleepAfterSeconds, protectBackground, pausedRetentionSeconds | 200/201/202 |
 | `GET /sandboxes` | List sandboxes | state, template, metadata, limit, nextToken | 200 |
 | `GET /sandboxes/{sandboxID}` | Inspect sandbox | — | 200 |
 | `PATCH /sandboxes/{sandboxID}` | Replace metadata | metadata, expectedRevision | 200 |
@@ -56,7 +58,7 @@ control -d '{"timeout":300}' "$api/sandboxes/$sid/connect" | jq '{sandboxID,stat
 | `GET /sandboxes/{sandboxID}/activity` | Inspect activity | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands` | Inspect processes | — | 200 |
 | `GET /sandboxes/{sandboxID}/commands/{pid}/logs` | Read process logs | stdoutOffset, stderrOffset | 200 |
-| `POST /sandboxes/{sandboxID}/volume-mounts` | Attach or detach a volume | name, path, readOnly, action, expectedRevision | 200 |
+| `POST /sandboxes/{sandboxID}/volume-mounts` | Attach or detach a volume | name, path, readOnly, subPath, action, expectedRevision | 200 |
 | `POST /sandboxes/{sandboxID}/fc-volume-mounts` | Append named volumes | namedVolumeMounts | 204 |
 | `PATCH /sandboxes/{sandboxID}/resources` | Resize sandbox | cpuCount, memoryMB, diskSizeMB | 200 |
 | `GET /sandboxes/{sandboxID}/network` | Inspect egress | — | 200 |

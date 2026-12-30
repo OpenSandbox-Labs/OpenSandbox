@@ -24,10 +24,22 @@ test -s /keys/root
 test -s /state/artifact-access
 test -s /state/artifact-secret
 cp /state/artifact-access /state/artifact-secret /keys/
+# 升级旧实例时单独生成一套凭据，API 与 exporter 的 state 卷不接触共享盘密码。
+for entry in juicefs-pg:32 juicefs-access:10 juicefs-secret:20; do
+  file=/juicefs/${entry%:*}
+  bytes=${entry#*:}
+  if [ ! -s "$file" ]; then
+    [ ! -e /state/juicefs-initialized ] && [ ! -e /juicefs/formatted ] || { echo "Restore missing $file from backup" >&2; exit 1; }
+    od -An -N"$bytes" -tx1 /dev/urandom | tr -d ' \n' > "$file"
+  fi
+  test "$(wc -c < "$file")" -eq "$((bytes * 2))"
+done
+cp /juicefs/juicefs-access /juicefs/juicefs-secret /keys/
+touch /state/juicefs-initialized
 key /pg/pg-root
 key /grafana/grafana.key
 key /grafana/grafana.secret
-cp /state/pg-user /pg/
+cp /state/pg-user /juicefs/juicefs-pg /pg/
 cp /state/alerts.key /am/
 cat > /redis/redis.conf <<CFG
 requirepass $(cat /state/redis-token)
