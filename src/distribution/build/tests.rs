@@ -17,6 +17,7 @@ fn dump_keeps_names_modes_and_links_separate_from_content() -> Result<()> {
     assert_eq!((tree.objects.len(), tree.files, tree.bytes), (1, 3, 18));
     let dump = String::from_utf8(bytes)?;
     assert_eq!(dump.lines().count(), 6);
+    assert!(dump.lines().all(|row| row.contains(" 0 946684800.0 ")));
     assert!(dump.contains("/a 6 100755 "));
     assert!(dump.contains("/b\\x0a\\x20c 6 100600 "));
     assert!(dump.contains("/d 6 @100755 "));
@@ -83,6 +84,7 @@ fn linux_roundtrip() -> Result<()> {
     assert_eq!(fs::read(dst.join("new"))?, b"another");
     let m = dst.join("b c").metadata()?;
     assert_eq!(m.mode() & 0o777, 0o600);
+    assert_eq!(m.mtime(), 946_684_800);
     assert_eq!(m.ino(), dst.join("d").metadata()?.ino());
     assert!(fs::write(dst.join("new"), b"x").is_err());
     Ok(())
