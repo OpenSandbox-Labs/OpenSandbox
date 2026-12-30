@@ -23,7 +23,7 @@ if [[ -f .cache/desktop/$base ]]; then
 fi
 public_key=${OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:-/etc/opensandbox/distribution.pub}
 openssl pkey -pubin -in "$public_key" -noout || fail '需要分发签名公钥'
-# 参数写入远端 systemd EnvironmentFile。来源主机的默认 local 模式不能覆盖新节点的 lazy 默认值。
+# 与宿主 Worker 的默认值保持一致。仅无源站的离线归档需要自带完整包。
 mode=${OPENSANDBOX_DISTRIBUTION_MODE:-lazy}
 [[ $mode == lazy || $mode == local ]] || fail 'OPENSANDBOX_DISTRIBUTION_MODE 必须为 local 或 lazy'
 link=${OPENSANDBOX_LINK_MBPS:-}

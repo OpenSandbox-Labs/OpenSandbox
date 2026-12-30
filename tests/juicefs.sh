@@ -4,7 +4,7 @@ set -euo pipefail
 if [[ ${2:-} != --isolated ]]; then
   export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
   image=$(<.cache/image)
-  target/debug/opensandbox distribution mount public "$image" >/dev/null
+  OPENSANDBOX_DISTRIBUTION_MODE=local target/debug/opensandbox distribution mount public "$image" >/dev/null
   exec unshare --mount --propagation private bash "$0" "$(realpath "${1:?需要测试二进制}")" --isolated "$image"
 fi
 umask 077

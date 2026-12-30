@@ -6,10 +6,12 @@ On the main branch, every template uses a signed read-only root. Clients keep us
 
 `OPENSANDBOX_DISTRIBUTION_MODE` controls when the worker fetches data. Both modes share identical files only within the same authorized scope. Each template keeps its own paths and permissions. Work disks, volumes and checkpoints stay separate.
 
-| Mode | Default for | What the worker needs |
+**Workers load images on demand by default, even on a single host.** For example, Python can start once the interpreter and its libraries are available. The worker can read model data later. It mounts complete local packs directly. A single host can fetch missing blocks from MinIO. Multiple hosts can also use [peer transfers](distribution.md#optional-peer-network) to reduce origin traffic.
+
+| Mode | When to use it | How the worker reads data |
 | --- | --- | --- |
-| `local` | Single host | Complete verified packs before mounting. Missing packs can download from the configured origin. No NBD or dm-clone required. |
-| `lazy` | Remote workers enrolled with object storage | NBD and dm-clone for missing blocks. The worker mounts before all data arrives and fills the local copy in the background. |
+| `lazy` | Default on one or more hosts | Read missing blocks through NBD and dm-clone and fill the local copy in the background. |
+| `local` | Explicit setting or offline enrollment without an origin | Verify complete packs before mounting. Fetch missing packs from the configured origin if available. No NBD or dm-clone required. |
 
 Both modes need space for the full packs. See [host and disk checks](distribution.md#host-and-disk-checks) before changing modes.
 
@@ -21,7 +23,7 @@ On the worker that ran the sandbox, load its [service settings](distribution.md#
 
 ```bash
 dir=${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:?}/distribution}
-printf 'mode=%s\n' "${OPENSANDBOX_DISTRIBUTION_MODE:-local}"
+printf 'mode=%s\n' "${OPENSANDBOX_DISTRIBUTION_MODE:-lazy}"
 bash deploy/distribution.sh check
 findmnt -n -M "$dir/scoped/${SCOPE:?}/roots/${IMAGE:?}" -o TARGET,FSTYPE
 ```

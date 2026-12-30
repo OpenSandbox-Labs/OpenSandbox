@@ -11,7 +11,7 @@ umoci config --image "$tmp/layout:runtime" --config.env GUEST_MARKER=original --
   --config.entrypoint /bin/bash --config.cmd=-c --config.cmd='printf "%s" "$GUEST_MARKER:$PWD:$PYTHONPATH" > /home/user/started'
 ./opensandbox template-import --rootfs "$tmp/layout" "$name"
 id=$(cat ".cache/imports/$name")
-base_root=$(target/debug/opensandbox distribution mount public "$base")
+base_root=$(OPENSANDBOX_DISTRIBUTION_MODE=local target/debug/opensandbox distribution mount public "$base")
 root=$(bash tests/template-view.sh public "$id")
 test ! -d "$root/opt/imported"
 test -f "$root/.opensandbox-channel-v1"

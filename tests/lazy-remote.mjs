@@ -12,7 +12,10 @@ export async function remote(admin,node,object){
   const endpoint=new URL(e.OPENSANDBOX_ARTIFACT_ENDPOINT)
   assert.equal(endpoint.hostname,'127.0.0.1')
   assert.equal(endpoint.protocol,'http:')
-  const lazy={...e,OPENSANDBOX_DISTRIBUTION_MODE:'lazy'}
+  // 不继承同机发布进程为了避免端口冲突而设置的 local，验证远端默认行为。
+  const lazy={...e}
+  delete lazy.OPENSANDBOX_DISTRIBUTION_MODE
+  delete lazy.OPENSANDBOX_DRAGONFLY_PROXY
   execFileSync('bash',['deploy/distribution.sh','check'],{env:lazy})
   const tmp=mkdtempSync(resolve('.cache/lazy-worker-')),state=join(tmp,'.state')
   const cache=join(state,'distribution')
@@ -30,14 +33,6 @@ export async function remote(admin,node,object){
     upstream.on('error',()=>res.destroy())
     req.pipe(upstream)
   })
-  async function command(action,body={}){
-    const {id}=await admin.ui('distribution/nodes/'+node,{action,...body})
-    await until(async()=>{
-      const row=(await admin.ui('distribution')).commands.find(c=>c.id===id)
-      assert.notEqual(row?.status,'failed',action+' failed')
-      return row?.status==='succeeded'
-    },action,60)
-  }
   async function close(){
     if(worker && worker.exitCode===null && !worker.signalCode){
       const done=once(worker,'exit')
@@ -64,18 +59,15 @@ export async function remote(admin,node,object){
       OPENSANDBOX_ARTIFACT_ENDPOINT:'http://127.0.0.1:'+proxy.address().port}
     delete env.OPENSANDBOX_DISTRIBUTION_SIGNING_KEY
     delete env.OPENSANDBOX_CONFIG_DIR
-    delete env.OPENSANDBOX_DRAGONFLY_PROXY
     worker=spawn('target/debug/opensandbox',['worker'],{cwd:tmp,env,stdio:'inherit'})
     await until(async()=>{
       assert.equal(worker.exitCode,null,'验签 Worker 启动失败')
       const nodes=(await admin.ui('pools')).flatMap(p=>p.nodes)
       return nodes.some(n=>n.id===node&&n.online&&n.schedulable)
     },'按需 Worker 注册',120)
-    // 停止后台回填以区分首条命令触发的前台缺页。
-    await command('stop')
     return {
       cache,close,
-      async reset(scope,image){await command('clean',{scope,image});bytes=0},
+      reset(){bytes=0},
       bytes(){assert.equal(invalid,0,'发现旧 OCI 请求或非 Range 回源');return bytes}
     }
   }catch(error){

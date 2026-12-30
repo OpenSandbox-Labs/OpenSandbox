@@ -6,10 +6,12 @@
 
 `OPENSANDBOX_DISTRIBUTION_MODE` 决定 Worker 何时取数据。两种模式都只在同一权限域内共享内容相同的文件。每个模板保留自己的路径和权限。工作盘、挂载卷和检查点独立管理。
 
-| 模式 | 默认使用场景 | Worker 如何取数据 |
+**单机和多机都默认按需加载。** 例如启动 Python 时，Worker 可先读解释器和动态库，模型等用到时再读。已有完整包就直接挂载，无需重新下载。单机可直接从 MinIO 取缺块，多机可选用 [P2P](distribution.zh-CN.md#可选的节点互传) 分担回源流量。
+
+| 模式 | 何时使用 | Worker 如何取数据 |
 | --- | --- | --- |
-| `local` | 单机 | 挂载前备齐并校验完整包。缺包时可从已配置的源站下载。无需 NBD 和 dm-clone。 |
-| `lazy` | 接入对象存储的远端 Worker | 通过 NBD 和 dm-clone 按需读取缺块。数据未下载完就能挂载，后台继续补齐本地副本。 |
+| `lazy` | 单机和多机的默认值 | 通过 NBD 和 dm-clone 按需读取缺块，后台补齐本地副本。 |
+| `local` | 显式指定，或通过无源站的离线包接入 | 挂载前备齐并校验完整包。缺包时可从已配置的源站下载。无需 NBD 和 dm-clone。 |
 
 两种模式都要为完整包预留磁盘空间，切换前先做[宿主机与磁盘检查](distribution.zh-CN.md#宿主机与磁盘检查)。
 
@@ -21,7 +23,7 @@
 
 ```bash
 dir=${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:?}/distribution}
-printf 'mode=%s\n' "${OPENSANDBOX_DISTRIBUTION_MODE:-local}"
+printf 'mode=%s\n' "${OPENSANDBOX_DISTRIBUTION_MODE:-lazy}"
 bash deploy/distribution.sh check
 findmnt -n -M "$dir/scoped/${SCOPE:?}/roots/${IMAGE:?}" -o TARGET,FSTYPE
 ```

@@ -16,7 +16,7 @@ Choose one installation per host. For source builds, run commands from the repos
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
-Both source installers prepare a [signing publisher](../distribution.md#one-host). Single-host workers default to `local`. Check [host requirements](../distribution.md#host-and-disk-checks) before enrolling a `lazy` worker.
+Both source installers prepare a [signing publisher](../distribution.md#one-host). All workers load images on demand by default. Check [host requirements](../distribution.md#host-and-disk-checks) before installation.
 
 ## A. Compose and a host worker
 

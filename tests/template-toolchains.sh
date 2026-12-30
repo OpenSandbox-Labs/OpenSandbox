@@ -14,7 +14,7 @@ trap cleanup EXIT
 mkdir -p "$tmp"/{context,work,bundle}
 chown 1000:1000 "$tmp/work"
 # 离线发行包测试显式传入本次临时解包目录，已安装节点检查真实签名挂载。
-root=${1:-$(target/debug/opensandbox distribution mount public "$(<.cache/image)")}
+root=${1:-$(OPENSANDBOX_DISTRIBUTION_MODE=local target/debug/opensandbox distribution mount public "$(<.cache/image)")}
 cat >"$tmp/bundle/config.json" <<JSON
 {
   "ociVersion":"1.0.2","root":{"path":"$root","readonly":true},"hostname":"toolchain-probe",

@@ -31,7 +31,9 @@ if [[ ${1:-} == pressure || ${1:-} == pressure-live ]]; then
   exit
 fi
 if [[ ${1:-} == lazy-sdk || ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then
-  # 发布机完整校验文件包，另起只持公钥的 Worker 实测按需读取。
+  # 先在单机上测试默认行为，再用同机第二个进程模拟空盘接入。两轮都不配置 P2P。
+  (unset OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DRAGONFLY_PROXY; bash tests/accept.sh lazy-sdk)
+  # 第二轮只允许接入节点占用本机按需端口，发布机显式 local。
   bash tests/accept.sh lazy-sdk
   if [[ ${1:-} == lazy-sdk ]]; then exit; fi
 fi

@@ -73,7 +73,7 @@ save_environment() {
 unit_file() {
   local role=$1 port=$2 after=$3 kill_mode=mixed
   # 挂载中的只读包可跨 Worker 重启持有 NBD，API 和 Exporter 仍按进程组停止。
-  if [[ $role == worker && ${OPENSANDBOX_DISTRIBUTION_MODE:-local} == lazy ]]; then kill_mode=process; fi
+  if [[ $role == worker && ${OPENSANDBOX_DISTRIBUTION_MODE:-lazy} == lazy ]]; then kill_mode=process; fi
   cat <<EOF
 # OpenSandbox $root $scope
 [Unit]

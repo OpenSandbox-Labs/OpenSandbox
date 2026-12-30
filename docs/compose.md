@@ -61,7 +61,7 @@ Services listen on loopback by default. Use an authenticated TLS reverse proxy f
 sudo bash install.sh compose-worker
 ```
 
-The source installer prepares the [signing publisher](distribution.md#one-host) and uses complete local image packs. Protect the signing key separately from the worker state.
+The source installer prepares the [signing publisher](distribution.md#one-host) and enables on-demand reads from MinIO by default. Peer transfers are optional on multiple hosts. Protect the signing key separately from the worker state.
 
 **Back in terminal A**, wait for the worker to build and register.
 

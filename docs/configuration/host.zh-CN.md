@@ -72,7 +72,7 @@
 
 | 变量 | 默认 | 设置方法与影响 |
 | --- | --- | --- |
-| `OPENSANDBOX_DISTRIBUTION_MODE` | 单机 `local`，接入 S3 的远端 Worker 为 `lazy` | 选择[整包或按需加载](../lazy.zh-CN.md)，两者都要求验签。`lazy` 另需 NBD 和 dm-clone |
+| `OPENSANDBOX_DISTRIBUTION_MODE` | `lazy`（单机和多机） | [按需加载](../lazy.zh-CN.md)需要 NBD 和 dm-clone。显式设置 `local` 可在挂载前备齐整包。无源站的离线接入包使用 `local` |
 | `OPENSANDBOX_DISTRIBUTION_DIR` | 源码 `$OPENSANDBOX_STATE/distribution`，发行包 `/var/lib/opensandbox/distribution` | 使用 Worker 用户所有的绝对路径。两种模式都要为完整包[预留空间](../distribution.zh-CN.md#宿主机与磁盘检查) |
 | `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` | `/etc/opensandbox/distribution.pub` | 打包接入的 Worker 使用 `/opt/opensandbox-worker/.state/distribution.pub`，配置 `OPENSANDBOX_REMOTE_WORKER=1`，只验签 |
 | `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` | `/etc/opensandbox/distribution.key` | 仅[发布机](../distribution.zh-CN.md#单机)保留 Ed25519 私钥。指定绝对路径，权限 `0600` |

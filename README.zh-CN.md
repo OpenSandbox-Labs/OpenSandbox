@@ -22,7 +22,7 @@
 
 - **[只读镜像文件共享](docs/implementation/distribution.zh-CN.md)**。主干所有模板都使用[签名镜像分发](docs/distribution.zh-CN.md)。同一工作区的模板可复用内容相同、路径不同的文件。公共模板在独立的共享域内复用。
 - **首条命令**。可[在创建请求中直接执行命令](docs/diagnostics.zh-CN.md)，设置超时并检查退出状态。
-- **[镜像加载](docs/lazy.zh-CN.md)与启动**。单机默认挂载完整的本地内容包，接入对象存储的远端 Worker 默认按需读取缺块。Worker 按近期需求补充预热池，可在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。
+- **[镜像加载](docs/lazy.zh-CN.md)与启动**。单机和多机默认按需读取镜像，后台补齐缺失数据。多机可开启节点互传，减少回源流量。Worker 按近期需求补充预热池，可在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
 - **环境复用**。[用 Dockerfile 构建模板](docs/template-builds.zh-CN.md)、[导入 Docker 镜像](docs/docker-images.zh-CN.md)或提供 [OCI 布局](docs/templates.zh-CN.md#直接导入)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。

@@ -5,7 +5,7 @@ umask 077
 cd "$(dirname "$0")/.."
 config=/etc/opensandbox/p2p
 fail() { echo "$*" >&2; exit 1; }
-mode=${OPENSANDBOX_DISTRIBUTION_MODE:-local}
+mode=${OPENSANDBOX_DISTRIBUTION_MODE:-lazy}
 [[ $mode == local || $mode == lazy ]] || fail 'OPENSANDBOX_DISTRIBUTION_MODE 必须为 local 或 lazy'
 
 install_tools() {
@@ -14,6 +14,8 @@ install_tools() {
   if [[ $mode == lazy ]]; then
     packages+=(nbd-client nbdkit)
     modules+=(nbd dm_clone)
+    # nbd-client 的安装脚本可能先加载模块，首次加载前就要写好设备数和分区参数。
+    echo 'options nbd nbds_max=256 max_part=0' >/etc/modprobe.d/opensandbox-nbd.conf
   fi
   # 验签节点只挂载签名包，不安装构建工具链。
   if [[ $1 == publisher ]]; then packages+=(erofs-utils); fi
@@ -40,9 +42,6 @@ install_tools() {
       break
     fi
   done
-  if [[ $mode == lazy ]]; then
-    echo 'options nbd nbds_max=256 max_part=0' >/etc/modprobe.d/opensandbox-nbd.conf
-  fi
   printf '%s\n' "${modules[@]}" >/etc/modules-load.d/opensandbox-distribution.conf
   for module in "${modules[@]}"; do modprobe "$module" || fail "无法加载镜像分发内核模块 $module"; done
   udevadm settle

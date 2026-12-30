@@ -154,7 +154,8 @@ async fn guest_stdio_survives_lifecycle() -> Result<()> {
         let reply = std::thread::scope(|scope| {
             let freeze = scope.spawn(|| {
                 for _ in 0..300 {
-                    if proof.exists() {
+                    // shell 重定向会先创建空文件，等首个字节可见再冻结，才能验证超时后没有重复写入。
+                    if proof.metadata().is_ok_and(|m| m.len() > 0) {
                         return e.transition_light(sid, true);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));

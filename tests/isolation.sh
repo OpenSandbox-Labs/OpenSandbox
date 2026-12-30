@@ -25,7 +25,7 @@ image=$(<.cache/image)
 [[ $image =~ ^[a-f0-9]{64}$ ]]
 # 仅复用已验签的公共只读视图，工作盘和故障注入使用独立目录。
 export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-$deps/distribution}"
-"$bin" distribution mount public "$image" >/dev/null
+OPENSANDBOX_DISTRIBUTION_MODE=local "$bin" distribution mount public "$image" >/dev/null
 worker() { (cd "$base" && "$bin" "$@" 8>&-); }
 second() { OPENSANDBOX_PORT=$OPENSANDBOX_SECOND_PORT "$bin" "$@" 8>&-; }
 cleanup() {

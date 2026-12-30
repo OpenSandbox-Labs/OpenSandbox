@@ -2,7 +2,7 @@
 
 [技术文档](README.zh-CN.md) · [English](distribution.md)
 
-**主干只运行签名镜像，新部署自动启用。** 单机默认用 `local`，挂载前备齐整包。接入 S3 源站的远端 Worker 默认用 `lazy`，按需读缺块。两种[加载模式](lazy.zh-CN.md)校验相同的镜像。E2B 客户端沿用模板 ID。已发布的 v2.0.0 请参阅[该版本的手动启用步骤](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/v2.0.0/docs/distribution.zh-CN.md)。
+**主干只运行签名镜像，新部署自动启用。** 单机和多机都默认[按需加载](lazy.zh-CN.md)（`lazy`）。本机有完整包时直接读本地盘，缺块时从 MinIO 或 S3 获取，后台补齐。多机可另外开启 P2P。E2B 客户端沿用模板 ID。已发布的 v2.0.0 请参阅[该版本的手动启用步骤](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/v2.0.0/docs/distribution.zh-CN.md)。
 
 | 目标 | 最短操作路径 |
 | --- | --- |
@@ -37,6 +37,8 @@ du -sh /var/lib/opensandbox/distribution/scoped "$volume"
 ### 单机
 
 安装器在发布机准备工具和 Ed25519 密钥对。请安全备份 `/etc/opensandbox/distribution.key`，权限设为 `0600`，仅发布机保留私钥，Worker 只接收 `distribution.pub`。若只剩公钥，需恢复原私钥。
+
+已有环境若显式配置了 `local`，升级后仍按整包加载。切换至 `lazy` 前请先[检查依赖](#宿主机与磁盘检查)并排空节点。每台主机预留 `127.0.0.1:65111` 给 Worker 的本地读取服务，端口无需对外开放。
 
 需要覆盖默认值时，在[主机配置](configuration/host.zh-CN.md)中设置 `OPENSANDBOX_DISTRIBUTION_MODE` 和 `OPENSANDBOX_DISTRIBUTION_DIR`。源码默认目录为 `$OPENSANDBOX_STATE/distribution`，发行包为 `/var/lib/opensandbox/distribution`。以下检查先[加载发布机环境](#发布与检查)。已有源码发布机缺工具时，先在该环境中执行 `bash deploy/distribution.sh publisher`。
 
