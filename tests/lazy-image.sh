@@ -84,7 +84,7 @@ for ((i=1; i<=rounds; i++)); do
 done
 if cat "$root/cold" >/dev/null; then echo '损坏块未被拒绝' >&2; exit 1; fi
 device=$(findmnt -n --mountpoint "$dir/mounts/$pack" -o SOURCE | awk '{print $1}')
-dmsetup status "$device" | grep -Eq ' verity C$'
+[[ $(dmsetup status "$device" | awk '{print $3, $4}') == 'verity C' ]]
 sort -n times | awk '{t[NR]=$1} END {
   print "PASS local gVisor 签名视图、热文件读取和冷块损坏拒绝 n=" NR,"p50_ms=" t[int((NR*50+99)/100)],"p99_ms=" t[int((NR*99+99)/100)]
 }'

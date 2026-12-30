@@ -60,7 +60,7 @@ check_image() {
   while read -r pack; do
     [[ -s $dir/packs/$pack.erofs && ! -e $dir/devices/$pack/nbd && ! -e $dir/devices/$pack/bitmap ]]
     device=$(findmnt -n --mountpoint "$dir/mounts/$pack" -t erofs -O ro -o SOURCE | awk '{print $1}')
-    dmsetup status "$device" | grep -Eq ' verity V$'
+    [[ $(dmsetup status "$device" | awk '{print $3, $4}') == 'verity V' ]]
   done < <(jq -r '.packs[].id' <<<"$manifest")
 }
 images=基础镜像

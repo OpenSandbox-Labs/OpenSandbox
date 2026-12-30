@@ -330,7 +330,7 @@ impl<'a> Device<'a> {
             "unexpected pack mount"
         );
         let status = run("dmsetup", &["status", &self.top])?;
-        if !status.ends_with("verity V") {
+        if !verity_valid(&status, self.p.bytes) {
             fs::write(self.work.join("invalid"), "1")?;
             bail!("verity rejected pack");
         }
@@ -920,6 +920,20 @@ fn progress(fields: &[&str], size: u64) -> Result<u64> {
     );
     Ok(done * 4096)
 }
+// 新内核在校验状态后追加 FEC 修复计数，未启用 FEC 时显示 "-"。
+// 只接受覆盖整个内容包的单段 verity 映射，不能把尾部计数当成校验结果。
+fn verity_valid(status: &str, bytes: u64) -> bool {
+    let mut fields = status.split_whitespace();
+    fields.next() == Some("0")
+        && fields.next().and_then(|n| n.parse::<u64>().ok()) == Some(bytes / 512)
+        && fields.next() == Some("verity")
+        && fields.next() == Some("V")
+        && fields
+            .next()
+            .is_none_or(|n| n == "-" || n.parse::<u64>().is_ok())
+        && fields.next().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1113,6 +1127,25 @@ mod tests {
             job.end.to_string()
         );
         Ok(())
+    }
+
+    #[test]
+    fn verity_status_with_and_without_fec_statistics() {
+        for status in ["0 16 verity V", "0 16 verity V -", "0 16 verity V 3"] {
+            assert!(verity_valid(status, 8192), "{status}");
+        }
+        for status in [
+            "0 16 verity C",
+            "0 16 verity C -",
+            "0 16 verity C 0",
+            "0 16 verity V ?",
+            "0 16 linear V",
+            "0 8 verity V",
+            "0 16 verity V\n0 16 verity C",
+            "0 16 verity",
+        ] {
+            assert!(!verity_valid(status, 8192), "{status}");
+        }
     }
 
     #[test]
