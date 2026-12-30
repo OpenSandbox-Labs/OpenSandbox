@@ -48,11 +48,11 @@ pub(super) fn inject(tmp: &Path, layout: &Path, id: &str) -> Result<()> {
         "镜像必须包含 bin 目录"
     );
     let fallback = absent(&root.join(bin).join("bash"))?;
-    let cache = home().join(".cache");
-    let base = fs::read_to_string(cache.join("image"))?;
-    let base = cache
-        .join("images")
-        .join(sha(&format!("sha256:{}", base.trim()))?);
+    // 签名前还要从最终清单解包，先释放上游检查用的完整文件树。
+    fs::remove_dir_all(bundle)?;
+    // Guest 与解释器将以可信代码身份执行，只从内置镜像的签名只读视图注入。
+    let base = fs::read_to_string(home().join(".cache/image"))?;
+    let base = crate::builds::image::bootstrap_image(base.trim())?;
     let tree = tmp.join("guest");
     ensure!(
         Command::new("bash")

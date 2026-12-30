@@ -1,12 +1,13 @@
 // 仅对独立 Compose 项目运行，凭据从该项目临时读取，不能复用开发环境的登录状态。
 import { execFileSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { Sandbox } from '@e2b/code-interpreter'
 
 const env = process.env
+assert.equal(process.getuid(),0,'导入测试应用需在本机发布节点运行')
 assert.match(env.COMPOSE_PROJECT_NAME || '', /^osci[a-z0-9_-]+$/)
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding:'utf8', timeout:90000 }).trim()
 const api = (...args) => run('docker','compose','exec','-T','api',...args)
@@ -28,10 +29,10 @@ process.on('exit',()=>rmSync(state,{recursive:true,force:true}))
 const ns = 'opensandbox'
 Object.assign(env,{OPENSANDBOX_STATE:state, OPENSANDBOX_NAMESPACE:ns, OPENSANDBOX_URL:'http://127.0.0.1:'+port})
 mkdirSync(join(state,'runs',ns),{recursive:true})
-for (const file of ['demo.key','artifact-access','artifact-secret','runs/'+ns+'/api-'+port+'.instance']) {
+for (const file of ['demo.key','admin.key','artifact-access','artifact-secret','runs/'+ns+'/api-'+port+'.instance']) {
   writeFileSync(join(state,file),api('cat','/state/'+file),{mode:0o600})
 }
-const { client } = await import('./runtime.mjs')
+const { client, until } = await import('./runtime.mjs')
 const user = await client()
 const opts = {...user.opts, requestTimeoutMs:120000, timeoutMs:600000}
 const marker = 'proof-'+randomBytes(10).toString('hex')
@@ -84,33 +85,104 @@ async function checkpoint() {
 }
 
 async function template() {
-  const dirs = ['.cache/images','.cache/oci']
-  const existing = new Set(dirs.flatMap(dir=>existsSync(dir)?readdirSync(dir):[]))
-  const t = await user.ui('templates',{name:marker,cpuCount:0.5,
-    startCommand:'printf '+marker+' > version',readyCommand:'test "$(cat version)" = '+marker})
+  const hash = data => createHash('sha256').update(data).digest('hex')
+  const team = (await user.ui('me')).team
+  const scope = hash(team)
+  const cache = env.OPENSANDBOX_DISTRIBUTION_DIR || (env.OPENSANDBOX_PREBUILT==='1'
+    ? '/var/lib/opensandbox/distribution' : join(workerState,'distribution'))
+  const base = readFileSync('.cache/image','utf8').trim()
+  assert.match(base,/^[a-f0-9]{64}$/)
+  const guest = join(cache,'scoped/public/roots',base,'bin/opensandbox-guest')
+  assert.ok(existsSync(guest))
+  const dir = join(cache,'scoped',scope)
+  const indexes = join(dir,'manifests')
+  const existing = new Set(existsSync(indexes)?readdirSync(indexes):[])
+  // 发布命令只连接已核对身份的 Compose 项目，不继承外部数据库地址或凭据目录。
+  for (const file of ['database-url','redis-url']) assert.ok(!existsSync(join(workerState,file)))
+  const publisher = {
+    PATH:env.PATH, RUST_LOG:'off', OPENSANDBOX_STATE:workerState, OPENSANDBOX_NAMESPACE:ns,
+    OPENSANDBOX_PG_PORT:setting('PG_PORT'), OPENSANDBOX_REDIS_PORT:setting('REDIS_PORT'),
+    OPENSANDBOX_ARTIFACT_ENDPOINT:endpoint, OPENSANDBOX_ARTIFACT_BUCKET:bucket,
+    OPENSANDBOX_DISTRIBUTION_DIR:cache, OPENSANDBOX_DISTRIBUTION_MODE:'local',
+    OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:env.OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY,
+    OPENSANDBOX_DISTRIBUTION_SIGNING_KEY:env.OPENSANDBOX_DISTRIBUTION_SIGNING_KEY
+  }
+  const cli = (...args) => execFileSync('target/debug/opensandbox',args,
+    {env:publisher,encoding:'utf8',timeout:120000}).trim().split('\n').at(-1)
+  const source = join(state,'source'), layout = join(state,'layout')
+  mkdirSync(join(source,'app'),{recursive:true})
+  // 随机文件超过 ComposeFS 内联上限，清理后必须从 S3 取回本轮特有的数据包。
+  const payload = randomBytes(256*1024)
+  const expected = hash(payload)
+  writeFileSync(join(source,'app/proof'),payload)
+  const digest = cli('oci-pack',source,layout)
+  assert.match(digest,/^sha256:[a-f0-9]{64}$/)
+  const admin = await client('admin')
+  let approved = false, first
   try {
+    await admin.ui('artifacts',{name:marker,team,digest})
+    approved = true
+    const published = JSON.parse(cli('oci-import',team,digest,layout))
+    assert.equal(published.artifact.digest,digest)
+    assert.equal(published.scope,scope)
+    const image = hash(JSON.stringify(['oci-app-v1',scope,published.artifact]))
+    assert.equal(published.image,image)
+    assert.notEqual(image,base)
+    assert.ok(!existing.has(image+'.json'),'不能清理其他模板的签名视图')
+    evict(source)
+    evict(layout)
+    first = await user.ui('templates',{name:marker,cpuCount:0.5,artifactDigest:digest})
+    assert.equal(first.status,'ready',first.lastError)
+    assert.equal(first.imageDigest,base)
+    // 修改启动命令只变更构建号，基础根和已授权应用都应沿用原摘要。
+    const t = await user.ui('templates/'+first.id,{
+      startCommand:"sha256sum /app/proof | cut -d' ' -f1 > version",
+      readyCommand:'test "$(cat version)" = '+expected
+    },'PATCH')
     assert.equal(t.status,'ready',t.lastError)
-    const digest = t.imageDigest
-    assert.match(digest,/^[a-f0-9]{64}$/)
-    // 只驱逐本次新建的镜像，禁止触碰基础镜像和其他模板。
-    assert.notEqual(digest,readFileSync('.cache/image','utf8').trim())
-    assert.ok(!existing.has(digest),'模板未生成新镜像')
-    const index = join('.cache/oci',digest,'index.json')
-    const manifest = JSON.parse(readFileSync(index,'utf8')).manifests
-    assert.ok(manifest.some(m=>m.digest==='sha256:'+digest))
-    const dir = join('.cache/oci',digest,'blobs/sha256')
-    const image = JSON.parse(readFileSync(join(dir,digest),'utf8'))
-    for (const hash of [digest, ...[image.config,...image.layers].map(d=>d.digest.slice(7))]) {
-      uploaded('oci/images/'+digest+'/blobs/sha256/'+hash)
+    assert.notEqual(t.build,first.build)
+    assert.equal(t.imageDigest,first.imageDigest)
+    assert.equal(t.artifactDigest,digest)
+    const index = join(indexes,image+'.json')
+    const root = join(dir,'roots',image)
+    const proof = join(root,'app/proof')
+    assert.equal(hash(readFileSync(proof)),expected)
+    const signed = JSON.parse(readFileSync(index,'utf8'))
+    const {manifest,signature} = signed
+    assert.equal(manifest.scope,scope)
+    assert.equal(manifest.image,image)
+    assert.match(signature,/^[a-f0-9]{128}$/)
+    assert.ok(manifest.packs.length>0)
+    const prefix = 'distribution/v2/'+scope+'/'
+    uploaded(prefix+'manifests/'+image+'.json')
+    uploaded(prefix+'metadata/'+manifest.metadata+'.cfs')
+    for (const {id,verity} of manifest.packs) {
+      uploaded(prefix+'packs/'+id+'.erofs')
+      uploaded(prefix+'verity/'+verity+'.verity')
     }
-    for (const dir of dirs) evict(join(dir,digest))
+    // 只驱逐本轮私有应用，公共底图和其他模板共用的内容包由 Worker 保留。
+    const {id} = await admin.ui('distribution/nodes/'+node,{action:'clean',scope,image})
+    await until(async()=>{
+      const command = (await admin.ui('distribution')).commands.find(c=>c.id===id)
+      assert.notEqual(command?.status,'failed','清理签名视图失败')
+      return command?.status==='succeeded'
+    },'清理签名视图',60)
+    assert.ok(!existsSync(index) && !existsSync(proof) && existsSync(guest))
+    assert.ok(manifest.packs.some(p=>!existsSync(join(dir,'packs',p.id+'.erofs'))))
     const box = await Sandbox.create(t.id,opts)
     try {
-      assert.equal((await box.commands.run('cat version')).stdout.trim(),marker)
-      assert.ok(existsSync(join('.cache/images',digest,'bin/opensandbox-guest')))
+      assert.equal((await box.commands.run('cat version')).stdout.trim(),expected)
+      assert.deepEqual(JSON.parse(readFileSync(index,'utf8')),signed)
+      assert.equal(run('findmnt','-n','-o','FSTYPE','--mountpoint',root),'overlay')
+      assert.equal(hash(readFileSync(proof)),expected)
+      assert.ok(!existsSync(layout) && !existsSync(join('.cache/images',image)))
       console.log('PASS S3 自定义模板清缓存后拉取并执行启动命令')
     } finally { await box.kill() }
-  } finally { await user.ui('templates/'+t.id,undefined,'DELETE') }
+  } finally {
+    if (first) await user.ui('templates/'+first.id,undefined,'DELETE')
+    if (approved) await admin.ui('artifacts',{team,digest},'DELETE')
+    await admin.logout()
+  }
 }
 await checkpoint()
 await template()

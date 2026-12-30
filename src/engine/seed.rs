@@ -10,7 +10,9 @@ impl Engine {
         (safe_id(rule)
             && rule.starts_with("warm-")
             && !c.build.is_empty()
-            && (c.image == self.image || self.cache.join("oci").join(&c.image).is_dir())
+            // 只复用当前工作区可用的已挂载镜像，种子键还绑定工作区、版本和摘要。
+            && ["public", &crate::distribution::scope(&s.team)].iter().any(|scope|
+                crate::distribution::is_mounted(scope, &c.image).unwrap_or(false))
             && !c.trial
             && !c.browser
             && !c.desktop

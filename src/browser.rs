@@ -12,30 +12,13 @@ use serde_json::{Value as V, json};
 // UID 1001 只有工作目录的穿越权限和 downloads 的组写权限。HTTP 服务只展示 public，默认无外部入口。
 const START: &str = "mkdir -p public downloads && chmod 0710 . && chmod 0770 downloads && exec /bin/busybox httpd -f -p 127.0.0.1:8000 -h public";
 
-pub fn template() -> Option<V> {
-    // 发行包在安装时核验浏览器，Compose API 无需访问 Worker 的文件系统。
-    if std::env::var("OPENSANDBOX_PREBUILT").as_deref() != Ok("1") {
-        let cache = crate::store::home().join(".cache");
-        let image = std::fs::read_to_string(cache.join("image")).ok()?;
-        let id = image.trim();
-        if !safe_id(id)
-            || !cache
-                .join("images")
-                .join(id)
-                .join("opt/browser/chrome-headless-shell")
-                .is_file()
-        {
-            return None;
-        }
-    }
-    Some(
-        json!({"id":"browser","name":"browser","title":"Chromium 浏览器","group":"Web",
+pub fn template() -> V {
+    json!({"id":"browser","name":"browser","title":"Chromium 浏览器","group":"Web",
         "description":"8000 端口托管 public 目录，下载保存到 downloads",
         "builtIn":true,"status":"ready","image":"opensandbox:python-node","startCommand":START,
         "readyCommand":"test -x /opt/browser/chrome-headless-shell && test -d downloads",
         "cpuCount":1,"memoryMB":768,"diskSizeMB":128,"volumeMounts":[],
-        "network":{"allowPublicTraffic":false,"allowedPorts":[]}}),
-    )
+        "network":{"allowPublicTraffic":false,"allowedPorts":[]}})
 }
 
 // 重建 RPC 参数，调用者不能覆盖 op、超时或任何执行身份、租约和共享状态。

@@ -198,7 +198,9 @@ async fn start(role: &str, port: u16) -> anyhow::Result<()> {
     let mut child = cmd.spawn()?;
     let pid = child.id();
     record_pid(role, pid)?;
-    for _ in 0..450 {
+    // 首次运行可能需要解包并签名内置镜像，或从空盘取回完整内容包。
+    let attempts = if role == "worker" { 5000 } else { 450 };
+    for _ in 0..attempts {
         if child.try_wait()?.is_some() {
             break;
         }

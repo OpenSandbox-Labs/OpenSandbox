@@ -6,7 +6,7 @@
 
 | Installation | Where to edit | How to apply |
 | --- | --- | --- |
-| [Compose release](../quickstart.md) | `/etc/opensandbox/opensandbox.env`, one `NAME=value` per line. Only root should have write access. | For ports, see the example below. For Worker-only changes, run `sudo systemctl restart opensandbox-compose-worker.service`. |
+| [Compose release](../quickstart.md) | `/etc/opensandbox/opensandbox.env`, one `NAME=value` per line. Only root should have write access. | Reapply the installed release for port or image loading mode changes, as in the example below. For other worker settings, run `sudo systemctl restart opensandbox-compose-worker.service`. |
 | [Compose from source](../compose.md) | In the repository root, exported variables override `.env`, which overrides [compose.yaml](../../compose.yaml) defaults. | Run `docker compose config -q && docker compose up -d --wait` there. Restart the Worker after port or storage changes. |
 | Host Worker with Compose from source | Pass settings at startup. The Worker does not read the repository’s `.env`. | Stop with Ctrl+C and relaunch, for example with `sudo env OPENSANDBOX_IMAGE_IMPORT=0 bash install.sh compose-worker`. |
 | [Native installation](../deployment/README.md) started manually | `.state/local` accepts only the ports, region and monitoring switch listed in the [launcher](../../opensandbox). File values override matching environment variables. | Run `sudo ./opensandbox stop` before editing, then `sudo ./opensandbox up` and `sudo ./opensandbox doctor`. |
@@ -72,8 +72,12 @@ Check that `database` is `ok`, `node` identifies the local Worker and `workers` 
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `OPENSANDBOX_DISTRIBUTION_MODE` | `local` on one host, `lazy` for enrolled workers with S3 | [Complete packs or on-demand reads](../lazy.md). Both require signed images. Provision NBD and dm-clone for `lazy`. |
+| `OPENSANDBOX_DISTRIBUTION_DIR` | `$OPENSANDBOX_STATE/distribution` from source, `/var/lib/opensandbox/distribution` for packages | Use an absolute, worker-owned directory. [Reserve space](../distribution.md#host-and-disk-checks) for the full packs in either mode. |
+| `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` | `/etc/opensandbox/distribution.pub` | Enrolled workers use `/opt/opensandbox-worker/.state/distribution.pub` and `OPENSANDBOX_REMOTE_WORKER=1` for verification only. |
+| `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` | `/etc/opensandbox/distribution.key` | [Publisher only](../distribution.md#one-host). Keep the Ed25519 private key at an absolute path with mode `0600`. |
 | `OPENSANDBOX_REGISTRIES` | `docker.io,ghcr.io` | Set the same comma-separated list of hosts on the API and Workers. [Image import policy](../docker-images.md) checks workspace overrides first, then global settings, then this default. Verify with `GET /template-imports`. |
-| `OPENSANDBOX_IMAGE_IMPORT` | On | Set to `0` to stop this Worker from picking up image import jobs. |
+| `OPENSANDBOX_IMAGE_IMPORT` | On for publishers | Set to `0` to stop this Worker from picking up image import jobs. |
 | `OPENSANDBOX_TRANSPARENT`, `OPENSANDBOX_UPLINK` | Off, unset | Set to `1` and the outbound interface name to enable [transparent IPv4 networking](../networking.md). Sandboxes using it cannot restore memory. |
 | `OPENSANDBOX_RECOVERY_KEY_FILE` | Unset | Give each Worker in a recovery pool an absolute path to a private file with the same key. Requires [shared artifact storage](../platform.md). |
 | `OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS` | Off | Set to at least 30 seconds. Only portable sessions with a shared recovery key qualify. Busy sessions defer capture. |

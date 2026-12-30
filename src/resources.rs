@@ -424,9 +424,8 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
     } else {
         quota::resource(&mut tx, &c.user.account, "template", 0).await?;
         let source = b["base"].as_str().unwrap_or("base");
-        catalog::builtins()
-            .into_iter()
-            .find(|t| t["id"] == source)
+        catalog::builtin(&c.st, &c.user, source, None)
+            .await?
             .ok_or_else(|| Fault::bad("基础模板不存在"))?
     };
     let name = name(if b.get("name").is_some() {
@@ -491,11 +490,13 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
         catalog::bound_mounts(&c.st, &c.user, &prior["volumeMounts"]).await?
     };
     let digest = b.get("artifactDigest").unwrap_or(&prior["artifactDigest"]);
-    let (_, artifact) = crate::oci::lookup(&mut tx, &c.user.team, digest).await?;
+    let artifact = crate::oci::lookup(&mut tx, &c.user.team, digest).await?;
     fields["artifactDigest"] = digest.clone();
     fields["artifact"] = json!(artifact);
     let pinned = match b.get("imageDigest") {
-        None | Some(V::Null) => "",
+        // 改启动参数、名称或应用制品时继续试跑原有签名根，避免私有模板被换成节点当前基镜像。
+        None => prior["_image"].as_str().unwrap_or_default(),
+        Some(V::Null) => "",
         Some(d) => {
             let image = d
                 .as_str()
@@ -566,7 +567,6 @@ pub async fn build_body(c: &Call, key: Option<&str>, b: V) -> Result<V> {
     cfg.shape = shape;
     // 试跑只验证空白镜像和启动行为。客户卷、环境密文均在正式实例上按授权注入。
     cfg.trial = true;
-    cfg.pinned_image = !pinned.is_empty();
     cfg.hooks = hooks;
     cfg.image = pinned.into();
     cfg.artifact = artifact;

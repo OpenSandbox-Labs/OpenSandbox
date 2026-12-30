@@ -430,18 +430,18 @@ impl Worker {
         let attempt: Result<()> = async {
             let cfg = s.cfg.clone();
             let team=s.team.clone();
-            let record = crate::distribution::enabled().then(|| crate::distribution::launch(&team, &cfg.image));
-            s.cfg.image = self.io(move |_| crate::builds::image::resolve(&cfg,&team)).await?;
-            if s.cfg.trial && !crate::builds::image::remote() {
-                // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
-                sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement,images}', $1) WHERE id=$2 AND instance=$3")
-                    .bind(&crate::placement::health(&self.e.image)["images"])
-                    .bind(&self.st.node).bind(&self.st.instance).execute(&self.st.db).await?;
-            }
-            // 就绪记录只供调度排序；启动前再校验本地内容，缺失副本从已授权归档拉取。
+            let record = crate::distribution::launch(&team, &cfg.image);
+            self.io(move |_| crate::builds::image::resolve(&cfg,&team)).await?;
+            // 就绪记录只供调度排序；启动前再校验本地内容，缺失副本按签名清单获取。
             if let Some(a) = &s.cfg.artifact {
                 let hit = crate::oci::ensure_local(&self.st, &s.team, a.digest()).await?;
                 s.startup["imageCache"] = json!(if hit { "hit" } else { "pull" });
+            }
+            if s.cfg.trial && !crate::builds::image::remote() {
+                // 离线部署不能跨节点拉取。试跑后立即登记新摘要，避免首次启动等下一次心跳。
+                sqlx::query("UPDATE nodes SET health=jsonb_set(health, '{placement}', $1) WHERE id=$2 AND instance=$3")
+                    .bind(&crate::placement::health(&self.e.image))
+                    .bind(&self.st.node).bind(&self.st.instance).execute(&self.st.db).await?;
             }
             // 同一单调时钟按边界取差，毫秒取整后各阶段之和仍等于执行端总耗时。
             let image = elapsed(start);
@@ -462,7 +462,7 @@ impl Worker {
                 self.io(move |e| e.start(&copy)).await
             }?;
             let total = elapsed(start);
-            if let Some(record) = record {record(total);}
+            record(total);
             // 只保存固定阶段的数字。取锁先于启动，预热准备也独立计时。
             s.startup["queueMs"] = json!(queue_ms);
             s.startup["workerMs"] = json!(total);
@@ -697,9 +697,7 @@ impl Worker {
             copy.cfg.env = crate::catalog::open_env(&self.st, &s.cfg)?;
             self.mount_volumes(s).await?;
             self.io(move |e| {
-                if crate::builds::image::remote() {
-                    crate::builds::image::resolve(&copy.cfg, &copy.team)?;
-                }
+                crate::builds::image::resolve(&copy.cfg, &copy.team)?;
                 let dir = e.snapshot(&copy.id);
                 remote::fetch(&remote::prefix(&copy), &dir, &copy.checkpoint_hashes)?;
                 e.restore(&copy, &dir, &copy.id, copy.generation)

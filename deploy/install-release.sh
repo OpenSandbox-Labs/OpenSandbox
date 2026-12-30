@@ -93,33 +93,23 @@ stage() {
     test -x target/debug/opensandbox
     test -s deploy/install-release.sh
     test -s deploy/compose/worker.sh
+    test -s deploy/distribution.sh
     test -s compose.yaml
     .cache/runsc --version
     digest=$(cat .cache/image)
     [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail '根文件系统摘要无效'
-    mkdir -p .cache/images
-    if [[ ! -d .cache/images/$digest ]]; then
-      umoci unpack --image "$PWD/.cache/oci/$digest:runtime" "$tmp/bundle"
-      mv "$tmp/bundle/rootfs" ".cache/images/$digest"
+    # 发行包中的 OCI 只供本机发布和历史迁移。Worker 验证后转换为签名文件包，安装时不生成运行根目录。
+    jq -e --arg id "sha256:$digest" '.manifests[0].digest == $id' ".cache/oci/$digest/index.json" >/dev/null
+    shared=/var/lib/opensandbox/oci
+    mkdir -p "$shared"
+    if [[ ! -d $shared/$digest ]]; then
+      scratch=$(mktemp -d "$shared/.incoming.XXXXXX")
+      mv ".cache/oci/$digest" "$scratch/root"
+      mv "$scratch/root" "$shared/$digest"
+      rmdir "$scratch"
     fi
-    test -x ".cache/images/$digest/bin/opensandbox-guest"
-    # 历史模板和旧沙箱按摘要读取镜像，切换程序版本时仍需保留这些内容。
-    for tree in images oci; do
-      shared=/var/lib/opensandbox/$tree
-      mkdir -p "$shared"
-      if [[ ! -d $shared/$digest ]]; then
-        scratch=$(mktemp -d "$shared/.incoming.XXXXXX")
-        mv ".cache/$tree/$digest" "$scratch/root"
-        mv "$scratch/root" "$shared/$digest"
-        rmdir "$scratch"
-      fi
-      rm -rf ".cache/$tree"
-      ln -s "$shared" ".cache/$tree"
-    done
-    # 控制面不挂载宿主机目录，校验发行包后再声明完整的模板能力。
-    for tool in usr/bin/java usr/bin/go opt/browser/chrome-headless-shell; do
-      test -x ".cache/images/$digest/$tool"
-    done
+    rm -rf .cache/oci
+    ln -s "$shared" .cache/oci
     printf 'OPENSANDBOX_PREBUILT=1\nOPENSANDBOX_IMAGE=opensandbox-release:%s\n' "$version" >.env
     image=${OPENSANDBOX_RELEASE_IMAGE:-opensandboxlabs/opensandbox:$version}
     if [[ -z ${OPENSANDBOX_RELEASE_IMAGE:-} ]]; then docker pull "$image"; fi
@@ -176,6 +166,21 @@ fi
 test -s "$target/.release-image"
 touch "$config"
 mkdir -p "$OPENSANDBOX_STATE"
+if [[ $action != rollback ]]; then
+  # 先检查新版本需要的内核能力，失败时旧版本仍在运行。systemd 启动不继承安装进程的环境变量。
+  export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-/var/lib/opensandbox/distribution}
+  bash "$target/deploy/distribution.sh" publisher </dev/null
+  for key in OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY OPENSANDBOX_DISTRIBUTION_SIGNING_KEY; do
+    [[ -n ${!key:-} ]] || continue
+    if ! grep -q "^$key=" "$config"; then
+      [[ ${!key} =~ ^[a-zA-Z0-9_.+/-]+$ ]] || fail "$key 含有无法保存的字符"
+      printf '%s=%s\n' "$key" "${!key}" >>"$config"
+    fi
+  done
+fi
+# 仅按需加载时让 nbdkit 跨进程重启继续服务已挂载的只读包。
+kill_mode=mixed
+if [[ ${OPENSANDBOX_DISTRIBUTION_MODE:-local} == lazy ]]; then kill_mode=process; fi
 cat >"/etc/systemd/system/$service" <<UNIT
 [Unit]
 Description=OpenSandbox Compose worker
@@ -191,7 +196,7 @@ LimitCORE=0
 ExecStart=/bin/bash deploy/compose/worker.sh
 Restart=always
 RestartSec=5
-KillMode=mixed
+KillMode=$kill_mode
 TimeoutStopSec=600
 [Install]
 WantedBy=multi-user.target

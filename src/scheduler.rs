@@ -19,7 +19,8 @@ pub async fn reconcile(st: Store) {
         let full = tick % 15 == 0;
         let result=sqlx::query_as::<_,(String,String,String,Vec<String>,f64)>(
             "SELECT id,coalesce(health#>>'{placement,profile,region}',''),pool,
-             array_prepend(image,ARRAY(SELECT jsonb_array_elements_text(health#>'{placement,images}'))),heartbeat
+             array_prepend(image,ARRAY(SELECT jsonb_array_elements_text(health#>'{placement,images}')
+                UNION ALL SELECT jsonb_array_elements_text(health#>'{placement,privateImages}'))),heartbeat
              FROM nodes WHERE heartbeat>$1 AND mode='ready'")
             .bind(now()-if full{15.}else{5.}).fetch_all(&st.db).await;
         match result {
@@ -226,15 +227,30 @@ async fn select(
     // 工作区对分片做最高随机权重选择，同一分片内先命中镜像，再优先填满已有节点。
     let digest = request.map(|c| c.image.as_str()).filter(|s| !s.is_empty());
     let image_filter = digest.filter(|_| !crate::builds::image::remote());
+    let scope = crate::distribution::scope(team);
+    let app = request.and_then(|c| c.artifact.as_ref()).map(|a| {
+        let (_, id) = a.distribution_key(team);
+        format!("{scope}/{id}")
+    });
     // 指定池时直接用 PostgreSQL 的 pool_by_node 索引。副本的位图可能只含部分成员，
     // 只要旧节点仍能接单就不会走候选耗尽回退，会跳过刚入池的低压节点或压实目标。
-    let mut hints = if pin.is_none() && pool.is_none() {
-        INDEX.read().unwrap().candidates(
-            &crate::placement::region(),
-            pool,
-            image_filter,
-            now() - 15.,
-        )
+    let mut hints = if pin.is_none() && pool.is_none() && app.is_none() {
+        // 位图只给候选提示。私有域即使与公共镜像同摘要，也要按完整键单独查找。
+        let index = INDEX.read().unwrap();
+        let region = crate::placement::region();
+        let since = now() - 15.;
+        let mut nodes = index
+            .candidates(&region, pool, image_filter, since)
+            .unwrap_or_default();
+        if let Some(id) = image_filter {
+            let key = format!("{scope}/{id}");
+            nodes.extend(
+                index
+                    .candidates(&region, pool, Some(&key), since)
+                    .unwrap_or_default(),
+            );
+        }
+        (!nodes.is_empty()).then_some(nodes)
     } else {
         None
     };
@@ -274,7 +290,8 @@ async fn select(
             ) shared
         )
         SELECT n.id {eligible}
-        AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6)
+        AND ($6::text IS NULL OR n.image=$6 OR (n.health->'placement'->'images') ? $6
+            OR (n.health->'placement'->'privateImages') ? ($13||'/'||$6))
         AND ($11::text[] IS NULL OR n.id=ANY($11))
         ORDER BY CASE n.health#>>'{{memoryPressure,stage}}'
             WHEN 'normal' THEN 0 WHEN 'reclaim' THEN 2 ELSE 1 END,
@@ -282,9 +299,13 @@ async fn select(
             EXISTS(SELECT 1 FROM image_cache_entries e JOIN image_cache_rules r ON r.template=e.template
             WHERE e.node=n.id AND e.instance=n.instance AND e.team=$7 AND e.template=$8 AND e.build=$9
             AND e.revision=r.revision AND e.status='ready' AND e.touched>$10) DESC,
+            -- 新导入到心跳上报之间有短暂窗口。已有应用视图优先，启动时仍由 Worker 校验授权和签名。
+            coalesce((n.health->'placement'->'privateImages') ? $14,false) DESC,
             -- 用缺失比例估算下载成本。热点命中与同区供给只作加分，不能越过准入或跨域相加。
             coalesce((SELECT coalesce(max(
-                1 - greatest(h.bytes-h.cached,0)/h.bytes + 0.25*least(h.hot,1)
+                -- 全量本地副本已经覆盖所有热点，不能让上报过采样的节点重复加分。
+                1 - greatest(h.bytes-h.cached,0)/h.bytes
+                + 0.25*CASE WHEN h.cached>=h.bytes THEN 1 ELSE least(h.hot,1) END
                 + CASE WHEN r.effective->>'p2p'='true' AND h.cached<h.bytes AND EXISTS(
                     SELECT FROM hits peer WHERE peer.pool=h.pool AND peer.zone=h.zone AND peer.node<>h.node
                     AND peer.scope=h.scope AND peer.image=h.image AND peer.uploads AND peer.cached>0)
@@ -294,7 +315,8 @@ async fn select(
             -- 同工作区同版本运行实例通常已触碰解释器和依赖的只读页。亲和只排序，不替代带锁准入。
             EXISTS(SELECT 1 FROM sessions s WHERE s.node=n.id AND s.active AND s.team=$7
                 AND s.template=$8 AND s.doc->'cfg'->>'build'=$9 AND s.doc->'cfg'->>'image'=coalesce($12,n.image)) DESC,
-            coalesce(n.image=$12 OR (n.health->'placement'->'images') ? $12,false) DESC,
+            coalesce(n.image=$12 OR (n.health->'placement'->'images') ? $12
+                OR (n.health->'placement'->'privateImages') ? ($13||'/'||$12),false) DESC,
             CASE WHEN n.health#>>'{{memoryPressure,stage}}'='reclaim' THEN 0
                 ELSE (SELECT count(*) FROM sessions s WHERE s.node=n.id AND s.active) END DESC,n.id"
     ))
@@ -304,7 +326,7 @@ async fn select(
     .bind(pool)
     .bind(now() - 120.)
     .bind(image_filter)
-    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(crate::distribution::scope(team))
+    .bind(team).bind(request.map(|c|&c.template)).bind(request.map(|c|&c.build)).bind(now()-120.).bind(hints.as_deref()).bind(digest).bind(&scope).bind(app.as_deref())
     .fetch_all(&mut **tx)
     .await?
         };
@@ -469,8 +491,8 @@ pub async fn allocate(
             return Ok(Created::Retry(Box::new(s)));
         }
     }
-    // 先复核 OCI 授权；只有本机独占的旧版制品才固定到导入节点。
-    let mut pin = crate::oci::pin(&mut tx, &u.team, &cfg, &body["expectedArtifactDigest"]).await?;
+    // 复核当前工作区授权。签名应用制品不要求发布机承担执行任务。
+    crate::oci::authorize(&mut tx, &u.team, &cfg, &body["expectedArtifactDigest"]).await?;
     if let Some(pool) = cfg.pool.as_deref() {
         crate::placement::pool(&mut tx, u, pool).await?;
     }
@@ -483,6 +505,7 @@ pub async fn allocate(
         return Ok(claim);
     }
     // 卷和快照有节点亲和性。共享存储接入前不能静默在另一节点新建空目录。
+    let mut pin: Option<String> = None;
     let mut refs: Vec<&str> = cfg.mounts.iter().map(|m| m.id.as_str()).collect();
     if let Some(src) = &cfg.source {
         refs.push(src)
@@ -525,7 +548,7 @@ pub async fn allocate(
     if cfg.image.is_empty() {
         cfg.image = alloc.image;
     } else if cfg.image != alloc.image && !crate::builds::image::remote() {
-        crate::placement::cached(&mut tx, &alloc.node, &cfg.image).await?;
+        crate::placement::cached(&mut tx, &alloc.node, &u.team, &cfg.image).await?;
     }
     let shape = cfg.reserved_shape();
     let mut s = Session::new(u, alloc.node, cfg);
@@ -596,7 +619,7 @@ pub async fn change(
         )
         .await?;
         if mode == Change::Wake && !crate::builds::image::remote() {
-            crate::placement::cached(&mut tx, &s.node, &s.cfg.image).await?;
+            crate::placement::cached(&mut tx, &s.node, &s.team, &s.cfg.image).await?;
         }
     }
     let (state, event) = match mode {
@@ -646,7 +669,7 @@ pub async fn relocate(
         || s.expires <= now()
         || !s.cfg.mounts.is_empty()
         || s.cfg.source.is_some()
-        // 子任务输入和 OCI 应用挂载依赖源节点目录，检查点不包含这些只读文件。
+        // 子任务和独立应用挂载不在当前跨机检查点的恢复范围内。
         || s.cfg.exclusive.starts_with("subtask:")
         || s.cfg.artifact.is_some()
         || s.cfg.trial

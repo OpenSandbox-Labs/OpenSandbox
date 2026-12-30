@@ -15,6 +15,11 @@ for port in PORT PG_PORT REDIS_PORT WORKER_PORT ARTIFACT_ENDPOINT ARTIFACT_BUCKE
   value=$(api printenv "OPENSANDBOX_$port")
   export "OPENSANDBOX_$port=$value"
 done
-# 正式发布包已包含运行时和根文件系统，源码入口仍按原流程构建。
-if [[ ${OPENSANDBOX_PREBUILT:-0} != 1 ]]; then ./opensandbox build; fi
+# 发行版随版本切换工作目录，签名包使用持久路径。源码版由 Worker 按状态目录隔离缓存。
+if [[ ${OPENSANDBOX_PREBUILT:-0} == 1 ]]; then
+  export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-/var/lib/opensandbox/distribution}
+else
+  ./opensandbox build
+fi
+bash deploy/distribution.sh init
 exec target/debug/opensandbox worker

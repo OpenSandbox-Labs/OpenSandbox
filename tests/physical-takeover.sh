@@ -34,6 +34,9 @@ run(){ "${sshcmd[@]}" "$host" "$@"; }
 mkdir -p "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
 cp .state/{pg-user,redis-token,session.key,worker.key,admin.key,demo.key,other.key} "$OPENSANDBOX_STATE/"
 openssl rand -hex 32 > "$OPENSANDBOX_RECOVERY_KEY_FILE"
+distribution=$(mktemp -d "$PWD/.cache/regression.XXXXXXXX")
+export OPENSANDBOX_REMOTE_WORKER=0 OPENSANDBOX_DISTRIBUTION_MODE=local OPENSANDBOX_DISTRIBUTION_DIR="$distribution/.state/distribution"
+export OPENSANDBOX_DISTRIBUTION_SIGNING_KEY="$distribution/key" OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$distribution/pub"
 cleanup(){
   local rc=$?
   trap - EXIT
@@ -44,7 +47,7 @@ cleanup(){
     # 重启后原隧道已断，待 SSH 恢复并再次核验源机身份后只清理本次目录。
     for i in {1..30}; do
       if [[ $(run 'cat /var/lib/cloud/data/instance-id' 2>/dev/null) == "$PHYSICAL_SOURCE" ]];then
-        run "cd $remote && { test ! -e worker.sh || bash worker.sh worker-down; } && cd /root && rm -rf -- $remote && { test ! -d $cg-node-a || rmdir $cg-node-a; }" && rm "$PHYSICAL_DIR/remote"
+        run "cd $remote && if test -e worker.sh; then bash worker.sh worker-down && bash worker.sh clean; fi && cd /root && rm -rf --one-file-system -- $remote && { test ! -d $cg-node-a || rmdir $cg-node-a; }" && rm "$PHYSICAL_DIR/remote"
         break
       fi
       sleep 4
@@ -53,12 +56,15 @@ cleanup(){
   fi
   "${sshcmd[@]}" -O exit "$host" 2>/dev/null || :
   "$bin" clean-test || rc=1
+  OPENSANDBOX_STATE="$distribution/.state" OPENSANDBOX_REMOTE_WORKER=0 bash tests/worker-clean.sh &&
+    rm -rf --one-file-system -- "$distribution" || rc=1
   docker compose down -v --timeout 3 || rc=1
   rm -f "$OPENSANDBOX_RECOVERY_KEY_FILE"
   if [[ $rc == 0 ]];then rm -rf -- "$OPENSANDBOX_STATE";fi
   exit "$rc"
 }
 trap cleanup EXIT
+bash deploy/distribution.sh init
 docker compose up -d minio --wait --wait-timeout 90
 docker compose run --rm -T --no-deps -e BUCKET=opensandbox init-artifacts
 for k in artifact-access artifact-secret; do
@@ -90,23 +96,29 @@ if [[ $mode == pressure ]]; then
   cp tests/pressure-probe.mjs "$stage/"
 fi
 cp "$OPENSANDBOX_RECOVERY_KEY_FILE" "$stage/recovery.key"
+cp tests/worker-clean.sh "$stage/"
 cat > "$stage/worker.sh" <<SCRIPT
 set -eu
 export OPENSANDBOX_STATE=$remote/.state OPENSANDBOX_NAMESPACE=$OPENSANDBOX_NAMESPACE OPENSANDBOX_NODE=node-a
 export OPENSANDBOX_WORKER_PORT=46604 OPENSANDBOX_WORKER_BIND=127.0.0.1 OPENSANDBOX_PG_PORT=45611 OPENSANDBOX_REDIS_PORT=45612
 export OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:45613 OPENSANDBOX_ARTIFACT_BUCKET=opensandbox
+export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_MODE=local OPENSANDBOX_DISTRIBUTION_DIR=$remote/.state/distribution
+export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$remote/.state/distribution.pub
 export OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=$(if [[ $mode == pressure ]]; then echo 0; else echo 30; fi) OPENSANDBOX_RECOVERY_KEY_FILE=$remote/recovery.key
+if [[ \$1 == clean ]]; then exec bash worker-clean.sh; fi
 exec target/debug/opensandbox "\$@"
 SCRIPT
 base=$(<.cache/image)
 cache=${PHYSICAL_CACHE:-/opt/opensandbox-worker}
 [[ $cache =~ ^/opt/opensandbox-worker[.a-zA-Z0-9_-]*$ ]]
 [[ $base =~ ^[a-f0-9]{64}$ ]]
-# 只读复用纳管验收预热的同一镜像，不共享运行目录或密钥。
-run "cd $remote && mkdir -p .cache/{images,oci} && cp -a $cache/.cache/images/$base .cache/images/ && cp -a $cache/.cache/oci/$base .cache/oci/"
+# 只复用相同二进制的传输，源机从独立制品桶按公钥验签并挂载基础镜像。
 rsync -azc --copy-dest=$cache -e "${sshcmd[*]}" "$stage/" "$host:$remote/"
 rm -rf -- "$stage"
+run "cd $remote && mkdir -p .state/runs/$OPENSANDBOX_NAMESPACE && bash worker.sh worker-up && findmnt -n --mountpoint $remote/.state/distribution/scoped/public/roots/$base -t overlay -O ro"
 if [[ $mode == pressure ]]; then
+  # 首次校验和下载在限额外完成，以免把发布流量计入运行时内存压力。
+  run "cd $remote && bash worker.sh worker-down"
   # 只操作本次随机命名的 cgroup，memory.high 模拟受限节点，始终保留额外的硬限制余量。
   group() {
     mkdir "$1"
@@ -116,11 +128,10 @@ if [[ $mode == pressure ]]; then
   }
   group "$cg-node-b"
   (echo "$BASHPID" > "$cg-node-b/cgroup.procs"; "$bin" worker-up)
-  run "set -eu; $(declare -f group); group $cg-node-a; cd $remote; mkdir -p .state/runs/$OPENSANDBOX_NAMESPACE; echo \$\$ > $cg-node-a/cgroup.procs; exec bash worker.sh worker-up"
+  run "set -eu; $(declare -f group); group $cg-node-a; cd $remote; echo \$\$ > $cg-node-a/cgroup.procs; exec bash worker.sh worker-up"
   "$bin" api-up
   node tests/pressure-live.mjs
   exit 0
 fi
-run "cd $remote && mkdir -p .state/runs/$OPENSANDBOX_NAMESPACE && bash worker.sh worker-up"
 "$bin" api-up
 node tests/physical-takeover.mjs

@@ -1,10 +1,10 @@
 // 仅在独立验收空间创建本地 OCI 测试目录。应用代码只由真实 gVisor Guest 运行。
 import { execFileSync,spawnSync } from 'node:child_process'
 import { createHash,randomBytes } from 'node:crypto'
-import { existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmdirSync,rmSync,statSync,symlinkSync,utimesSync,writeFileSync } from 'node:fs'
+import { existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,utimesSync,writeFileSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { assert,client,save,until } from './runtime.mjs'
+import { assert,client,save } from './runtime.mjs'
 
 const namespace=process.env.OPENSANDBOX_NAMESPACE||''
 assert.match(namespace,/^opensandbox_test_[a-f0-9]{12}$/)
@@ -44,22 +44,25 @@ function layout(version,test=''){
     config:test==='command'?{Cmd:['ignored']}: {},
     rootfs:{type:'layers',diff_ids:[sha(dep),sha(test==='diff'?dep:app)]}
   })
-  const manifest=blob('manifest.v1+json',{schemaVersion:2,config,layers:[blob('layer.v1.tar+gzip',gzipSync(dep)),appBlob]})
+  const manifest=blob('manifest.v1+json',{schemaVersion:2,config,annotations:{title},layers:[blob('layer.v1.tar+gzip',gzipSync(dep)),appBlob]})
   writeFileSync(join(path,'oci-layout'),json({imageLayoutVersion:'1.0.0'}))
   writeFileSync(join(path,'index.json'),json({schemaVersion:2,manifests:[manifest]}))
   return {path,digest:manifest.digest,app:join(blobs,appBlob.digest.slice(7))}
 }
 const approve=({digest},owner=team)=>admin.ui('artifacts',{name:title,team:owner,digest})
 const revoke=({digest},owner=team)=>admin.ui('artifacts',{team:owner,digest},'DELETE')
-const runImport=({path,digest},owner=team)=>spawnSync('./target/debug/opensandbox',['oci-import',owner,digest,path],{encoding:'utf8',timeout:15000})
-function publish(f,owner=team){
-  const p=runImport(f,owner)
+const cli=(args,env={})=>spawnSync('./target/debug/opensandbox',args,{encoding:'utf8',timeout:120000,env:{...process.env,...env}})
+const runImport=({path,digest},owner=team,env)=>cli(['oci-import',owner,digest,path],env)
+function published(p,owner){
   assert.equal(p.status,0,p.stderr)
   const result=JSON.parse(p.stdout.trim().split('\n').at(-1))
-  assert.deepEqual(Object.keys(result).sort(),['archiveSha','artifact','team'])
+  assert.deepEqual(Object.keys(result).sort(),['artifact','image','scope','team'])
   assert.equal(result.team,owner)
+  assert.equal(result.scope,sha(owner).slice(7))
+  assert.equal(result.image,sha(json(['oci-app-v1',result.scope,result.artifact])).slice(7))
   return result
 }
+const publish=(f,owner=team,env)=>published(runImport(f,owner,env),owner)
 function denyImport(f,reason){
   const p=runImport(f)
   assert.equal(p.status,1)
@@ -68,7 +71,60 @@ function denyImport(f,reason){
 const worker=join(home,'worker',process.env.OPENSANDBOX_NODE||'node-local')
 const replica=(f,owner=team)=>join(worker,'oci',sha(owner+'\0'+f.digest).slice(7))
 const legacy=layer=>join(home,'oci',layer.diffId.slice(7))
-const dependency=(f,owner)=>join(replica(f,owner),'deps','calc.cjs')
+const index=({scope,image})=>join(process.env.OPENSANDBOX_DISTRIBUTION_DIR||join(process.env.OPENSANDBOX_STATE,'distribution'),
+  'scoped',scope,'manifests',image+'.json')
+function database(digest,query){
+  // 仅在本轮独占的测试 schema 构造历史数据，不处理生产库或其他租户的数据。
+  const p=spawnSync('psql',['-XqAt','-v','ON_ERROR_STOP=1','-v','team='+team,'-v','manifest='+digest],{
+    env:{PATH:process.env.PATH,PGDATABASE:process.env.OPENSANDBOX_DATABASE_URL||'opensandbox',
+      PGHOST:'127.0.0.1',PGPORT:process.env.OPENSANDBOX_PG_PORT||'15432',PGUSER:'opensandbox',
+      PGPASSWORD:process.env.OPENSANDBOX_DATABASE_URL?'':readFileSync(join(process.env.OPENSANDBOX_STATE,'pg-user'),'utf8').trim()},
+    input:`SET search_path TO ${namespace}; ${query}`,encoding:'utf8'
+  })
+  assert.equal(p.status,0,'测试库操作失败')
+  return p.stdout.trim()
+}
+async function migrate(f){
+  // 用隔离的发布目录生成与旧版本相同的制品描述。Worker 拿不到这份签名视图。
+  const held=publish(f,team,{OPENSANDBOX_DISTRIBUTION_DIR:join(tmp,'fixture'),OPENSANDBOX_ARTIFACT_ENDPOINT:undefined,
+    OPENSANDBOX_DISTRIBUTION_MODE:'local',OPENSANDBOX_NODE:'retired-publisher'})
+  const archive=Buffer.concat([dep,readFileSync(f.app)].flatMap(data=>{
+    const size=Buffer.alloc(4)
+    size.writeUInt32BE(data.length)
+    return [size,data]
+  }))
+  const sql=query=>database(f.digest,query)
+  assert.equal(sql("SELECT to_regclass('image_blobs') IS NULL"),'t','新版不应创建应用归档表')
+  sql(`CREATE TABLE image_blobs(team text,digest text,artifact jsonb,archive bytea,archive_sha text,PRIMARY KEY(team,digest),
+      FOREIGN KEY(team,digest) REFERENCES oci_artifacts(team,digest) ON DELETE CASCADE);
+    INSERT INTO image_blobs SELECT team,digest,artifact,decode('${archive.toString('hex')}01','hex'),NULL
+    FROM oci_artifacts WHERE team=:'team' AND digest=:'manifest';
+    DELETE FROM settings WHERE name='schemaRevision';`)
+  const run=()=>cli(['oci-migrate',team,f.digest])
+  const bad=run()
+  assert.equal(bad.status,1)
+  assert.match(bad.stderr,/尾随内容/)
+  assert.ok(!existsSync(index(held)))
+  assert.equal(sql("UPDATE image_blobs SET archive=substring(archive FOR octet_length(archive)-1) RETURNING octet_length(archive)"),String(archive.length))
+  const offset=archive.indexOf("console.log(")
+  assert.ok(offset>0)
+  sql(`UPDATE image_blobs SET archive=set_byte(archive,${offset},0)`)
+  const changed=run()
+  assert.equal(changed.status,1)
+  assert.match(changed.stderr,/应用层内容不一致/)
+  sql(`UPDATE image_blobs SET archive=set_byte(archive,${offset},${archive[offset]})`)
+  // 即使数据库中有完整归档，Worker 也不能自行解包或签名。
+  const rejected=await a.ui('templates',{name:title+'-unsigned',cpuCount:0.5,artifactDigest:f.digest})
+  assert.equal(rejected.status,'failed')
+  await a.ui('templates/'+rejected.id,undefined,'DELETE')
+  assert.ok(!existsSync(replica(f))&&!existsSync(index(held)))
+  assert.deepEqual(published(run(),team),held)
+  assert.deepEqual(published(run(),team),held)
+  assert.ok(existsSync(index(held)))
+  assert.equal(sql('SELECT octet_length(archive) FROM image_blobs'),String(archive.length))
+  console.log('PASS 旧归档损坏拒绝迁移，完整旧归档不可直接挂载，显式迁移可重试且保留原摘要和原归档')
+  return held
+}
 const create=(id,digest,version)=>a.api('/sandboxes',{templateID:id,templateVersion:version,expectedArtifactDigest:digest,timeout:180})
 async function shell(instance,code){
   const r=await a.ui('sandboxes/'+instance.sandboxID+'/tool',{type:'shell',code})
@@ -109,6 +165,7 @@ try {
   await reject(()=>approve({digest:'sha256:../../file'}),400)
   denyImport(first,/未获批准/)
   await approve(first)
+  assert.equal(runImport(first,team,{OPENSANDBOX_REMOTE_WORKER:'1'}).status,1,'仅持公钥的 Worker 禁止发布')
   assert.deepEqual(await a.ui('artifacts'),[])
   const bytes=readFileSync(first.app)
   const damaged=Buffer.from(bytes)
@@ -132,7 +189,7 @@ try {
     await verifyCatalog(a,title,one.artifact)
   }
   await approve(second)
-  const two=publish(second)
+  const two=await migrate(second)
   assert.deepEqual(two.artifact.layers[0],one.artifact.layers[0])
   for(const layer of [...one.artifact.layers,...two.artifact.layers])
     assert.ok(!existsSync(legacy(layer)),'导入不应写入全局层缓存')
@@ -149,44 +206,39 @@ try {
   await reject(()=>a.ui(path+'/prewarm',{minIdle:1,maxIdle:1}),400)
   const before=await create(old.id,first.digest)
   await verify(before,first,'one')
-  // 同一清单分别授权，两份普通副本必须各自可回收。签名视图另由 distribution/private 验收。
-  const local=existsSync(replica(first))
-  assert.ok(local||process.env.OPENSANDBOX_DISTRIBUTION_DIR)
+  // 同一清单分别授权，签名清单必须绑定各自的工作区。
+  assert.ok(!existsSync(replica(first))&&existsSync(index(one)))
   const otherTeam=(await other.ui('me')).team
   assert.notEqual(otherTeam,team)
   await approve(first,otherTeam)
-  assert.deepEqual(publish(first,otherTeam).artifact,one.artifact)
+  const theirs=publish(first,otherTeam)
+  assert.deepEqual(theirs.artifact,one.artifact)
+  assert.notEqual(theirs.scope,one.scope)
+  assert.notEqual(theirs.image,one.image)
   const foreign=await other.ui('templates',{name:title,cpuCount:0.5,artifactDigest:first.digest})
   assert.equal(foreign.status,'ready',foreign.lastError)
   const box=await other.api('/sandboxes',{templateID:foreign.id,timeout:180})
-  if(local)assert.notEqual(statSync(dependency(first,otherTeam)).ino,statSync(dependency(first)).ino)
+  assert.ok(!existsSync(replica(first,otherTeam))&&existsSync(index(theirs)))
   await revoke(first,otherTeam)
   await reject(()=>other.api('/sandboxes',{templateID:foreign.id}),409)
   await other.remove(box.sandboxID)
   await other.ui('templates/'+foreign.id,undefined,'DELETE')
-  if(local)await until(()=>!existsSync(replica(first,otherTeam)),'回收其他工作区的同摘要副本')
   await verify(before,first,'one')
   const latest=await a.ui(path,{artifactDigest:second.digest,imageDigest:old.imageDigest},'PATCH')
   assert.notEqual(latest.build,old.build,latest.lastError)
   await reject(()=>create(old.id,first.digest),409)
   const updated=await create(old.id,second.digest)
-  if(local){
-    assert.notEqual(statSync(dependency(first)).ino,statSync(dependency(second)).ino)
-    // 隔离环境中把已暂停实例的原文件移到旧版位置，保持 inode 和权限不变。
-    const sid=updated.sandboxID
-    assert.match(sid,/^rl-[a-f0-9]+$/)
-    await a.api('/sandboxes/'+sid+'/pause',{mode:'full'})
-    mkdirSync(join(home,'oci'),{recursive:true})
-    for(const layer of two.artifact.layers)
-      renameSync(join(replica(second),layer.role),legacy(layer))
-    rmdirSync(replica(second))
-    const resume=()=>a.api('/sandboxes/'+sid+'/connect',{timeout:180})
+  const sid=updated.sandboxID
+  await a.api('/sandboxes/'+sid+'/pause',{mode:'full'})
+  const resume=()=>a.api('/sandboxes/'+sid+'/connect',{timeout:180})
+  const signed=readFileSync(index(two))
+  try {
+    // 只替换本轮随机清单。归档仍在，恢复也不能接受另一工作区的签名。
+    writeFileSync(index(two),readFileSync(index(theirs)))
     await reject(resume,503)
-    // 仅模拟升级前已交付的旧实例，新实例缺失私有副本不能回退到全局目录。
-    rmSync(join(worker,sid,'artifact-scoped-v1'))
-    await resume()
-    console.log('PASS 新实例唤醒拒绝借用旧层，模拟升级前实例可从完整旧目录恢复')
-  }
+    assert.ok(!existsSync(replica(second)))
+  } finally { writeFileSync(index(two),signed) }
+  await resume()
   await verify(before,first,'one')
   await verify(updated,second,'two')
   await drop(before)
@@ -206,6 +258,9 @@ try {
   await verify(copy,first,'one')
   await revoke(first)
   await verify(copy,first,'one')
+  await a.api('/sandboxes/'+copy.sandboxID+'/pause',{mode:'full'})
+  await a.api('/sandboxes/'+copy.sandboxID+'/connect',{timeout:180})
+  await verify(copy,first,'one')
   await reject(()=>create(snapshot.snapshotID,first.digest),409)
   await reject(()=>create(old.id,first.digest),409)
   await drop(copy)
@@ -213,31 +268,25 @@ try {
   await a.ui(path+'/rollback',{build:latest.build})
   await reject(()=>a.ui(path+'/rollback',{build:old.build}),409)
   console.log('PASS 构建失败保留上一版、历史回滚、快照复用、撤回授权阻止快照克隆和后续创建')
-  if(local){
-    await until(()=>!existsSync(replica(second)),'回收普通副本后再验证损坏归档')
-    const beforeQuota=(await a.quota()).active
-    // 只改本轮隔离库中的目标归档，不写入对象桶。清单、权限和旧目录均完整。
-    const damaged=execFileSync('psql',['-XqAt','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p',process.env.OPENSANDBOX_PG_PORT||'15432',
-      '-U','opensandbox','-v','team='+team,'-v','manifest='+second.digest,'opensandbox'],{
-      input:`UPDATE ${namespace}.image_blobs SET archive=archive||decode('01','hex'),archive_sha=NULL
-        WHERE team=:'team' AND digest=:'manifest' RETURNING digest;`,encoding:'utf8',
-      env:{PATH:process.env.PATH,PGPASSWORD:readFileSync(join(process.env.OPENSANDBOX_STATE,'pg-user'),'utf8').trim()}
-    })
-    assert.equal(damaged.trim(),second.digest)
-    try {
-      await reject(()=>create(old.id,second.digest),503)
-      assert.equal((await a.quota()).active,beforeQuota)
-      assert.ok(!existsSync(replica(second)))
-    } finally { publish(second) }
-    console.log('PASS 整体归档损坏时拒绝借用旧层、释放实例额度、未发布残缺副本')
-  }
+  const beforeQuota=(await a.quota()).active
+  try {
+    const bad=JSON.parse(signed)
+    bad.signature='00'.repeat(64)
+    writeFileSync(index(two),json(bad))
+    await reject(()=>create(old.id,second.digest),503)
+    assert.equal((await a.quota()).active,beforeQuota)
+    assert.ok(!existsSync(replica(second)))
+  } finally { writeFileSync(index(two),signed) }
+  console.log('PASS 签名损坏拒绝创建并释放额度，撤权后的已交付实例可恢复')
   const repaired=await create(old.id,second.digest)
   await verify(repaired,second,'two')
   await drop(repaired)
   await a.ui(path,undefined,'DELETE')
   await revoke(second)
   assert.deepEqual(await a.ui('artifacts'),[])
-  save('oci',{manifest:first.digest,updated:second.digest,isolatedReplicas:local,dependency:two.artifact.layers[0].digest})
+  assert.equal(database(second.digest,"SELECT count(*) FROM image_blobs WHERE team=:'team' AND digest=:'manifest'"),'1')
+  assert.equal(cli(['oci-migrate',team,second.digest]).status,1,'撤权后禁止再次发布')
+  save('oci',{manifest:first.digest,updated:second.digest,signedView:two.image,dependency:two.artifact.layers[0].digest})
   console.log('PASS 按摘要重新创建并读取正确版本')
 } finally {
   rmSync(tmp,{recursive:true,force:true})

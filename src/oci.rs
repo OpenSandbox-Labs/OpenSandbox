@@ -1,4 +1,4 @@
-//! 管理员只批准某个工作区使用指定清单。读取本机文件必须另由执行节点的管理员完成。
+//! 管理员按工作区批准应用清单。只有可信发布机可以读取导入源并发布签名视图。
 mod import;
 mod rootfs;
 pub use import::template_import;
@@ -10,7 +10,7 @@ pub(crate) fn verify_image(root: &std::path::Path, id: &str) -> anyhow::Result<(
     Ok(())
 }
 mod distribution;
-pub use distribution::{ensure_local, evict};
+pub use distribution::ensure_local;
 mod layout;
 mod pack;
 mod views;
@@ -21,6 +21,7 @@ use crate::{
     model::*,
     store::{Store, Tx, audit_tx},
 };
+use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 
@@ -81,141 +82,116 @@ pub async fn list(c: &Call) -> Result<V> {
     Ok(json!(rows))
 }
 
-fn archive_key(team: &str, hash: &str) -> String {
-    format!("oci/{}/{hash}", digest(team))
-}
-
-pub async fn import(args: &[String]) -> anyhow::Result<()> {
-    let [team, digest, layout] = args else {
-        anyhow::bail!("用法：opensandbox oci-import 工作区ID sha256:清单摘要 绝对目录")
+pub async fn publish(args: &[String]) -> anyhow::Result<()> {
+    let (team, manifest, source) = match args {
+        [op, team, manifest, path] if op == "oci-import" => (team, manifest, Some(path)),
+        [op, team, manifest] if op == "oci-migrate" => (team, manifest, None),
+        _ => anyhow::bail!(
+            "用法：opensandbox oci-import 工作区ID sha256:清单摘要 绝对目录 或 oci-migrate 工作区ID sha256:清单摘要"
+        ),
     };
-    anyhow::ensure!(unsafe { libc::geteuid() } == 0, "仅本机管理员可导入 OCI");
-    sha(digest)?;
+    ensure!(
+        unsafe { libc::geteuid() } == 0,
+        "仅本机管理员可导入应用制品"
+    );
+    ensure!(
+        crate::distribution::publisher(),
+        "请在配置了签名私钥的发布机上导入应用制品"
+    );
+    sha(manifest)?;
     let st = Store::connect(false).await?;
     let mut tx = st.db.begin().await?;
-    // 授权行上锁后才读取本地布局。相同摘要只能绑定一个实际供应节点。
-    let existing:Option<V>=sqlx::query_scalar("SELECT artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND (node IS NULL OR node=$3) FOR UPDATE")
-        .bind(team).bind(digest).bind(&st.node).fetch_optional(&mut *tx).await?
-        .ok_or_else(||anyhow::anyhow!("此工作区和摘要未获批准，或已绑定其他节点"))?;
-    // 只在本次导入的私有目录解包。跨版本共享由签名视图按文件内容处理。
+    // 授权行上锁后才读取本地布局或旧归档。签名身份属于发布机，不要求它是原导入节点或 Worker。
+    let existing: Option<V> = sqlx::query_scalar(
+        "SELECT artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 FOR UPDATE",
+    )
+    .bind(team)
+    .bind(manifest)
+    .fetch_optional(&mut *tx)
+    .await?
+    .context("此工作区和摘要未获批准")?;
     let run = crate::store::run_root();
     std::fs::create_dir_all(&run)?;
-    let stage = tempfile::tempdir_in(&run)?;
-    let (artifact, mut archive) = layout::import(layout.as_ref(), digest, stage.path())?;
+    let stage = tempfile::tempdir_in(run)?;
+    let (artifact, action) = if let Some(path) = source {
+        (
+            layout::import(path.as_ref(), manifest, stage.path())?,
+            "artifact.import",
+        )
+    } else {
+        let old = existing.as_ref().context("该应用制品尚未导入")?;
+        (
+            distribution::migrate(&mut tx, team, manifest, old, stage.path()).await?,
+            "artifact.migrate",
+        )
+    };
     let descriptor = json!(artifact);
-    anyhow::ensure!(
+    ensure!(
         existing.is_none_or(|v| v == descriptor),
         "已发布的同摘要应用制品不可替换"
     );
-    artifact.publish_view(team, stage).await?;
-    let artifact = descriptor;
-    // 先上传工作区内不可变的完整归档，再随授权事务发布指针。
-    let archive_sha = if crate::artifact::enabled() {
-        let hash = crate::model::digest(&archive);
-        let tmp = tempfile::NamedTempFile::new_in(&run)?;
-        std::fs::write(tmp.path(), &archive)?;
-        archive.clear();
-        let uploaded = crate::artifact::put_async(&archive_key(team, &hash), tmp.path()).await?;
-        anyhow::ensure!(uploaded == hash, "应用制品上传摘要不一致");
-        Some(hash)
-    } else {
-        None
-    };
-    sqlx::query(
-        "INSERT INTO image_blobs(team,digest,artifact,archive,archive_sha) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT(team,digest) DO UPDATE SET archive=excluded.archive,archive_sha=excluded.archive_sha
-        WHERE image_blobs.artifact=excluded.artifact RETURNING digest",
-    )
-    .bind(team)
-    .bind(digest)
-    .bind(&artifact)
-    .bind(archive)
-    .bind(&archive_sha)
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query("UPDATE oci_artifacts SET node=$3,artifact=$4 WHERE team=$1 AND digest=$2")
+    // 只有签名和完整内容包回读校验通过才发布。迁移不改写旧会话描述，也不清理原归档。
+    let (scope, image) = artifact.publish_view(team, stage).await?;
+    sqlx::query("UPDATE oci_artifacts SET artifact=$3 WHERE team=$1 AND digest=$2")
         .bind(team)
-        .bind(digest)
-        .bind(&st.node)
-        .bind(&artifact)
+        .bind(manifest)
+        .bind(&descriptor)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO audit(ts,team,actor,action,target,detail,rid) VALUES($1,$2,'local-root','artifact.import',$3,$4,$5)")
-        .bind(now()).bind(team).bind(digest).bind(&st.node).bind(id("oci")).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit(ts,team,actor,action,target,detail,rid) VALUES($1,$2,'local-root',$3,$4,$5,$6)")
+        .bind(now()).bind(team).bind(action).bind(manifest).bind(&image).bind(id("oci")).execute(&mut *tx).await?;
     tx.commit().await?;
     println!(
         "{}",
-        json!({"team":team,"artifact":artifact,"archiveSha":archive_sha})
+        json!({"team":team,"artifact":descriptor,"scope":scope,"image":image})
     );
     Ok(())
 }
 
-// 构建、回滚、快照克隆和分配实例都按 Team 回查授权，绝不从请求接收层路径。
-pub async fn lookup(
-    tx: &mut Tx<'_>,
-    team: &str,
-    digest: &V,
-) -> Result<(Option<String>, Option<Artifact>)> {
+// 构建、回滚、快照克隆和分配实例都按工作区回查授权，绝不从请求接收层路径。
+pub async fn lookup(tx: &mut Tx<'_>, team: &str, digest: &V) -> Result<Option<Artifact>> {
     if digest.is_null() {
-        return Ok((None, None));
+        return Ok(None);
     }
     let value = digest.as_str().ok_or_else(|| Fault::bad("应用摘要无效"))?;
     sha(value)?;
-    let (node,artifact):(String,V)=sqlx::query_as("SELECT node,artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE")
-        .bind(team).bind(value).fetch_optional(&mut **tx).await?
-        .ok_or_else(||Fault::conflict("此工作区未发布该应用制品或授权已撤回"))?;
-    Ok((Some(node), Some(serde_json::from_value(artifact)?)))
+    let descriptor: V = sqlx::query_scalar(
+        "SELECT artifact FROM oci_artifacts WHERE team=$1 AND digest=$2 AND artifact IS NOT NULL FOR SHARE",
+    )
+    .bind(team)
+    .bind(value)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| Fault::conflict("此工作区未发布该应用制品或授权已撤回"))?;
+    let artifact: Artifact = serde_json::from_value(descriptor)?;
+    if artifact.digest != value {
+        return Err(Fault::conflict("应用制品清单摘要不一致"));
+    }
+    Ok(Some(artifact))
 }
 
-pub async fn pin(
-    tx: &mut Tx<'_>,
-    team: &str,
-    cfg: &Config,
-    expected: &V,
-) -> Result<Option<String>> {
+pub async fn authorize(tx: &mut Tx<'_>, team: &str, cfg: &Config, expected: &V) -> Result<()> {
     let digest = cfg.artifact.as_ref().map(|a| a.digest.as_str());
     if !expected.is_null() && digest.is_none_or(|d| expected != d) {
         return Err(Fault::conflict("模板应用摘要与指定摘要不一致"));
     }
-    if digest.is_none() {
-        return Ok(None);
-    }
-    let (node, artifact) = lookup(tx, team, &json!(digest)).await?;
-    if artifact != cfg.artifact {
+    if let Some(digest) = digest
+        && lookup(tx, team, &json!(digest)).await? != cfg.artifact
+    {
         return Err(Fault::conflict("模板应用制品与发布记录不一致"));
     }
-    // 旧版导入只有源节点可用。共享归档存在后才解除硬绑定，卷与快照依旧锁定原节点。
-    if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT FROM image_blobs WHERE team=$1 AND digest=$2)",
-    )
-    .bind(team)
-    .bind(digest)
-    .fetch_one(&mut **tx)
-    .await?
-    {
-        return Ok(None);
-    }
-    Ok(node)
+    Ok(())
 }
 
 impl Artifact {
     pub fn digest(&self) -> &str {
         &self.digest
     }
-    pub fn mounts(&self, team: &str, resuming: bool, bundle: &std::path::Path) -> Result<Vec<V>> {
-        // 只允许升级前创建的实例唤醒时识别旧挂载。新版副本丢失不能被误判为旧实例。
-        let scoped = bundle.join("artifact-scoped-v1");
-        if !resuming {
-            std::fs::File::create(&scoped)?;
-        }
-        if let Some(mounts) = self
-            .view_mounts(team)
-            .map_err(|_| Fault::worker("签名应用制品校验失败"))?
-        {
-            return Ok(mounts);
-        }
-        self.local_mounts(team, resuming && !scoped.try_exists()?)
-            .map_err(|_| Fault::worker("节点缺少受信应用制品或只读内容校验失败"))
+
+    pub fn mounts(&self, team: &str) -> Result<Vec<V>> {
+        // 已交付会话恢复只认自身固定的签名描述。撤权不破坏这些会话，也不能借用任何本机旧目录。
+        self.view_mounts(team)
+            .map_err(|_| Fault::worker("签名应用制品缺失或校验失败"))
     }
 }
 pub(crate) use import::scan_import;

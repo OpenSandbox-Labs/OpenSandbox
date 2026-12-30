@@ -36,4 +36,4 @@ BUILDX_BUILDER=os-builder ./opensandbox template-build --trust-context "$context
 
 核对输出 JSON 中的 `name`、`platform`、`mount` 和 `image`。最后一项是去除 `sha256:` 前缀的运行镜像摘要。用示例生成的镜像创建模板，在沙箱内执行 `cat /opt/imported/message`，预期得到 `hello`。另可运行 `bash tests/template-build.sh` 独立检查构建、导入和落盘文件。
 
-[默认加载路径](lazy.zh-CN.md)按摘要保留完整的 OCI 镜像。在 [v2 签名发布机](distribution.zh-CN.md)上，上述管理员命令还可以将镜像发布到 `public` 域，复用域内内容相同的只读文件。只使用经批准可供公共模板使用的内容。
+管理员构建与导入须在[签名发布机](distribution.zh-CN.md#单机)执行。上述命令发布到 `public` 域，允许模板间[共享内容相同的只读文件](lazy.zh-CN.md)。仅使用获准公开的内容。

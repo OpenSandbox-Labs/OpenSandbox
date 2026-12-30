@@ -154,22 +154,9 @@ impl Engine {
             fs::create_dir_all(root.join(p))?
         }
         let image = fs::read_to_string(cache.join("image"))?.trim().to_owned();
-        let mounted_size = crate::distribution::mounted_size(&image)
-            .map_err(|_| Fault::worker("基础镜像签名不可用"))?;
-        if !safe_id(&image)
-            || (mounted_size.is_none() && !cache.join("images").join(&image).is_dir())
-        {
-            return Err(Fault::worker("镜像未初始化"));
-        }
-        let image_bytes = mounted_size.unwrap_or_else(|| {
-            walkdir::WalkDir::new(cache.join("images").join(&image))
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.metadata().ok())
-                .filter(|m| m.is_file())
-                .map(|m| m.len())
-                .sum()
-        });
+        let image_bytes = crate::distribution::mounted_size(&image)
+            .map_err(|_| Fault::worker("基础镜像签名不可用"))?
+            .ok_or_else(|| Fault::worker("基础镜像尚未挂载"))?;
         Ok(Self {
             root,
             volumes,
@@ -437,18 +424,10 @@ impl Engine {
             return Err(Fault::bad("无效的运行标识"));
         }
         // 签名文件视图只替换镜像根目录，工作盘和挂载卷仍按实例配置。
-        let root_view = crate::distribution::runtime(&s.team, &c.image).map_err(|e| {
+        let image = crate::distribution::runtime(&s.team, &c.image).map_err(|e| {
             tracing::warn!(error=%e,"模板挂载失败");
             Fault::worker("无法挂载已验证模板")
         })?;
-        let shared = root_view.is_some();
-        let image = match root_view {
-            Some(root) => root,
-            None => self.cache.join("images").canonicalize()?.join(&c.image),
-        };
-        if !image.is_dir() {
-            return Err(Fault::worker("节点缺少指定版本的镜像"));
-        }
         let bundle = self.bundle(&s.id);
         fs::create_dir_all(&bundle)?;
         // 仅为声明了协议的只读镜像启用。专用进程描述、浏览器和构建试跑都不复用客户端。
@@ -485,7 +464,7 @@ impl Engine {
             json!({"destination":"/tmp","type":"tmpfs","source":"tmpfs","options":["nosuid","nodev","mode=1777","size=16m"]}),
             json!({"destination":HOME,"type":"bind","source":self.work(&s.id),"options":["rbind","rw","nodev","nosuid"]}),
         ];
-        if shared && c.mounts.iter().any(|m| !m.path.starts_with("/mnt/live/")) {
+        if c.mounts.iter().any(|m| !m.path.starts_with("/mnt/live/")) {
             // 卷名在构建时未知，使用实例私有的只读挂载点目录，避免改写模板或泄露卷名。
             let mount_dir = bundle.join("volume-targets");
             use std::os::unix::fs::PermissionsExt;
@@ -505,7 +484,7 @@ impl Engine {
             );
         }
         if let Some(artifact) = &c.artifact {
-            mounts.extend(artifact.mounts(&s.team, s.state == "resuming", &bundle)?);
+            mounts.extend(artifact.mounts(&s.team)?);
         }
         if c.exclusive.starts_with("subtask:") && c.meta.contains_key("readOnlyInputs") {
             mounts.push(crate::subtasks::input_mount(&bundle)?);

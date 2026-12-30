@@ -209,7 +209,7 @@ try {
       console.log('PASS 只读成员查看桌面截图，伪造输入请求被服务端拒绝')
     }
   })
-  if(existsSync('.cache/images/'+readFileSync('.cache/image','utf8').trim()+'/opt/browser/chrome-headless-shell')){
+  if(env.OPENSANDBOX_TEST_BROWSER==='1'){
     await step('隔离浏览器接管、只读共享、撤销、查看和关闭',async()=>{
       await nav(a,'沙箱实例')
       await click(a,'创建沙箱')

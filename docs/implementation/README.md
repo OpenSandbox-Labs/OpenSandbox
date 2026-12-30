@@ -17,7 +17,7 @@ The scheduler runs inside the service. The diagram shows logical responsibilitie
 
 ### Where template files come from
 
-The [worker](../../src/builds/image.rs) prepares the selected runtime image by digest. A standard deployment uses the image’s own OCI layout. With [signed v2 distribution](../distribution.md) enabled, two templates in one sharing scope can use the same [read-only file contents](distribution.md) even under different names. The worker mounts the session’s writable work disk separately. An image cache hit can speed up a start, but recovery still needs the session’s own data.
+The [worker](../../src/builds/image.rs) prepares the selected runtime image by digest. It verifies and mounts the [signed image](../distribution.md). Two templates in one scope can share [read-only file contents](distribution.md) even under different names. The worker mounts the session’s writable work disk separately. An image cache hit can speed up a start, but recovery still needs the session’s own data.
 
 ## State and concurrency
 

@@ -11,13 +11,14 @@ umoci config --image "$tmp/layout:runtime" --config.env GUEST_MARKER=original --
   --config.entrypoint /bin/bash --config.cmd=-c --config.cmd='printf "%s" "$GUEST_MARKER:$PWD:$PYTHONPATH" > /home/user/started'
 ./opensandbox template-import --rootfs "$tmp/layout" "$name"
 id=$(cat ".cache/imports/$name")
-root=.cache/images/$id
+base_root=$(target/debug/opensandbox distribution mount public "$base")
+root=$(bash tests/template-view.sh public "$id")
 test ! -d "$root/opt/imported"
 test -f "$root/.opensandbox-channel-v1"
 test -x "$root/bin/opensandbox-interpreter"
 cmp deploy/opensandbox_memory.py "$root/.opensandbox/helpers/opensandbox_memory.py"
 cmp deploy/opensandbox_memory.py "$root/.opensandbox/lib/python3.12/opensandbox_memory.py"
-cmp ".cache/images/$base/bin/bash" "$root/bin/bash"
+cmp "$base_root/bin/bash" "$root/bin/bash"
 jq -e '.Entrypoint == ["/bin/bash"] and (.Env | index("GUEST_MARKER=original") != null)' "$root/.opensandbox/launch.json"
 # 仅在私有挂载、PID 与网络命名空间启动本测试自建的可信镜像，不接受外部镜像参数。
 mkdir "$tmp/work"

@@ -20,12 +20,12 @@
 
 ## 核心能力
 
-- **[只读镜像文件共享](docs/implementation/distribution.zh-CN.md)**。启用[签名分发](docs/distribution.zh-CN.md)后，同一共享域的模板可以复用内容相同、路径不同的文件。Worker 按需从本地、符合条件的节点或 S3 读取数据块。
+- **[只读镜像文件共享](docs/implementation/distribution.zh-CN.md)**。主干所有模板都使用[签名镜像分发](docs/distribution.zh-CN.md)。同一工作区的模板可复用内容相同、路径不同的文件。公共模板在独立的共享域内复用。
 - **首条命令**。可[在创建请求中直接执行命令](docs/diagnostics.zh-CN.md)，设置超时并检查退出状态。
-- **[镜像加载](docs/lazy.zh-CN.md)与启动**。默认按镜像摘要独立解包完整 OCI 镜像。Worker 按近期需求补充预热池，可在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。
+- **[镜像加载](docs/lazy.zh-CN.md)与启动**。单机默认挂载完整的本地内容包，接入对象存储的远端 Worker 默认按需读取缺块。Worker 按近期需求补充预热池，可在[控制台](docs/diagnostics.zh-CN.md)查看启动各阶段耗时。
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
-- **环境复用**。从 Dockerfile 构建 [OCI 模板](docs/template-builds.zh-CN.md)，或[导入 Docker 镜像](docs/docker-images.zh-CN.md)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
+- **环境复用**。[用 Dockerfile 构建模板](docs/template-builds.zh-CN.md)、[导入 Docker 镜像](docs/docker-images.zh-CN.md)或提供 [OCI 布局](docs/templates.zh-CN.md#直接导入)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
 - **[持久卷](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/volumes.html)**。每个沙箱有独立工作盘。要在删除实例后保留文件，请把文件写入挂载卷。镜像共享不处理这两类写入。
 - **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
 - **内存压力保护**。按节点池设置 CPU、内存和磁盘超卖上限。节点内存吃紧时，[自动迁移空闲沙箱](docs/pressure-management.zh-CN.md)到兼容节点。迁移通过检查点和恢复保留沙箱 ID、进程状态和工作盘，执行会短暂停顿。
@@ -46,6 +46,8 @@ cargo add opensandbox-sdk
 [原生 Git API（v1.3.0）](sdk/README.zh-CN.md)使用沙箱内的 Git。下方 E2B 示例单独安装官方 SDK。
 
 ## 一条命令安装
+
+下方命令安装已发布的 **v2.0.0**，该版本需手动启用签名分发。体验主干请[从源码构建](docs/compose.zh-CN.md)，使用旧模板前请先[迁移已有镜像](docs/distribution.zh-CN.md#升级已有资源池)。
 
 准备一台启用 systemd 和 cgroup v2 的 Ubuntu 24.04 x86-64 专用服务器，预留 4 核 CPU、8 GiB 内存和 40 GiB 磁盘空间。安装器会启动 Docker Compose 服务和宿主机上的 gVisor Worker。
 
@@ -88,7 +90,7 @@ unset E2B_API_KEY
 
 <img src="docs/diagrams/overview.zh-CN.svg" alt="OpenSandbox 运行时架构" width="900">
 
-Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
+Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。主干用 ComposeFS 将路径映射到 EROFS 内容包，读取时由 dm-verity 校验数据块。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
 
 ## 启动性能
 

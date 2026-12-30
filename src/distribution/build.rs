@@ -168,7 +168,7 @@ fn verified(dir: &Path, path: &Path, id: &str) -> Result<u64> {
 
 type Objects = BTreeMap<String, (PathBuf, u64)>;
 const PACK_LIMIT: u64 = 2 << 30;
-const MAX_PACKS: usize = 256;
+pub(super) const MAX_PACKS: usize = 256;
 
 // 摘要有序，按块向上取整并预留 EROFS 目录、inode 和超级块开销。
 // 超大文件单独打包，不拆分 ComposeFS 的内容对象。

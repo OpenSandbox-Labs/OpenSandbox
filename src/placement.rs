@@ -35,41 +35,38 @@ fn executable(file: &Path) -> bool {
 }
 
 pub fn health(image: &str) -> V {
-    let cache = home().join(".cache");
-    let runner = executable(&cache.join("runsc"));
-    // 历史模板和快照可能引用旧镜像。缓存来自本地已导入的只读镜像，仅上报有 Guest 的摘要目录。
+    let runner = executable(&home().join(".cache/runsc"));
+    // 公共摘要可用于新模板。私有摘要只作同一工作区的调度依据，绝不能进入公共导入列表。
     let mut images = Vec::new();
-    if let Ok(entries) = fs::read_dir(cache.join("images")) {
-        for entry in entries.flatten() {
-            let digest = entry.file_name().to_string_lossy().into_owned();
-            if digest.len() == 64
-                && digest.bytes().all(|v| v.is_ascii_hexdigit())
-                && executable(&entry.path().join("bin/opensandbox-guest"))
-            {
-                images.push(digest);
-            }
+    let mut private = Vec::new();
+    for (scope, id) in crate::distribution::cached_images() {
+        if scope == "public" {
+            images.push(id);
+        } else {
+            private.push(format!("{scope}/{id}"));
         }
     }
-    // 只上报已经验签、挂载的公共模板，私有工作区不会进入公开镜像列表。
-    let mut public = crate::distribution::public_images();
-    images.extend(public.iter().cloned());
     images.sort_unstable();
-    images.dedup();
-    // 仅管理员显式发布的别名可用于新模板，不能按缓存目录公开其他租户的镜像。
-    let mut imports: Vec<_> = fs::read_dir(cache.join("imports"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| fs::read_to_string(e.path()).ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|id| images.contains(id))
-        .collect();
-    public.retain(|id| id != image && !imports.contains(id));
-    imports.extend(public);
-    let guest = images.iter().any(|id| id == image);
+    private.sort_unstable();
+    let imports: Vec<_> = images.iter().filter(|id| *id != image).collect();
+    // 只有 Worker 探测内置工具。API 可独立部署，即使只装了轻量基础镜像也能准确展示模板。
+    let root = crate::distribution::mounted_public_root(image).ok();
+    let installed = |path: &str| {
+        root.as_ref()
+            .is_some_and(|root| executable(&root.join(path)))
+    };
+    let guest = installed("bin/opensandbox-guest");
+    let tools: Vec<_> = [
+        ("java", "usr/bin/javac"),
+        ("go", "usr/bin/go"),
+        ("browser", "opt/browser/chrome-headless-shell"),
+    ]
+    .into_iter()
+    .filter_map(|(name, file)| installed(file).then_some(name))
+    .collect();
     let cgroup = Path::new("/sys/fs/cgroup/cgroup.controllers").is_file();
     json!({"profile":profile(),"ready":runner && guest && cgroup,"runnerReady":runner,"imageCached":guest,
-        "images":images,"imports":imports,
+        "images":images,"imports":imports,"privateImages":private,"tools":tools,
         "registries":if crate::builds::imports::enabled(){Some(crate::builds::registry::registries())}else{None},"hostKernel":fs::read_to_string("/proc/sys/kernel/osrelease").ok().map(|s|s.trim().to_owned()),
         "pressurePercent10s":{"cpu":pressure("cpu"),"memory":pressure("memory"),"io":pressure("io")}})
 }
@@ -169,14 +166,16 @@ pub fn affinity(pool: &str, origin: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub async fn cached(tx: &mut Tx<'_>, node: &str, image: &str) -> Result<()> {
+pub async fn cached(tx: &mut Tx<'_>, node: &str, team: &str, image: &str) -> Result<()> {
     // 调度事务已持有节点锁，失败会连同本次速率记录一起回滚，不能隐式换成新版本镜像。
     let found: bool = sqlx::query_scalar(
-        "SELECT coalesce((health->'placement'->'images') ? $2,false)
+        "SELECT coalesce((health->'placement'->'images') ? $2
+            OR (health->'placement'->'privateImages') ? $3,false)
         FROM nodes WHERE id=$1",
     )
     .bind(node)
     .bind(image)
+    .bind(format!("{}/{image}", crate::distribution::scope(team)))
     .fetch_one(&mut **tx)
     .await?;
     if !found {

@@ -16,6 +16,8 @@ Choose one installation per host. For source builds, run commands from the repos
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
+Both source installers prepare a [signing publisher](../distribution.md#one-host). Single-host workers default to `local`. Check [host requirements](../distribution.md#host-and-disk-checks) before enrolling a `lazy` worker.
+
 ## A. Compose and a host worker
 
 For development only, use the following source build on a separate host. Use a local image tag to build this checkout. The [stack](../../compose.yaml) includes monitoring. The verification script needs Bash, curl and jq. Successful exits from init-config and init-artifacts are expected.
@@ -90,5 +92,5 @@ Expect **count=3**. The [E2B test](../../tests/quickstart.mjs) checks files, she
 
 - Stop writes and back up PostgreSQL, state, artifact credentials and object data together. Test restoration before upgrading. Single-host volumes cannot survive host loss on their own.
 - Start with one pool. Reserve spare capacity and test drain and restore with compatible workers, shared storage and the same protected recovery key. External mounts and node-local inputs exclude sessions from migration. Work since the selected checkpoint can be lost.
-- For [signed image distribution](../distribution.md), test a signed image on one supported worker first. Check disk reservations, signing keys and the selected sharing scope before enabling more workers.
+- [Migrate old images and approved application packages](../distribution.md#upgrade-an-existing-pool) on the publisher. Verify the scope, signature, first command and session restore on one worker before expanding.
 - Check metrics and alert delivery, then repeat the SDK test. Halt expansion on errors. The [HA lab](../ha.md) exercises container failover on one host. Run a [separate physical host drill](../../tests/release/README.md) before relying on cross-host recovery. Run the [load test](../endurance.md) separately if you need concurrency measurements.

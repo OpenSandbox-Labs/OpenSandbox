@@ -82,6 +82,10 @@ pub(super) fn validate(root: &Path, arch: &str) -> Result<String> {
 
 pub fn template_import(args: &[String]) -> Result<()> {
     ensure!(unsafe { libc::geteuid() } == 0, "仅本机管理员可导入模板");
+    ensure!(
+        crate::distribution::publisher(),
+        "请在配置了签名私钥的发布机上导入模板"
+    );
     let rootfs = args.first().is_some_and(|v| v == "--rootfs");
     let args = &args[usize::from(rootfs)..];
     let (raw, name, arch) = match args {
@@ -101,8 +105,17 @@ pub fn template_import(args: &[String]) -> Result<()> {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'),
         "模板别名只允许小写字母数字和短横线"
     );
+    // 自助导入只接受任务绑定的工作区，缺少授权时不能退回公共发布。
+    let private = std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() == Ok("1");
+    let domain = if private {
+        let scope = std::env::var("OPENSANDBOX_PRIVATE_SCOPE").context("私有模板缺少分发范围")?;
+        crate::distribution::check_digest(&scope)?;
+        scope
+    } else {
+        "public".to_owned()
+    };
     let src = source(raw)?;
-    let cache = home().join(".cache/oci");
+    let cache = home().join(".cache");
     fs::create_dir_all(&cache)?;
     let tmp = tempfile::tempdir_in(&cache)?;
     let path = tmp.path().join("layout");
@@ -138,7 +151,6 @@ pub fn template_import(args: &[String]) -> Result<()> {
         wrap(tmp.path(), &path, arch)?
     };
     let id = validate(&path, arch)?;
-    let dest = cache.join(&id);
     if std::env::var("OPENSANDBOX_ATTEST").as_deref() == Ok("1") {
         let evidence = tmp.path().join("evidence");
         ensure!(
@@ -151,35 +163,14 @@ pub fn template_import(args: &[String]) -> Result<()> {
                 .success(),
             "模板扫描或签名验证失败"
         );
-        let attestations = home().join(".cache/attestations").join(&id);
+        let attestations = cache.join("attestations").join(&id);
         fs::create_dir_all(&attestations)?;
         fs::rename(evidence, attestations.join(crate::model::id("scan")))?;
     }
-    let lock = File::open(&cache)?;
-    lock.lock()?;
-    if dest.exists() {
-        ensure!(validate(&dest, arch)? == id, "已有镜像缓存不匹配");
-    } else {
-        fs::rename(&path, &dest)?;
-    }
-    drop(lock);
-    image::install(&id)?;
-    if crate::distribution::enabled() {
-        // 自助导入必须使用服务端绑定的工作区，缺少绑定时不得发布为公共包。
-        let private = std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() == Ok("1");
-        let domain = if private {
-            let scope =
-                std::env::var("OPENSANDBOX_PRIVATE_SCOPE").context("私有模板缺少分发范围")?;
-            crate::distribution::check_digest(&scope)?;
-            scope
-        } else {
-            "public".to_owned()
-        };
-        image::publish_verified(&domain, &id)?;
-    }
-    // 在线构建只在所属工作区登记摘要，绝不能进入节点公共别名。
-    if std::env::var("OPENSANDBOX_PRIVATE_BUILD").as_deref() != Ok("1") {
-        let aliases = home().join(".cache/imports");
+    // OCI 仅在临时目录中作为构建输入，签名文件包发布成功后才原子切换公共别名。
+    image::publish_layout(&path, &domain, &id)?;
+    if !private {
+        let aliases = cache.join("imports");
         fs::create_dir_all(&aliases)?;
         fs::write(tmp.path().join("alias"), format!("{id}\n"))?;
         fs::rename(tmp.path().join("alias"), aliases.join(name))?;
@@ -198,12 +189,26 @@ fn wrap(tmp: &Path, source: &Path, arch: &str) -> Result<PathBuf> {
         arch == layout::architecture(),
         "所选平台与本机 guest 不匹配"
     );
-    let base = fs::read_to_string(home().join(".cache/image")).context("请先构建内置基础镜像")?;
-    let base = home()
-        .join(".cache/oci")
-        .join(sha(&format!("sha256:{}", base.trim()))?);
+    let id = fs::read_to_string(home().join(".cache/image")).context("请先构建内置基础镜像")?;
+    let id = id.trim();
+    crate::distribution::check_digest(id)?;
+    let base = home().join(".cache/oci").join(id);
     let out = tmp.join("runtime");
-    image::copy_layout(&base, &out)?;
+    // 仅在临时副本上追加用户文件，防止内置构建输入被修改或替换。
+    fs::create_dir(&out)?;
+    ensure!(
+        Command::new("cp")
+            .arg("-R")
+            .args(["index.json", "oci-layout", "blobs"].map(|name| base.join(name)))
+            .arg(&out)
+            .status()?
+            .success(),
+        "复制基础镜像失败"
+    );
+    super::verify_image(&out, id)?;
+    // 追加层完成即释放解包树和未压缩的 tar，避免签名打包时同时占用磁盘。
+    let stage = tempfile::tempdir_in(tmp)?;
+    let tmp = stage.path();
     let bundle = tmp.join("bundle");
     ensure!(
         Command::new("umoci")

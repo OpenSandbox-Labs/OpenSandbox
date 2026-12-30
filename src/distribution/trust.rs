@@ -5,7 +5,11 @@ use openssl::{
     sign::{Signer, Verifier},
 };
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, io::Write};
+use std::{
+    collections::HashSet,
+    io::{Read, Write},
+    os::unix::fs::OpenOptionsExt,
+};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,11 +27,38 @@ fn private() -> PathBuf {
     key_path("OPENSANDBOX_DISTRIBUTION_SIGNING_KEY", "key")
 }
 pub(super) fn publisher() -> bool {
-    private().exists() || env::var_os("OPENSANDBOX_DISTRIBUTION_SIGNING_KEY").is_some()
+    // 接入的远端 Worker 只能验签，即使宿主上意外保留了发布机配置也不探测私钥。
+    env::var("OPENSANDBOX_REMOTE_WORKER").as_deref() != Ok("1")
+        && (private().exists() || env::var_os("OPENSANDBOX_DISTRIBUTION_SIGNING_KEY").is_some())
+}
+fn read_key(path: &Path, signing: bool) -> Result<Vec<u8>> {
+    // 权限检查和读取使用同一个文件描述符，拒绝由链接替换信任根。
+    let mut file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    let uid = unsafe { libc::geteuid() };
+    ensure!(meta.is_file(), "分发密钥必须为普通文件");
+    if signing {
+        ensure!(
+            meta.uid() == uid && meta.mode() & 0o077 == 0,
+            "签名私钥必须为当前用户的私有文件"
+        );
+    } else {
+        ensure!(
+            (meta.uid() == uid || meta.uid() == 0) && meta.mode() & 0o022 == 0,
+            "分发公钥不能由其他用户修改"
+        );
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 pub(super) fn verifier() -> Result<PKey<Public>> {
     let path = key_path("OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY", "pub");
-    let key = PKey::public_key_from_pem(&fs::read(path).context("未配置分发验证公钥")?)?;
+    ensure!(path != private(), "分发公钥和私钥必须使用不同文件");
+    let key = PKey::public_key_from_pem(&read_key(&path, false).context("无法读取分发验证公钥")?)?;
     ensure!(key.id() == Id::ED25519, "expected Ed25519");
     Ok(key)
 }
@@ -54,6 +85,8 @@ fn verify(data: &[u8], scope: &str, image: &str, key: &PKey<Public>) -> Result<M
     check_scope(scope)?;
     check_digest(image)?;
     check_digest(&m.metadata)?;
+    // 与构建和 OverlayFS 挂载共用上限，拒绝无法挂载的清单，避免先下载和分配大量设备。
+    ensure!(m.packs.len() <= build::MAX_PACKS, "too many data packs");
     let mut ids = HashSet::new();
     for p in &m.packs {
         check_digest(&p.id)?;
@@ -88,6 +121,36 @@ pub(super) fn local(dir: &Path, scope: &str, image: &str) -> Result<Option<Manif
     ensure!(m.is_file() && m.len() <= 4 << 20, "invalid signed index");
     Ok(Some(verify(&fs::read(&path)?, scope, image, &verifier()?)?))
 }
+pub(super) fn verify_packs(dir: &Path, manifest: &Manifest) -> Result<()> {
+    check_scope(&manifest.scope)?;
+    ensure!(dir.ends_with(&manifest.scope), "scope mismatch");
+    // 离线交付和回填源站都要求本机副本完整，不能联网补齐后才判定通过。
+    check_objects(dir, manifest, false)?;
+    for pack in &manifest.packs {
+        devices::verify_local(dir, pack)?;
+    }
+    Ok(())
+}
+// 仅用于已验签的清单。已挂载视图的读取由 dm-verity 验证，热启动和心跳不再同步扫描大包。
+pub(super) fn complete(dir: &Path, m: &Manifest) -> bool {
+    m.packs.iter().all(|p| {
+        let work = dir.join("devices").join(&p.id);
+        dir.join(format!("packs/{}.erofs", p.id))
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() == p.bytes)
+            && !work.join("nbd").exists()
+            && !work.join("invalid").exists()
+    }) && objects(m).all(|(rel, _, bound)| {
+        dir.join(&rel).symlink_metadata().is_ok_and(|meta| {
+            meta.is_file()
+                && if rel.starts_with("verity/") {
+                    meta.len() == bound
+                } else {
+                    meta.len() > 0 && meta.len() <= bound
+                }
+        })
+    })
+}
 pub(super) fn load(
     dir: &Path,
     scope: &str,
@@ -97,10 +160,15 @@ pub(super) fn load(
     if let Some(m) = local(dir, scope, image)? {
         // 挂载前验已有文件，首次下载则复用流式校验结果，避免重复扫描大镜像的校验树。
         if !mounted {
-            fetch(dir, &m)?;
+            check_objects(dir, &m, true)?;
+        } else if !super::lazy() {
+            // 切换到本地模式时，不能把上次仍依赖远端块的挂载当作已完整落盘。
+            ensure!(complete(dir, &m), "缺少完整本地镜像或仍有按需挂载");
         }
         return Ok(Some(m));
     }
+    // 不能用后来下载的同名清单为一个失去本地签名依据的旧挂载背书。
+    ensure!(!mounted, "已挂载镜像缺少本地签名清单");
     if !artifact::enabled() {
         return Ok(None);
     }
@@ -110,7 +178,7 @@ pub(super) fn load(
     };
     let manifest = verify(&data, scope, image, &verifier()?)?;
     // 先验证清单和元数据再落盘，中断的下载可以幂等重试。
-    fetch(dir, &manifest)?;
+    check_objects(dir, &manifest, true)?;
     atomic(&dir.join(index), &data)?;
     Ok(Some(manifest))
 }
@@ -138,7 +206,7 @@ fn objects(m: &Manifest) -> impl Iterator<Item = (String, &str, u64)> {
         )
     }))
 }
-fn fetch(dir: &Path, m: &Manifest) -> Result<()> {
+fn check_objects(dir: &Path, m: &Manifest, allow_fetch: bool) -> Result<()> {
     for (rel, sha, bound) in objects(m) {
         // 不同模板可能同时请求相同的元数据或校验树。
         let _lease = super::guard(dir, &format!("object-{sha}"))?;
@@ -153,10 +221,11 @@ fn fetch(dir: &Path, m: &Manifest) -> Result<()> {
             std::io::copy(&mut File::open(&path)?, &mut hash)?;
             ensure!(hex::encode(hash.finalize()) == sha, "分发元数据损坏");
         } else {
+            ensure!(allow_fetch, "本地副本缺少 {rel}");
             fs::create_dir_all(path.parent().unwrap())?;
             let key = format!("distribution/v2/{}/{rel}", m.scope);
             if rel.starts_with("verity/") && bound >= 4 << 20 {
-                transport::fetch_tree(&key, &path, sha, bound)?;
+                transport::fetch_object(&key, &path, sha, bound)?;
             } else {
                 artifact::get_bounded(&key, &path, sha, bound)?;
             }
@@ -165,13 +234,8 @@ fn fetch(dir: &Path, m: &Manifest) -> Result<()> {
     Ok(())
 }
 pub(super) fn publish(dir: &Path, m: &Manifest) -> Result<()> {
-    let secret = private();
-    let meta = secret.symlink_metadata()?;
-    ensure!(
-        meta.is_file() && meta.permissions().mode() & 0o077 == 0,
-        "签名私钥必须为本机私有文件"
-    );
-    let key = PKey::private_key_from_pem(&fs::read(secret)?)?;
+    ensure!(publisher(), "未授权的镜像发布节点");
+    let key = PKey::private_key_from_pem(&read_key(&private(), true)?)?;
     ensure!(key.id() == Id::ED25519, "expected Ed25519 signing key");
     let signed = Signed {
         manifest: m.clone(),
@@ -212,6 +276,78 @@ pub(super) fn publish(dir: &Path, m: &Manifest) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn only_private_files_can_sign_and_trust_roots_cannot_be_redirected() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("key");
+        atomic(&path, b"test")?;
+        assert_eq!(read_key(&path, true)?, b"test");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))?;
+        assert!(read_key(&path, true).is_err());
+        assert_eq!(read_key(&path, false)?, b"test");
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert!(read_key(&link, false).is_err());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o660))?;
+        assert!(read_key(&path, false).is_err());
+        Ok(())
+    }
+    #[test]
+    fn local_verification_rejects_missing_short_and_replaced_packs() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("public");
+        let bytes = [8u8; 8192];
+        let m = Manifest {
+            version: 2,
+            scope: "public".to_owned(),
+            image: digest("image"),
+            metadata: digest("metadata"),
+            files: 1,
+            logical_bytes: 48,
+            packs: vec![Pack {
+                id: digest(bytes),
+                bytes: bytes.len() as u64,
+                root: digest("verity-root"),
+                verity: digest([0u8; 4096]),
+            }],
+        };
+        assert!(load(&dir, &m.scope, &m.image, true).is_err());
+        assert!(verify_packs(&dir, &m).is_err());
+        let pack = dir.join(format!("packs/{}.erofs", m.packs[0].id));
+        atomic(
+            &dir.join(format!("metadata/{}.cfs", m.metadata)),
+            b"metadata",
+        )?;
+        atomic(
+            &dir.join(format!("verity/{}.verity", m.packs[0].verity)),
+            &[0u8; 4096],
+        )?;
+        assert!(verify_packs(&dir, &m).is_err());
+        atomic(&pack, &bytes[..4096])?;
+        assert!(verify_packs(&dir, &m).is_err());
+        atomic(&pack, &bytes)?;
+        let work = dir.join("devices").join(&m.packs[0].id);
+        assert!(complete(&dir, &m));
+        assert!(!work.join("verified").exists());
+        fs::write(work.join("nbd"), "1")?;
+        assert!(!complete(&dir, &m));
+        fs::remove_file(work.join("nbd"))?;
+        verify_packs(&dir, &m)?;
+        let meta = dir.join(format!("metadata/{}.cfs", m.metadata));
+        fs::remove_file(&meta)?;
+        assert!(verify_packs(&dir, &m).is_err());
+        atomic(&meta, b"metadata")?;
+        atomic(&pack, &[7u8; 8192])?;
+        assert!(verify_packs(&dir, &m).is_err());
+        let other = tmp.path().join("other");
+        atomic(&other, &bytes)?;
+        fs::remove_file(&pack)?;
+        std::os::unix::fs::symlink(other, &pack)?;
+        assert!(!complete(&dir, &m));
+        assert!(verify_packs(&dir, &m).is_err());
+        assert!(verify_packs(tmp.path(), &m).is_err());
+        Ok(())
+    }
+    #[test]
     fn signed_manifest_binds_workspace_and_packs() -> Result<()> {
         let key = PKey::generate_ed25519()?;
         let pubkey = PKey::public_key_from_pem(&key.public_key_to_pem()?)?;
@@ -237,11 +373,28 @@ mod tests {
         };
         let b = serde_json::to_vec(&data)?;
         assert_eq!(verify(&b, &m.scope, &m.image, &pubkey)?, m);
+        let other = PKey::public_key_from_pem(&PKey::generate_ed25519()?.public_key_to_pem()?)?;
+        assert!(verify(&b, &m.scope, &m.image, &other).is_err());
         assert!(verify(&b, &scope("other"), &m.image, &pubkey).is_err());
         assert!(verify(&b, "public", &m.image, &pubkey).is_err());
         assert!(verify(&b, &m.scope, &digest("other"), &pubkey).is_err());
         data.manifest.packs[0].root = digest("mutated");
         assert!(verify(&serde_json::to_vec(&data)?, &m.scope, &m.image, &pubkey).is_err());
+        for count in [build::MAX_PACKS, build::MAX_PACKS + 1] {
+            data.manifest.packs = (0..count)
+                .map(|n| Pack {
+                    id: digest(n.to_be_bytes()),
+                    ..m.packs[0].clone()
+                })
+                .collect();
+            data.signature = hex::encode(
+                Signer::new_without_digest(&key)?.sign_oneshot_to_vec(&payload(&data.manifest)?)?,
+            );
+            assert_eq!(
+                verify(&serde_json::to_vec(&data)?, &m.scope, &m.image, &pubkey).is_ok(),
+                count == build::MAX_PACKS
+            );
+        }
         assert!(check_scope("../../private").is_err());
         Ok(())
     }

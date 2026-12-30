@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 cache="$PWD/.cache"
-mkdir -p "$cache/images" "$cache/oci"
+mkdir -p "$cache"
 exec 9>"$cache/setup.lock"
 flock 9
 version=20260810.0
@@ -32,6 +32,7 @@ if [[ ! -s "$cache/node.tgz" ]]; then
 fi
 [[ "$(openssl dgst -sha512 -binary "$cache/node.tgz" | openssl base64 -A)" = "$node_hash" ]] || { echo "Node 校验失败" >&2; exit 1; }
 if [[ "${1:-}" = verify-client ]];then exit 0;fi
+mkdir -p "$cache/oci"
 guest="${OPENSANDBOX_GUEST:-$PWD/guest/target/debug/opensandbox-guest}"
 interpreter="${guest%/*}/opensandbox-interpreter"
 [[ -x "$guest" && -x "$interpreter" ]] || { echo "请先编译 opensandbox-guest" >&2; exit 1; }
@@ -46,7 +47,7 @@ if [[ $toolchains == 1 ]]; then
   versions=$(apt-cache policy "${packages[@]}")
 fi
 stamp="$( { echo "$browser $toolchains $versions"; sha256sum "$guest" "$interpreter" "$0" deploy/browser.sh deploy/opensandbox_memory.py /usr/bin/{busybox,python3.12,curl,git} /usr/lib/git-core/git-remote-http /bin/bash "$ca_bundle"; } | sha256sum | cut -d' ' -f1)"
-if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -x "$cache/images/$(cat "$cache/image")/bin/opensandbox-guest" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
+if [[ -s "$cache/image" && -s "$cache/oci/$(cat "$cache/image")/index.json" && -f "$cache/oci/$(cat "$cache/image")/.build-$stamp" ]]; then
   echo "gVisor $version · $(cut -c1-12 "$cache/image")"
   exit
 fi
@@ -126,7 +127,7 @@ while read -r path; do
 done
 chmod -R u=rwX,go=rX "$root"
 chmod 0755 "$root/bin/"{bash,busybox,opensandbox-guest,opensandbox-interpreter} "$root/usr/bin/"{python3.12,node,curl,git}
-# 用标准 OCI 工具生成清单和压缩层，再从发布物解包，保证本地与远端使用同一文件系统。
+# 发行包与首次签名需要内置 OCI 构建输入。运行时只挂载签名文件包，无需留存解包目录。
 layout="$stage/layout"
 umoci init --layout "$layout"
 umoci new --image "$layout:runtime"
@@ -136,10 +137,6 @@ tar --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner -C "$root
 umoci config --no-history --created 1970-01-01T00:00:00Z --image "$layout:runtime" --config.user 1000:1000 --config.workingdir /home/user --config.entrypoint /bin/opensandbox-guest
 umoci gc --layout "$layout"
 image=$(jq -er '.manifests[0].digest | capture("^sha256:(?<id>[a-f0-9]{64})$").id' "$layout/index.json")
-if [[ ! -d "$cache/images/$image" ]]; then
-  umoci unpack --image "$layout:runtime" "$stage/bundle"
-  mv "$stage/bundle/rootfs" "$cache/images/$image"
-fi
 if [[ ! -d "$cache/oci/$image" ]]; then mv "$layout" "$cache/oci/$image"; fi
 touch "$cache/oci/$image/.build-$stamp"
 echo "$image" > "$stage/image"

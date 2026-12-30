@@ -36,4 +36,4 @@ Use an absolute path to a single-image OCI layout or a registry repository pinne
 
 Check the JSON fields `name`, `platform`, `mount` and `image`. The last field is the runtime digest without `sha256:`. Use that image in a template and run `cat /opt/imported/message` in a sandbox built from the example. Expect `hello`. The independent `bash tests/template-build.sh` test checks the build, import and file on disk.
 
-The [default loading path](lazy.md) keeps a complete OCI image per digest. On a [signed v2 publisher](distribution.md), the administrator commands above can also publish the resulting image in the `public` scope and reuse identical read-only files there. Use only content approved for public templates.
+Run administrator builds and imports on the [signing publisher](distribution.md#one-host). They publish into `public`, where templates can [share identical read-only files](lazy.md). Use only content approved for public templates.

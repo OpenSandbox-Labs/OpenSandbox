@@ -26,7 +26,7 @@ grype db status
 
 隔离构建默认对注入后的镜像生成 SPDX JSON，Grype 命中 High 或 Critical 时阻止发布。通过后将 OCI 清单摘要与两份报告的 SHA-256 一起签名，验签成功才发布。证据保存在本机 `.cache/attestations/<镜像摘要>/<扫描编号>/`。使用本地公钥校验，未上传透明日志。不会向 Registry 推送 OCI 签名。扫描或验签失败时，临时报告随暂存目录清理。
 
-**构建验签与镜像分发使用不同的密钥。** Cosign 为扫描证据签名。可选的 [v2 签名分发](distribution.zh-CN.md)使用 Ed25519 绑定运行镜像摘要、共享域及只读镜像数据。配置签名发布机后，管理员构建使用 `public` 域，工作区在线构建使用所属工作区的域。只有同一域内内容相同的文件才可能[共享](implementation/distribution.zh-CN.md)。扫描通过无法说明 Worker 的缓存状态。
+**构建验签与镜像分发使用不同的密钥。** Cosign 为扫描证据签名。[镜像发布机](distribution.zh-CN.md)使用 Ed25519 绑定运行镜像摘要、共享域及只读镜像数据。管理员构建使用 `public` 域，工作区在线构建使用所属工作区的域。只有同一域内内容相同的文件才可能[共享](implementation/distribution.zh-CN.md)。扫描通过无法说明 Worker 的缓存状态。
 
 ## 复测
 

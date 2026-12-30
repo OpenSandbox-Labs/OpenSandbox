@@ -4,19 +4,30 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 [[ ${COMPOSE_PROJECT_NAME:-} == osci* && $OPENSANDBOX_ARTIFACT_ENDPOINT == http://127.0.0.1:* ]]
+export OPENSANDBOX_DISTRIBUTION_MODE=local
 tmp=$(mktemp -d "$PWD/.cache/takeover.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 bash deploy/worker-pack.sh | tar -C "$tmp" -xz
+[[ -s $tmp/.state/distribution.pub && ! -e $tmp/scoped && ! -e $tmp/.state/distribution ]]
 export OPENSANDBOX_STATE=$(realpath "${OPENSANDBOX_STATE:-.state}")
 export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
 export OPENSANDBOX_PORT=43161 OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_URL=http://127.0.0.1:43161
 export OPENSANDBOX_NODE=node-a OPENSANDBOX_WORKER_PORT=43162
 bin=target/debug/opensandbox
+cleanup_script=$PWD/tests/worker-clean.sh
 mkdir -p "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
 openssl rand -hex 32 > "$tmp/shared.key"
 openssl rand -hex 32 > "$tmp/other.key"
 a(){ OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/shared.key" "$bin" "$@"; }
-b(){ (cd "$tmp"; OPENSANDBOX_STATE="$tmp/.state" OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT=43163 OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/$1.key" "$bin" "$2"); }
+b() (
+  cd "$tmp"
+  # 接管端只能持有纳管包的公钥，禁止继承源节点缓存、密钥目录或签名权限。
+  unset OPENSANDBOX_DISTRIBUTION_SIGNING_KEY OPENSANDBOX_CONFIG_DIR
+  export OPENSANDBOX_STATE="$tmp/.state" OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT=43163
+  export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_DIR="$tmp/.state/distribution"
+  export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$tmp/.state/distribution.pub" OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/$1.key"
+  if [[ $2 == clean ]]; then bash "$cleanup_script"; else "$bin" "$2"; fi
+)
 # 压力演练只约束独占的 Worker 子组，不改宿主和其他测试的内存上限。
 groups=()
 cleanup(){
@@ -24,13 +35,18 @@ cleanup(){
     kill "$proxy" 2>/dev/null || :
     wait "$proxy" || :
   fi
-  "$bin" api-down && a worker-down && b shared worker-down && "$bin" clean-test && rm -rf -- "$tmp"
-  for cg in "${groups[@]}"; do rmdir "$cg"; done
+  "$bin" api-down
+  a worker-down
+  b shared worker-down
+  "$bin" clean-test
+  b shared clean
+  rm -rf --one-file-system -- "$tmp"
+  if (( ${#groups[@]} )); then rmdir -- "${groups[@]}"; fi
 }
 trap cleanup EXIT
 if [[ ${1:-} == pressure-live ]]; then
   [[ $EUID == 0 && -w /sys/fs/cgroup && -f /sys/fs/cgroup/cgroup.controllers ]]
-  # 先让两端通过真实对象存储装载镜像，避免一次性解包的文件缓存占满压力演练的 1 GiB 父组。
+  # 先让两端通过真实对象存储装载镜像，避免首次下载与校验的文件缓存占满压力演练的 1 GiB 父组。
   a worker-up
   a worker-down
   b shared worker-up

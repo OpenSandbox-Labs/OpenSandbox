@@ -5,9 +5,15 @@ cd "$(dirname "$0")/.."
 umask 077
 # 每套用例独享 schema，避免上个套件的余额、配额或登录策略影响下个套件。
 core=(setup fast sdk fork sharing density state-cost lineage append-read governance performance ports keys placement catalog-rollout template-online native-sdk elastic-forecast worker-routes ssh-policy mcp cells service private-network filetools builds budget billing cli warm-scale snapshot shallow subtasks hotmount scenarios soak oci-web)
+export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
+export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-$OPENSANDBOX_STATE/distribution}"
 if [[ -s .cache/image ]]; then
-  image=$(cat .cache/image)
-  if [[ -x ".cache/images/$image/opt/browser/chrome-headless-shell" ]]; then core+=(chromium); fi
+  image=$(<.cache/image)
+  [[ $image =~ ^[a-f0-9]{64}$ ]] || { echo '基础镜像摘要无效' >&2; exit 2; }
+  view=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/roots/$image
+  # list 不启动 Worker。首次构建还未挂载时沿用 rootfs.sh 的构建条件，避免漏验 Chromium。
+  if [[ -x "$view/opt/browser/chrome-headless-shell" ]] ||
+    { [[ $(uname -m) == x86_64 && ${OPENSANDBOX_BROWSER:-1} == 1 ]] && ! mountpoint -q "$view"; }; then core+=(chromium); fi
   if [[ -f ".cache/desktop/$image" ]]; then core+=(desktop); fi
 fi
 case "${1:-all}" in
@@ -30,7 +36,6 @@ if [[ -n "${OPENSANDBOX_TEST_BASE:-}" ]];then
   export OPENSANDBOX_PORT=$OPENSANDBOX_TEST_BASE OPENSANDBOX_WORKER_PORT=$((OPENSANDBOX_TEST_BASE+1)) OPENSANDBOX_TLS_PORT=$((OPENSANDBOX_TEST_BASE+2))
   export OPENSANDBOX_SECOND_PORT=$((OPENSANDBOX_TEST_BASE+3)) OPENSANDBOX_TEST_SMTP=$((OPENSANDBOX_TEST_BASE+4))
 fi
-export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
 if [[ "${1:-all}" = ops ]]; then
   export OPENSANDBOX_ONCALL_PORT=19796 OPENSANDBOX_OTLP_PORT=19796 OPENSANDBOX_ESCALATE_SECONDS=6 OPENSANDBOX_EXPORTER_PORT=19797
 fi
@@ -59,6 +64,8 @@ if [[ "$1" = worker-routes ]]; then
   exit
 fi
 "$bin" worker-up 8>&-
+export OPENSANDBOX_TEST_BROWSER=0
+if [[ -n ${view:-} && -x "$view/opt/browser/chrome-headless-shell" ]]; then OPENSANDBOX_TEST_BROWSER=1; fi
 "$bin" api-up 8>&-
 second api-up 8>&-
 case "$1" in

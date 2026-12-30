@@ -1,7 +1,7 @@
 //! 镜像分发只处理不可变模板。上游以工作区授权，不能把摘要当成下载权限。
 mod build;
 mod cache;
-pub(crate) use cache::{launch, public_images, record_hot};
+pub(crate) use cache::{cached_images, launch, record_hot};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 static PREFETCH: AtomicBool = AtomicBool::new(false);
 static COMMANDS: AtomicUsize = AtomicUsize::new(0);
@@ -37,7 +37,7 @@ pub(crate) fn prefetch_allowed() -> bool {
     PREFETCH.load(Ordering::Relaxed) && COMMANDS.load(Ordering::Relaxed) == 0
 }
 pub(crate) fn defer_replication() -> bool {
-    enabled() && capable() && (!prefetch_allowed() || STARTS.load(Ordering::Relaxed) > 0)
+    !prefetch_allowed() || STARTS.load(Ordering::Relaxed) > 0
 }
 pub(crate) mod control;
 mod devices;
@@ -103,13 +103,17 @@ pub(crate) fn check_scope(id: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn enabled() -> bool {
-    env::var_os("OPENSANDBOX_DISTRIBUTION_DIR").is_some_and(|v| !v.is_empty())
+pub(crate) fn publisher() -> bool {
+    trust::publisher()
+}
+fn lazy() -> bool {
+    env::var("OPENSANDBOX_DISTRIBUTION_MODE").as_deref() == Ok("lazy")
 }
 fn base() -> PathBuf {
     env::var_os("OPENSANDBOX_DISTRIBUTION_DIR")
+        .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_default()
+        .unwrap_or_else(|| crate::store::state_root().join("distribution"))
 }
 fn scoped(scope: &str) -> Result<PathBuf> {
     check_scope(scope)?;
@@ -146,46 +150,42 @@ fn guard(dir: &Path, name: &str) -> Result<File> {
     Ok(f)
 }
 
-// 避免同一台机器的多个进程启动时反复探测模块。未启用的新功能不修改旧镜像路径。
-fn capable() -> bool {
-    static CAP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CAP.get_or_init(|| {
-        let paths = env::var_os("PATH").unwrap_or_default();
-        let tools = [
-            "dmsetup",
-            "nbd-client",
-            "nbdkit",
-            "mount",
-            "losetup",
-            "veritysetup",
-        ];
-        let available = cfg!(target_os = "linux")
-            && Path::new("/dev/nbd0").exists()
-            && Path::new("/dev/mapper/control").exists()
-            && tools
-                .iter()
-                .all(|tool| env::split_paths(&paths).any(|p| p.join(tool).is_file()))
-            && ["dm_clone", "dm_verity", "erofs", "overlay"]
-                .iter()
-                .all(|m| Path::new("/sys/module").join(m).exists());
-        if !available {
-            tracing::warn!("镜像分发所需设备或内核模块不可用，将使用 OCI 加载");
-        }
-        available
-    })
-}
-
-pub(crate) fn needs_build(domain: &str, image: &str) -> Result<bool> {
-    if !enabled() || !trust::publisher() {
-        return Ok(false);
+// 单机从完整本地包建立只读视图；只有未补全的块需要网络设备。
+fn check_host() -> Result<()> {
+    let mode = env::var("OPENSANDBOX_DISTRIBUTION_MODE").unwrap_or_else(|_| "local".into());
+    ensure!(
+        matches!(mode.as_str(), "local" | "lazy"),
+        "OPENSANDBOX_DISTRIBUTION_MODE 必须为 local 或 lazy"
+    );
+    ensure!(
+        cfg!(target_os = "linux") && Path::new("/dev/mapper/control").exists(),
+        "Worker 需要 Linux device-mapper"
+    );
+    let paths = env::var_os("PATH").unwrap_or_default();
+    let tool = |name: &str| env::split_paths(&paths).any(|p| p.join(name).is_file());
+    for name in ["dmsetup", "mount", "losetup", "veritysetup"] {
+        ensure!(tool(name), "缺少镜像挂载工具 {name}");
     }
-    Ok(trust::local(&scoped(domain)?, domain, image)?.is_none())
+    for name in ["dm_verity", "erofs", "overlay"] {
+        ensure!(
+            Path::new("/sys/module").join(name).exists(),
+            "缺少镜像内核模块 {name}"
+        );
+    }
+    if lazy() {
+        ensure!(
+            Path::new("/dev/nbd0").exists()
+                && Path::new("/sys/module/dm_clone").exists()
+                && tool("nbd-client")
+                && tool("nbdkit"),
+            "按需加载需要 NBD、nbdkit 和 dm-clone"
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn publish(scope: &str, image: &str, rootfs: &Path) -> Result<()> {
-    if !enabled() || !trust::publisher() {
-        return Ok(());
-    }
+    ensure!(publisher(), "未授权的镜像发布节点");
     check_digest(image)?;
     let dir = scoped(scope)?;
     let _cache = cache::lease()?;
@@ -207,6 +207,18 @@ pub(crate) fn publish(scope: &str, image: &str, rootfs: &Path) -> Result<()> {
     Ok(())
 }
 
+// 迁移到空桶时只允许使用已验签且在本机完整的对象，禁止将部分补全文件作为源。
+pub(crate) fn republish(scope: &str, image: &str) -> Result<()> {
+    check_digest(image)?;
+    let dir = scoped(scope)?;
+    let _cache = cache::lease()?;
+    let _writer = guard(&dir, "publish")?;
+    let _image = guard(&dir, image)?;
+    let manifest = trust::local(&dir, scope, image)?.context("缺少签名清单")?;
+    trust::verify_packs(&dir, &manifest)?;
+    trust::publish(&dir, &manifest)
+}
+
 fn mounted(root: &Path) -> Result<bool> {
     if !root.try_exists()? {
         return Ok(false);
@@ -222,9 +234,6 @@ fn mounted(root: &Path) -> Result<bool> {
 }
 
 pub(crate) fn prepare(scope: &str, image: &str) -> Result<Option<PathBuf>> {
-    if !enabled() || !capable() {
-        return Ok(None);
-    }
     check_digest(image)?;
     let dir = scoped(scope)?;
     let _cache = cache::lease()?;
@@ -260,10 +269,23 @@ pub(crate) fn prepare(scope: &str, image: &str) -> Result<Option<PathBuf>> {
     Ok(Some(root))
 }
 
-pub(crate) fn runtime(team: &str, image: &str) -> Result<Option<PathBuf>> {
-    if !enabled() || !capable() {
-        return Ok(None);
-    }
+pub(crate) fn public_root(image: &str) -> Result<PathBuf> {
+    prepare("public", image)?.context("缺少已签名的内置镜像")
+}
+
+pub(crate) fn is_mounted(scope: &str, image: &str) -> Result<bool> {
+    check_scope(scope)?;
+    check_digest(image)?;
+    mounted(&base().join("scoped").join(scope).join("roots").join(image))
+}
+
+// 心跳只查看已经挂载的工具链，不能因能力探测触发下载。
+pub(crate) fn mounted_public_root(image: &str) -> Result<PathBuf> {
+    ensure!(is_mounted("public", image)?, "内置镜像尚未挂载");
+    Ok(base().join("scoped/public/roots").join(image))
+}
+
+pub(crate) fn runtime(team: &str, image: &str) -> Result<PathBuf> {
     let private = scope(team);
     check_digest(image)?;
     // 离线时先复用持久化清单。公共镜像只能由受信发布机显式标为 public。
@@ -272,19 +294,16 @@ pub(crate) fn runtime(team: &str, image: &str) -> Result<Option<PathBuf>> {
             .join(format!("scoped/{domain}/manifests/{image}.json"))
             .exists()
         {
-            return prepare(domain, image);
+            return prepare(domain, image)?.context("本地镜像签名丢失");
         }
     }
     if let Some(p) = prepare(&private, image)? {
-        return Ok(Some(p));
+        return Ok(p);
     }
-    prepare("public", image)
+    prepare("public", image)?.context("缺少已签名的模板，请由发布机迁移原镜像")
 }
 
 pub(crate) fn mounted_size(image: &str) -> Result<Option<u64>> {
-    if !enabled() || !capable() {
-        return Ok(None);
-    }
     check_digest(image)?;
     let dir = scoped("public")?;
     if !mounted(&dir.join("roots").join(image))? {
@@ -295,9 +314,7 @@ pub(crate) fn mounted_size(image: &str) -> Result<Option<u64>> {
 
 // 首次启动就要能通过本地 NBD 读取基础镜像。此时尚未取得节点租约，仅允许回源。
 pub(crate) async fn start_io(st: &Store) -> Result<()> {
-    if !enabled() || !capable() {
-        return Ok(());
-    }
+    check_host()?;
     scoped("public")?;
     trust::verifier()?;
     transport::start(st.clone()).await?;
@@ -305,9 +322,6 @@ pub(crate) async fn start_io(st: &Store) -> Result<()> {
     Ok(())
 }
 pub(crate) async fn start(st: &Store) -> Result<()> {
-    if !enabled() || !capable() {
-        return Ok(());
-    }
     let st = st.clone();
     tokio::spawn(async move {
         // 下载、全量校验和 GC 独立于 Worker 租约心跳，上一轮未结束前不重入。
@@ -338,7 +352,7 @@ async fn maintenance(st: &Store, policy: &Value, commands: &[Value]) -> Result<V
     let epoch = cache::epoch();
     if pressure || commands.iter().any(|c| c["action"] == "clean") {
         if pressure {
-            // 即使暂时没有实例，清除默认镜像也会使无 OCI 副本的 Worker 退出调度。
+            // 即使暂时没有实例，清除默认镜像也会使 Worker 退出调度。
             let cache = home().join(".cache");
             if let Ok(id) = fs::read_to_string(cache.join("image")) {
                 pinned.insert(("public".into(), id.trim().into()));
@@ -368,30 +382,62 @@ async fn maintenance(st: &Store, policy: &Value, commands: &[Value]) -> Result<V
     .await?
 }
 
+pub(crate) fn verify(scope: &str, image: &str) -> Result<Option<Manifest>> {
+    check_digest(image)?;
+    let dir = scoped(scope)?;
+    let _guard = cache::lease()?;
+    trust::load(&dir, scope, image, false)
+}
+
+pub(crate) fn verify_packs(scope: &str, image: &str) -> Result<Manifest> {
+    check_digest(image)?;
+    let dir = scoped(scope)?;
+    let _guard = cache::lease()?;
+    let manifest = trust::local(&dir, scope, image)?.context("缺少签名清单")?;
+    trust::verify_packs(&dir, &manifest)?;
+    Ok(manifest)
+}
+
 pub(crate) async fn command(args: &[String]) -> Result<()> {
+    use crate::builds::image as inputs;
     let output = match args {
-        [op, domain, image] if op == "publish" => {
+        [op, domain, image] if op == "publish" || op == "migrate" => {
+            check_scope(domain)?;
             check_digest(image)?;
-            ensure!(
-                enabled() && trust::publisher(),
-                "distribution publisher not configured"
-            );
-            let cache = home().join(".cache");
-            crate::builds::image::unpack_verified(&cache, domain, image)?;
-            serde_json::to_value(
-                trust::local(&scoped(domain)?, domain, image)?.context("manifest not published")?,
-            )?
+            ensure!(publisher(), "未授权的镜像发布节点");
+            if op == "migrate" {
+                inputs::migrate(domain, image)?;
+            } else {
+                inputs::publish_layout(&home().join(".cache/oci").join(image), domain, image)?;
+            }
+            serde_json::to_value(verify(domain, image)?.context("未找到已发布的清单")?)?
+        }
+        [op, domain, image] if op == "mount" => {
+            check_host()?;
+            ensure!(!lazy(), "独立挂载需要 local 模式，lazy 模式由 Worker 管理");
+            let root = if domain == "public" && inputs::builtin(image)? {
+                inputs::bootstrap_image(image)?
+            } else {
+                prepare(domain, image)?.context("缺少已签名的模板")?
+            };
+            println!("{}", root.display());
+            return Ok(());
         }
         [op, domain, image] if op == "verify" => {
-            check_digest(image)?;
-            let dir = scoped(domain)?;
-            let _guard = cache::lease()?;
-            let manifest =
-                trust::load(&dir, domain, image, false)?.context("missing signed manifest")?;
-            serde_json::to_value(manifest)?
+            serde_json::to_value(verify(domain, image)?.context("缺少签名清单")?)?
         }
-        [op] if op == "status" => cache::inspect()?,
-        _ => anyhow::bail!("distribution publish|verify <scope> <oci-digest> | status"),
+        [op, domain, image] if op == "verify-packs" => {
+            serde_json::to_value(verify_packs(domain, image)?)?
+        }
+        #[cfg(debug_assertions)]
+        [op] if op == "unmount-test" => return cache::unmount_test(),
+        [op] if op == "status" => {
+            scoped("public")?;
+            cache::inspect()?
+        }
+        _ => anyhow::bail!(
+            "distribution publish|migrate|verify|verify-packs|mount <scope> <digest> | status"
+        ),
     };
     println!("{output}");
     Ok(())

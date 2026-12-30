@@ -12,7 +12,7 @@ mkdir -p "$cache/desktop/debs"
 exec 9>"$cache/setup.lock"
 flock 9
 base=$(cat "$cache/image")
-[[ $base =~ ^[a-f0-9]{64}$ && -d "$cache/images/$base" && -f "$cache/oci/$base/index.json" ]] || exit 1
+[[ $base =~ ^[a-f0-9]{64}$ && -f "$cache/oci/$base/index.json" ]] || exit 1
 stage=$(mktemp -d "$cache/desktop/build.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 packages=(
@@ -31,7 +31,7 @@ packages=(
 [[ $(wc -l < "$stage/packages") == ${#packages[@]} ]]
 stamp=$(cat "$stage/packages" "$0" | sha256sum | cut -d' ' -f1)
 old=$(cat "$cache/desktop/$base" 2>/dev/null || true)
-if [[ $old =~ ^[a-f0-9]{64}$ && -x "$cache/images/$old/usr/bin/opensandbox-desktop" && -s "$cache/oci/$old/index.json" && -f "$cache/oci/$old/.build-$stamp" ]]; then
+if [[ $old =~ ^[a-f0-9]{64}$ && -s "$cache/oci/$old/index.json" && -f "$cache/oci/$old/.build-$stamp" ]]; then
   echo "Linux desktop · ${old:0:12}"
   exit
 fi
@@ -79,7 +79,7 @@ for family in misc 75dpi; do
   LD_LIBRARY_PATH="$pkg/$lib" "$pkg/usr/bin/mkfontscale" -b -s -l "$dir"
   cat "$pkg"/etc/X11/fonts/"$family"/*.alias > "$dir/fonts.alias"
 done
-# 桌面模板独立保存完整的 OCI 布局，追加桌面文件时不改动基础镜像。
+# 桌面首建复用内置 OCI 输入，追加层与签名发布均不修改基础镜像。
 chmod -R u=rwX,go=rX "$root"
 layout="$stage/layout"
 mkdir "$layout"
@@ -90,10 +90,6 @@ tar --sort=name --mtime=@946684800 --owner=0 --group=0 --numeric-owner -C "$root
   umoci raw add-layer --history.created 1970-01-01T00:00:00Z --image "$layout:runtime" /dev/stdin
 umoci gc --layout "$layout"
 image=$(jq -er '.manifests[0].digest | capture("^sha256:(?<id>[a-f0-9]{64})$").id' "$layout/index.json")
-if [[ ! -d "$cache/images/$image" ]]; then
-  umoci unpack --image "$layout:runtime" "$stage/bundle"
-  mv "$stage/bundle/rootfs" "$cache/images/$image"
-fi
 if [[ ! -d "$cache/oci/$image" ]]; then mv "$layout" "$cache/oci/$image"; fi
 touch "$cache/oci/$image/.build-$stamp"
 echo "$image" > "$stage/image"

@@ -35,7 +35,7 @@ echo 'PASS coding agent'
 # 测试空间销毁时回收构建出的模板。示例本身在普通工作区会保留模板供复用。
 OPENSANDBOX_TEAM_ID=demo "$python" examples/build_template.py
 echo 'PASS template build and launch'
-if [[ -x ".cache/images/$(cat .cache/image)/opt/browser/chrome-headless-shell" ]]; then
+if [[ $OPENSANDBOX_TEST_BROWSER == 1 ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   script="$PWD/examples/browser_agent.py"

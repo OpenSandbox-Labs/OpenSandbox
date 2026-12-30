@@ -2,7 +2,10 @@
 # Linux root，依赖 JuiceFS、XFS、FUSE。参数为 cargo test --no-run 生成的 opensandbox 测试二进制。
 set -euo pipefail
 if [[ ${2:-} != --isolated ]]; then
-  exec unshare --mount --propagation private bash "$0" "$(realpath "${1:?需要测试二进制}")" --isolated
+  export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
+  image=$(<.cache/image)
+  target/debug/opensandbox distribution mount public "$image" >/dev/null
+  exec unshare --mount --propagation private bash "$0" "$(realpath "${1:?需要测试二进制}")" --isolated "$image"
 fi
 umask 077
 work=$(mktemp -d)
@@ -14,8 +17,8 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-mkdir state jfs objects .cache -p .cache/images/test
-printf test >.cache/image
+mkdir state jfs objects .cache
+printf %s "$3" >.cache/image
 truncate -s 512M disk
 mkfs.xfs -q -m reflink=1 disk
 mount -o loop disk state

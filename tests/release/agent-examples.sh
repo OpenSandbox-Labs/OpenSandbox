@@ -19,9 +19,16 @@ for field in PORT PG_PORT REDIS_PORT ARTIFACT_ENDPOINT ARTIFACT_BUCKET; do
   export "OPENSANDBOX_$field=$value"
 done
 export OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
+export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-/var/lib/opensandbox/distribution}
+# 首装后的默认路径必须是宿主已验签的只读文件视图，不能由旧的解包目录掩盖安装缺失。
+base=$(<"$release/.cache/image")
+[[ $base =~ ^[0-9a-f]{64}$ && ! -e $release/.cache/images/$base ]]
+view=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/roots/$base
+findmnt -n --mountpoint "$view" -t overlay -O ro >/dev/null
+test -x "$view/bin/opensandbox-guest"
 unset E2B_DEBUG OPENSANDBOX_VOLUME
 work=$(mktemp -d /tmp/o.XXXXXXXX)
-trap 'rm -rf -- "$work"' EXIT
+trap 'rm -rf --one-file-system -- "$work"' EXIT
 cd "$work"
 
 # 下载文件只写入私有临时目录。密钥从当前实例读取，不写入命令行或日志。
@@ -41,21 +48,21 @@ for example in coding data browser long-running multi-agent credentials serverle
 done
 unset E2B_API_KEY
 
-# 复用发行包解压的镜像。接管脚本会重新打包二进制和 runsc，二者必须是普通文件。
+# 本机复用发行版签名挂载，不向接管样例提供发布机的 OCI 布局或解包目录。
 mkdir -p target/debug .cache .state tests examples/recovery
 cp -p "$release/target/debug/opensandbox" target/debug/
 cp -p "$release"/.cache/{runsc,runsc-control,image} .cache/
-ln -s "$release"/.cache/{images,oci} .cache/
 mkdir deploy
-cp "$release"/deploy/{worker-pack.sh,worker-install.sh} deploy/
+cp "$release"/deploy/{worker-pack.sh,worker-install.sh,distribution.sh} deploy/
 ln -s "$repo/tests/node_modules" tests/node_modules
-cp "$repo"/tests/{accept.sh,manual-examples.mjs,worker-takeover.sh,worker-takeover.mjs,recovery-points.mjs,runtime.mjs} tests/
+cp "$repo"/tests/{accept.sh,manual-examples.mjs,worker-artifacts.sh,worker-clean.sh,worker-takeover.sh,worker-takeover.mjs,recovery-points.mjs,runtime.mjs} tests/
 cp "$repo/examples/recovery/index.mjs" examples/recovery/
 export OPENSANDBOX_STATE="$work/.state" OPENSANDBOX_EXECUTOR=local
 for key in pg-user redis-token session.key worker.key artifact-access artifact-secret admin.key demo.key other.key; do
   api cat "/state/$key" > ".state/$key"
   test -s ".state/$key"
 done
+bash tests/worker-artifacts.sh offline
 echo 'Running examples/recovery'
 node examples/recovery/index.mjs
 export PATH="$repo/client/target/debug:$PATH"

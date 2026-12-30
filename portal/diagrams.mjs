@@ -61,7 +61,7 @@ export function diagram(kind, zh = false) {
     recovery: 'Worker takeover|跨节点接管',
     scaling: 'Worker resource control|节点弹性控制',
     observability: 'Telemetry pipeline|可观测性链路',
-    layers: 'Template image loading paths|模板镜像加载路径',
+    layers: 'Signed template images|签名模板镜像',
   }
   text(26, 39, titles[kind], 24)
   text(872, 37, 'OpenSandbox', 18, grey, 600, 'end')
@@ -180,27 +180,32 @@ export function diagram(kind, zh = false) {
     rect(372, 422, 180, 24, '#fafcff')
     label(462, 439, 'Next sample|下一轮采样', teal)
   } else if (kind === 'layers') {
-    // 沿用旧图地址。三行分别表示可选的加载路径，验签失败时不能跳到另一行。
-    section(22, 70, 258, 302, 'MODE|部署方式', blue)
+    // 两种模式只改变取包时机，共用签名清单和读时校验。
+    section(22, 70, 258, 302, 'PUBLISHER|发布机', blue)
     section(321, 70, 258, 302, 'WORKER|执行节点', violet)
     section(620, 70, 258, 302, 'READ-ONLY ROOT|只读根文件系统', teal)
-    card(35, 116, 232, 'Standard OCI|标准 OCI', 'Default|默认', 'box')
-    card(334, 116, 232, 'Full image|完整镜像', 'Cache by digest|按摘要缓存', 'db', violet)
-    card(633, 116, 232, 'Local directory|本地目录', 'Unpack with umoci|用 umoci 解包', 'file', teal)
-    card(35, 200, 232, 'Signed v2|v2 签名分发', 'Optional|按需启用', 'lock')
-    card(334, 200, 232, 'Verify manifest|校验清单', 'Signature · Scope|签名 · 共享域', 'shield', violet)
-    card(633, 200, 232, 'ComposeFS', 'Read from EROFS packs|读取 EROFS 包', 'file', teal)
-    card(35, 284, 232, 'Read-only share|只读共享盘', 'Optional|按需启用', 'db')
-    card(334, 284, 232, 'Verify blocks|按块校验', 'dm-verity', 'shield', violet)
-    card(633, 284, 232, 'Standalone image|单版本独立镜像', 'SquashFS · EROFS', 'box', teal)
-    for (const y of [150, 234, 318]) {
-      line(`M267 ${y}H332`, blue)
-      line(`M566 ${y}H631`, violet)
-    }
+    card(35, 116, 232, 'Image input|镜像输入', 'Dockerfile · Hub · OCI', 'box')
+    card(35, 200, 232, 'Index files|按文件索引', 'ComposeFS · EROFS', 'stack')
+    card(35, 284, 232, 'Sign manifest|签名清单', 'Ed25519', 'key')
+    line('M151 184V198')
+    line('M151 268V282')
+    line('M267 318H298V150H332')
+    card(334, 116, 232, 'Verify manifest|清单验签', 'Scope · Digest|共享域 · 摘要', 'shield', violet)
+    card(334, 200, 232, 'local', 'Complete packs|完整内容包', 'db', violet)
+    card(334, 284, 232, 'lazy', 'NBD · dm-clone', 'world', violet)
+    line('M450 184V192H313V318H332', violet)
+    line('M313 234H332', violet)
+    card(633, 116, 232, 'Verify blocks|按块校验', 'dm-verity', 'shield', teal)
+    card(633, 200, 232, 'Resolve paths|解析路径', 'OverlayFS', 'file', teal)
+    card(633, 284, 232, 'gVisor', 'OCI Runtime Bundle', 'shell', teal)
+    line('M566 234H599V150H631', violet)
+    line('M566 318H599V234', violet)
+    line('M749 184V198', teal)
+    line('M749 268V282', teal)
     rect(24, 392, 852, 76, '#edf2fa')
     rect(24, 392, 4, 76, blue, 'none', 2)
-    text(46, 423, 'Only signed v2 shares identical file contents across templates in the same scope.|只有 v2 签名分发能在同一共享域的模板间复用内容相同的文件。', 17)
-    text(46, 449, 'Work disks, mounted volumes, snapshots and checkpoints are managed separately.|工作盘、挂载卷、快照和检查点均独立管理。', 16, grey, 450)
+    text(46, 423, 'Templates in one scope can share file contents across paths and versions.|同一共享域的模板可跨路径、跨版本复用内容相同的文件。', 17)
+    text(46, 449, 'Each sandbox writes to its own work disk. Mounted volumes remain separate.|每个沙箱写入自己的工作盘。挂载卷独立管理。', 16, grey, 450)
   } else {
     const specs = {
       routing: [

@@ -19,10 +19,11 @@ echo ok >"$tmp/context/hello.txt"
 chmod 755 "$tmp/context"
 chmod 644 "$tmp/context/hello.txt"
 printf 'FROM %s\nCOPY . /app/\nWORKDIR /app\nRUN --network=none test -f hello.txt\n' "$OPENSANDBOX_BUILD_BASE" >"$tmp/Dockerfile"
-bash deploy/template-online.sh "$tmp" "$name" "$PWD/target/debug/opensandbox" >"$tmp/result"
+scope=$(printf '%s' "$name" | sha256sum | cut -d' ' -f1)
+OPENSANDBOX_PRIVATE_SCOPE=$scope bash deploy/template-online.sh "$tmp" "$name" "$PWD/target/debug/opensandbox" >"$tmp/result"
 id=$(tail -1 "$tmp/result" | jq -er 'select(.mount=="/") | .image | select(test("^[a-f0-9]{64}$"))')
 test ! -e ".cache/imports/$name"
-root=$PWD/.cache/images/$id
+root=$(bash tests/template-view.sh "$scope" "$id")
 cat >"$tmp/bundle/config.json" <<JSON
 {
   "ociVersion":"1.0.2","root":{"path":"$root","readonly":true},"hostname":"online-probe",

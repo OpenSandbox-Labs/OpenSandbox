@@ -190,7 +190,7 @@ await request('/sandboxes/'+owned,me.login,undefined,'DELETE')
 assert.ok((await receipt(owned)).completedAt)
 console.log('PASS 暂停时直接释放检查点，同工作区区分私享 API 主体和控制台所有者')
 // 只有镜像包含可选 Chromium 模板时，才实测浏览器进程、接管与分享回收。
-if(existsSync(join('.cache/images',readFileSync('.cache/image','utf8').trim(),'opt/browser/chrome-headless-shell'))){
+if(process.env.OPENSANDBOX_TEST_BROWSER==='1'){
   const id=(await me.api('/sandboxes',{templateID:'browser',idleSeconds:240})).sandboxID
   const endpoint='/sandboxes/'+id+'/browser'
   await me.ui('sandboxes/'+id+'/tool',{type:'write',path:'public/index.html',

@@ -96,13 +96,14 @@ function echoRpc(method) {
 }
 
 async function legacyImage(image){
-  // 仅在显式指定旧镜像的独占验收中切换本测试节点。临时目录复用只读镜像，不修改 .cache/image。
+  // 仅在显式指定旧镜像的独占验收中切换本测试节点。临时目录只指定已迁移的签名镜像，不修改 .cache/image。
   assert.match(image,/^[0-9a-f]{64}$/)
   const cwd=process.cwd()
   const old=join(files,'old')
   const run=(dir,action)=>execFileSync(join(cwd,'target/debug/opensandbox'),[action],{cwd:dir,stdio:'ignore'})
-  mkdirSync(join(old,'.cache/images'),{recursive:true})
-  for(const name of ['runsc','images/'+image])execFileSync('cp',['-al',join(cwd,'.cache',name),join(old,'.cache',name)])
+  execFileSync(join(cwd,'target/debug/opensandbox'),['distribution','verify-packs','public',image])
+  mkdirSync(join(old,'.cache'),{recursive:true})
+  execFileSync('cp',['-L',join(cwd,'.cache/runsc'),join(old,'.cache/runsc')])
   writeFileSync(join(old,'.cache/image'),image)
   run(cwd,'worker-down')
   try {

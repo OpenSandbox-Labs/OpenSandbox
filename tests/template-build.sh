@@ -24,5 +24,6 @@ id=$(node -e '
 const x=JSON.parse(process.argv[1])
 if(x.name!=="os-test-dockerfile" || x.platform!==process.argv[2] || !/^[a-f0-9]{64}$/.test(x.image) || x.digest!=="sha256:"+x.image) process.exit(1)
 console.log(x.image)' "$result" "$platform")
-cmp "$context/message" ".cache/images/$id/opt/imported/message"
-echo "通过 Dockerfile → OCI → 模板文件校验 $id"
+root=$(bash tests/template-view.sh public "$id")
+cmp "$context/message" "$root/opt/imported/message"
+echo "通过 Dockerfile 构建与签名模板文件校验 $id"

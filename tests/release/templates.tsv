@@ -19,7 +19,7 @@
 模板接口	替换步骤	提交新步骤后仅新产物存在，状态恢复ready	template-api	template CRUD, isolation and sandbox launch passed
 模板接口	清空步骤	提交空步骤数组，旧构建产物消失	template-api	template CRUD, isolation and sandbox launch passed
 模板接口	删除模板	删除成功后再次查询返回404	template-api	template CRUD, isolation and sandbox launch passed
-模板版本	历史记录	发布两版后摘要不同，历史按新到旧排列	builds	不可变版本
+模板版本	历史记录	只改启动命令时构建号变化且镜像摘要不变，历史按新到旧排列	builds	不可变版本
 模板版本	固定版本	按历史版本启动并读取版本文件，内容及摘要匹配	builds	不可变版本
 模板版本	未知版本	指定不存在的修订，返回404	builds	不可变版本
 模板版本	版本隔离	其他工作区查询历史或回滚均返回404	builds	不可变版本
@@ -68,12 +68,12 @@
 在线构建	私有镜像	其他工作区使用该摘要创建模板返回400	template-online-live	构建、私有镜像授权
 在线构建	构建试跑	授权方启动模板并读取应用文件，内容与提交一致	template-online-live	构建、私有镜像授权
 镜像导入	来源约束	输入浮动标签或无效摘要，导入失败且不写入名称映射	template-import	@exit
-镜像导入	本地导入	从本地OCI布局导入，核对索引和应用文件内容	template-import	@exit
+镜像导入	本地导入	从本地OCI布局导入，在签名挂载中核对应用文件内容	template-import	@exit
 镜像导入	文件权限	导入设置特殊权限位的文件，清除setuid和setgid	template-import	@exit
 镜像导入	损坏层拒绝	篡改镜像层后导入失败，不登记名称	template-import	@exit
 镜像导入	完整根目录	使用rootfs模式导入，保留原始bash且无应用导入子目录	template-rootfs	@exit
 镜像导入	镜像入口	由guest执行原Entrypoint和Cmd，输出原镜像环境变量值	template-rootfs	@exit
-镜像构建	本地构建	从Dockerfile构建OCI模板，核对平台、摘要及复制文件内容	template-build	Dockerfile → OCI → 模板文件校验
+镜像构建	本地构建	从Dockerfile构建，核对平台、摘要及签名挂载中的文件内容	template-build	Dockerfile 构建与签名模板文件校验
 镜像构建	真实启动	gVisor中启动构建模板，读取带构建标识的文件	template-live	Dockerfile template inside gVisor
 镜像构建	只读根目录	启动gVisor模板，核对只读根目录和应用文件	template-gvisor	只读根目录
 镜像构建	解释器验证	guest导入ssl及sqlite3，返回Python 3.12.16	template-gvisor	只读根目录
@@ -129,7 +129,7 @@ OCI准入	越界路径	导入带路径穿越的层失败	oci-web	管理员预授
 OCI准入	层内链接	导入包含链接的层失败	oci-web	管理员预授权
 OCI准入	启动参数	制品指定镜像启动命令时拒绝导入	oci-web	管理员预授权
 OCI制品	重复发布	同一制品再次导入结果一致，不创建全局目录	oci-web	同清单工作区隔离
-OCI制品	副本隔离	普通副本中相同依赖跨版本不共用 inode	oci-web	同清单工作区隔离
+OCI制品	签名域隔离	分别授权同一清单，两个工作区的签名域和视图摘要不同	oci-web	同清单工作区隔离
 OCI制品	制品可见性	其他工作区无法列出制品，引用构建返回409	oci-web	同清单工作区隔离
 OCI制品	绕过模板	直接在创建实例请求注入制品摘要返回400	oci-web	同清单工作区隔离
 OCI制品	固定摘要	请求摘要与模板不匹配时返回409	oci-web	同清单工作区隔离
@@ -142,23 +142,23 @@ OCI生命周期	快照复用	克隆快照后执行应用，结果与原版一致
 OCI生命周期	撤销克隆权限	撤回授权后使用快照创建返回409	oci-web	构建失败保留上一版
 OCI生命周期	撤销创建权限	撤回授权后从原模板创建返回409	oci-web	构建失败保留上一版
 OCI生命周期	撤销回滚权限	撤回授权后回滚原构建返回409	oci-web	构建失败保留上一版
-OCI完整性	损坏拒绝	归档损坏且没有可用副本时创建实例返回503	oci-web	整体归档损坏时拒绝借用旧层
-OCI完整性	失败退额	启动失败后活动额度与操作前一致	oci-web	整体归档损坏时拒绝借用旧层
+OCI完整性	损坏拒绝	签名损坏时创建实例返回503，不生成旧版副本	oci-web	签名损坏拒绝创建并释放额度
+OCI完整性	失败退额	启动失败后活动额度与操作前一致	oci-web	签名损坏拒绝创建并释放额度
 OCI完整性	修复校验	修复后重新按摘要校验并执行应用	oci-web	按摘要重新创建并读取正确版本
 OCI页面	按摘要构建	在页面按清单摘要选择制品，构建成功	oci-web	浏览器按清单摘要选择
 OCI页面	制品详情	查看制品清单、只读 /app 和 /deps 摘要	oci-web	浏览器按清单摘要选择
-镜像分发	租户隔离	其他工作区读取和变更分发策略均被拒绝	image-cache	空盘新节点自动同步
-镜像分发	乐观并发	过期构建号提交全节点规则返回409	image-cache	空盘新节点自动同步
-镜像分发	副本下界	指定零副本返回400	image-cache	空盘新节点自动同步
-镜像分发	新节点同步	空盘Worker加入后自动获得应用文件，双节点均就绪	image-cache	空盘新节点自动同步
-镜像分发	重复配置	重发相同策略，已缓存文件inode保持不变	image-cache	空盘新节点自动同步
-镜像分发	副本目标	指定副本数后就绪节点数与目标一致	image-cache	空盘新节点自动同步
-镜像分发	资源计量	只预热镜像不增加实例数和资源使用量	image-cache	空盘新节点自动同步
+镜像分发	租户隔离	其他工作区读取和变更分发策略均被拒绝	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	乐观并发	过期构建号提交全节点规则返回409	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	副本下界	指定零副本返回400	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	新节点同步	空盘Worker加入后自动获得应用文件，双节点均就绪	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	重复配置	重发相同策略，已缓存文件inode保持不变	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	副本目标	指定副本数后就绪节点数与目标一致	image-cache	跨租户拒绝、新节点自动预热
+镜像分发	资源计量	只预热镜像不增加实例数和资源使用量	image-cache	跨租户拒绝、新节点自动预热
 镜像分发	调度命中	停调源节点后在目标节点启动，显示hit并可读应用内容	image-cache	源节点停调后新节点命中
-镜像分发	损坏修复	破坏缓存后启动显示pull，文件恢复原值	image-cache	源节点停调后新节点命中
+镜像分发	签名损坏	破坏已挂载的清单后创建返回503，恢复有效清单后命中本地缓存	image-cache	源节点停调后新节点命中
 镜像分发	智能保留	切换智能模式后目标节点保留一份可用缓存	image-cache	源节点停调后新节点命中
 镜像分发	使用中保护	关闭分发后运行中实例仍能读取应用文件	image-cache	源节点停调后新节点命中
-镜像分发	物理回收	释放最后使用者后核对节点缓存文件被删除	image-cache	源节点停调后新节点命中
+镜像分发	撤权拒绝	撤权后就绪数归零，重新配置和启动均返回409	image-cache	源节点停调后新节点命中
 镜像预测	预测策略	本地启用predict，返回预测模式且目标副本至少为1	catalog-rollout	社区配方
 分发版本	持久策略	两个API副本均重启后仍可读取原策略	image-version	重启保留预热策略
 分发版本	自动跟版	发布新制品，缓存就绪状态切换至新构建和新摘要	image-version	重启保留预热策略
@@ -170,9 +170,9 @@ OCI页面	制品详情	查看制品清单、只读 /app 和 /deps 摘要	oci-web
 镜像预热页面	副本预热	表单拒绝零副本，保存1后刷新仍显示1	image-web	桌面镜像预热
 镜像预热页面	智能预热	保存智能模式，刷新后回显智能策略	image-web	桌面镜像预热
 镜像预热页面	关闭预热	关闭后刷新显示关闭，实例预热规则保持为空	image-web	桌面镜像预热
-按需镜像	按需挂载	本地无OCI目录时挂载镜像，根目录为独立挂载点	lazy-image	按需挂载
-按需镜像	热文件读取	损坏冷文件块后读取热文件，内容与源文件一致	lazy-image	按需挂载
-按需镜像	冷块校验	首次读取损坏冷文件时返回读取失败	lazy-image	按需挂载
+本地镜像	只读挂载	无OCI目录和NBD映射，验签后挂载只读EROFS和模板视图	lazy-image	local gVisor 签名视图、热文件读取和冷块损坏拒绝
+本地镜像	热文件读取	损坏冷文件块后读取热文件，内容与源文件一致	lazy-image	local gVisor 签名视图、热文件读取和冷块损坏拒绝
+本地镜像	冷块校验	首次读取损坏冷文件时返回读取失败	lazy-image	local gVisor 签名视图、热文件读取和冷块损坏拒绝
 镜像供应链	远端摘要导入	从固定摘要的远端仓库导入并核对导入目录	remote-import	@exit
 镜像供应链	构建环境隔离	在独立构建中验证不可访问宿主Docker套接字和签名密钥	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
 镜像供应链	物料清单	生成SPDX清单并核对证据文件哈希	template-attest	独立镜像签名、清单核对与篡改拒绝
@@ -180,7 +180,7 @@ OCI页面	制品详情	查看制品清单、只读 /app 和 /deps 摘要	oci-web
 镜像供应链	验签拒绝	篡改已签名的构建证据后验签失败	template-attest	独立镜像签名、清单核对与篡改拒绝
 跨节点分发	对象存储引导	空盘Worker从对象存储获取基础与桌面镜像	worker-artifacts	空盘节点通过对象存储下载基础镜像和桌面镜像
 跨节点分发	清缓存恢复	清除本地自定义模板后从S3拉取并运行启动命令	compose-artifacts	自定义模板清缓存后拉取并执行启动命令
-镜像加载	整版隔离	核对按清单独立传输、同版本命中、坏对象拒绝和旧版只读兼容	incremental-image	缺失、损坏和超长对象均拒绝，升级前清单只读兼容
+镜像加载	文件复用	空盘节点首次挂载后只拉取差异包，旧版本仍可读且同版本不重复传输	incremental-image	空盘节点增量拉取、跨模板共享且各自只读
 镜像供应链	缺失构建器	构建套接字缺失时拒绝请求，不发布别名	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
 镜像供应链	签名与镜像绑定	核对签名证据首行与注入guest后的镜像摘要一致	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
 镜像供应链	构建制品执行	在隔离根目录以普通用户运行Python，确认解释器版本	template-isolated	构建、扫描、验签、篡改拒绝和 Python 执行
@@ -222,3 +222,16 @@ OCI页面	制品详情	查看制品清单、只读 /app 和 /deps 摘要	oci-web
 镜像生命周期	暂停恢复	完整暂停后验证进程内状态	distribution-acceptance	完整暂停及恢复后内存连续
 镜像生命周期	Fork	验证继承与父子写入隔离	distribution-acceptance	Fork 继承内存
 镜像生命周期	迁移	跨机迁移后原会话可用	distribution-acceptance	跨节点迁移后原会话继续执行
+镜像导入	发布权限	验签节点和未绑定工作区的私有构建均无法发布模板	template-import	@exit
+镜像迁移	两种旧布局	仅发布机可显式迁移，缺失、损坏、超长对象均拒绝且不回退到旧共享层	incremental-image	仅发布机显式迁移两种旧布局
+镜像迁移	增量上传	同域跨版本只上传差异内容包，纯配置变化仅发布清单	incremental-image	同域跨模板共享且只上传增量包
+镜像加载	无签名拒绝	移除签名后无法挂载，验签节点不持久化无签名清单	incremental-image	验签节点拒绝无签名清单
+镜像加载	离线完整性	拒绝本地缺失、截断、替换和超长内容包，修复后离线全量校验通过	incremental-image	离线校验拒绝缺包、截断、替换和超长包
+OCI迁移	旧归档	损坏归档无法迁移，完整归档不能直接挂载，迁移可重试且保留原摘要	oci-web	旧归档损坏拒绝迁移
+OCI完整性	跨工作区恢复	用另一工作区的有效签名清单替换当前清单，暂停实例恢复返回503	oci-web	同清单工作区隔离
+镜像分发	独立验签	新节点只持公钥，拒绝链接，恢复有效签名清单后预热成功	image-cache	仅持公钥的节点挂载独立签名视图
+按需镜像	首命令读取	新节点已加载基础系统，逐轮清空私有应用，E2B首命令校验文件头且只回源部分内容包	lazy-sdk	E2B 私有签名模板按需读取，首命令内容正确且只回源部分包
+镜像加载	源站损坏	源站差异包缺失、截断、篡改或超长时拒绝落盘，旧版本仍可读取	incremental-image	源站损坏包拒绝落盘
+镜像加载	离线引导	没有对象存储凭据时只凭离线签名包和公钥挂载只读镜像	worker-artifacts-offline	离线 Worker 无对象存储凭据
+镜像分发	私有缓存隔离	公开摘要跨工作区可见，私有缓存只在所属工作区命中	rust-test	db_tests::two_replicas_share_quota_and_review_once ... ok
+镜像加载	回归环境清理	卸载本轮的只读视图，释放设备映射并删除临时密钥和缓存	distribution-clean	@exit

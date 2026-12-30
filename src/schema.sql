@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS objects (
  data jsonb NOT NULL, created double precision NOT NULL, updated double precision NOT NULL,
  FOREIGN KEY(account,team) REFERENCES teams(account,id), UNIQUE(team,kind,name)
 );
--- 只有平台管理员能按工作区授权清单。节点导入完成前，租户看不到该产物。
+-- 只有平台管理员能按工作区授权清单。签名发布完成前，租户看不到该产物。
 CREATE TABLE IF NOT EXISTS oci_artifacts (
  team text NOT NULL REFERENCES teams(id) ON DELETE CASCADE, digest text NOT NULL,
- name text NOT NULL, node text, artifact jsonb, PRIMARY KEY(team,digest)
+ name text NOT NULL, artifact jsonb, PRIMARY KEY(team,digest)
 );
 -- 完整版本归属不可复用的模板 ID。失败构建仅保留日志，不进入可运行版本目录。
 CREATE TABLE IF NOT EXISTS template_versions (
@@ -212,13 +212,9 @@ CREATE TABLE IF NOT EXISTS node_identities (
  last_ms bigint NOT NULL DEFAULT 0
 );
 
--- 小型 OCI 应用层随发布入库。授权撤回后清除远端副本来源，已挂载的会话继续使用本机内容。
-CREATE TABLE IF NOT EXISTS image_blobs(
- team text NOT NULL,digest text NOT NULL,artifact jsonb NOT NULL,
- archive bytea NOT NULL CHECK(octet_length(archive)<=67108872),PRIMARY KEY(team,digest),
- FOREIGN KEY(team,digest) REFERENCES oci_artifacts(team,digest) ON DELETE CASCADE
-);
-ALTER TABLE image_blobs ADD COLUMN IF NOT EXISTS archive_sha text;
+-- 新部署不建应用归档表。升级仅保留迁移源，撤回授权不能级联删除尚未迁移验证的内容。
+ALTER TABLE IF EXISTS image_blobs ADD COLUMN IF NOT EXISTS archive_sha text;
+ALTER TABLE IF EXISTS image_blobs DROP CONSTRAINT IF EXISTS image_blobs_team_digest_fkey;
 CREATE TABLE IF NOT EXISTS image_cache_rules(
  template text PRIMARY KEY REFERENCES objects(id) ON DELETE CASCADE,
  mode text NOT NULL CHECK(mode IN ('all','replicas','smart','predict')), replicas int NOT NULL, pool text,
@@ -260,6 +256,10 @@ WITH rules AS (
  FROM image_cache_rules r JOIN objects o ON o.id=r.template
  JOIN teams t ON t.id=o.team JOIN accounts a ON a.id=o.account
  WHERE o.kind='template' AND o.data->>'status'='ready' AND t.enabled AND a.enabled AND NOT a.blocked
+ AND (o.data->>'artifactDigest' IS NULL OR EXISTS (
+   SELECT 1 FROM oci_artifacts app WHERE app.team=o.team AND app.digest=o.data->>'artifactDigest'
+   AND app.artifact=o.data->'artifact'
+ ))
 ), ranked AS (
  SELECT r.*,n.id AS node,n.instance,
  n.heartbeat>extract(epoch FROM now())::float8-15 AND n.heartbeat>=extract(epoch FROM pg_postmaster_start_time())

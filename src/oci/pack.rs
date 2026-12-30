@@ -11,7 +11,7 @@ use std::{
 };
 use walkdir::WalkDir;
 
-pub(super) fn layer(root: &Path, role: &str) -> Result<Vec<u8>> {
+fn layer(root: &Path, role: &str) -> Result<Vec<u8>> {
     let mut tar = tar::Builder::new(Vec::new());
     let mut files = 0;
     let mut remaining = LIMIT;

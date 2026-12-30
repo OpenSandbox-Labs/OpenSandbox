@@ -7,6 +7,8 @@ umask 077
 bin="$PWD/target/debug/opensandbox"
 [[ -x "$bin" && -x .cache/runsc && -s .cache/image ]] || { echo '请先构建调试版和 Guest 镜像' >&2;exit 2; }
 work="$(mktemp -d "$PWD/.cache/monitor-test.XXXXXXXXXX")"
+# 状态目录稍后会删除，已签名镜像的只读挂载沿用测试发布机目录。
+export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
 export OPENSANDBOX_STATE="$work/state" OPENSANDBOX_MON_BASE="$work" OPENSANDBOX_MON_KEEP_CACHE=1 TMPDIR="$work"
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_NODE="monitor-${work##*.}"
 export OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_ONCALL_PORT=0 OPENSANDBOX_ESCALATE_SECONDS=8

@@ -25,8 +25,8 @@ try {
       VALUES ('a',1,'i','x',${time},'{}','p'),('b',2,'i','x',${time},'{}','p');
     INSERT INTO distribution_reports VALUES('b','i','z',${time},'{}',
       '{"images":[{"scope":"t","image":"x","bytes":10,"cachedBytes":8}]}');`)
-  const order = async scope => (await db.query(query, [
-    time-15,null,'account',null,time-120,null,'team','template','build',time-120,null,'x',scope
+  const order = async (scope,app=null) => (await db.query(query, [
+    time-15,null,'account',null,time-120,null,'team','template','build',time-120,null,'x',scope,app
   ])).rows.map(r => r.id)
   assert.deepEqual(await order('t'), ['b','a'])
   assert.deepEqual(await order('other'), ['a','b'])
@@ -64,6 +64,15 @@ try {
   await report('a',{images:[{...target,hotCachedBytes:20,hotBytes:100}]})
   await report('b',{images:[{...target,hotCachedBytes:10,hotBytes:10}]})
   assert.deepEqual(await order('t'), ['b','a'])
+  // 完整副本覆盖全部热点，不能因只有 b 上报过热点样本而改变同分排序。
+  await report('a',{images:[{...target,cachedBytes:100}]})
+  await report('b',{images:[{...target,cachedBytes:100,hotCachedBytes:10,hotBytes:10}]})
+  assert.deepEqual(await order('t'), ['a','b'])
+  // 私有应用只有同一授权域的完整键才能命中，另一工作区的同名应用不能获得亲和。
+  await db.exec(`UPDATE nodes SET health='{"placement":{"privateImages":["t/application"]}}' WHERE id='b'`)
+  assert.deepEqual(await order('t','t/application'), ['b','a'])
+  assert.deepEqual(await order('other','other/application'), ['a','b'])
+  await db.exec("UPDATE nodes SET health='{}'")
   // b 的同区对端能上传，跨区或对端停传时恢复原有排序。
   await report('b',{images:[target]},{p2p:true})
   await report('a',{images:[target]},{uploads:true})

@@ -60,7 +60,7 @@ sudo bash deploy/recovery/postgres.sh restore "$archive"
 
 The dump covers one schema. Restore checks directory owner and mode 0700, checksums, namespace and session.key fingerprint. It creates a new `opensandbox_restore_*` database, resets heartbeats and prints its name. Traffic stays on the original database.
 
-Encrypt and back up keys separately. Preserve configuration, templates, work disks, volumes and complete [checkpoint chains](../incremental.md). For [signed image distribution](../distribution.md), also protect the publisher’s signing key and preserve the signed manifests, metadata, verification trees and content packs. Restoring an image cannot recover sandbox writes. Redis, external files and WAL are excluded. Use database-native backups and WAL retention for external PostgreSQL or point-in-time recovery. Coordinate writes for a consistent recovery point.
+Encrypt and back up keys separately. Preserve configuration, templates, work disks, volumes and complete [checkpoint chains](../incremental.md). For [image recovery](../distribution.md#upgrade-an-existing-pool), protect the publisher’s signing key and preserve the signed manifests, metadata, verification trees and content packs. Restoring an image cannot recover sandbox writes. Redis, external files and WAL are excluded. Use database-native backups and WAL retention for external PostgreSQL or point-in-time recovery. Coordinate writes for a consistent recovery point.
 
 In isolation verify tenant boundaries, counts, quotas, fresh leases, files and process resume. Record actual data loss and recovery duration. Before cutover fence old writers, reconcile later writes and switch all replicas together. Retain the isolated original until acceptance.
 

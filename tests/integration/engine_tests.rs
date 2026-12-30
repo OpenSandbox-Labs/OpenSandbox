@@ -22,7 +22,6 @@ impl Fixture {
             browser: false,
             exclusive: String::new(),
             trial: false,
-            pinned_image: false,
             warm: None,
             artifact: None,
             hooks: Default::default(),
@@ -69,14 +68,19 @@ impl Fixture {
 #[test]
 fn desktop_isolated_x11() -> Result<()> {
     use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
-    let Some(t) = crate::desktop::template() else {
-        return Ok(());
-    };
     let mut f = Fixture::new()?;
     let e = &f.0;
+    if !std::path::Path::new(".cache/desktop")
+        .join(&e.image)
+        .is_file()
+    {
+        eprintln!("SKIP 未构建桌面镜像");
+        return Ok(());
+    }
+    let t = crate::desktop::template();
     let sid = &f.1.id;
     f.1.cfg.desktop = true;
-    f.1.cfg.image = t["_image"].as_str().unwrap().to_owned();
+    f.1.cfg.image = crate::desktop::image_for(&e.image).expect("桌面签名视图不可用");
     f.1.cfg.start = t["startCommand"].as_str().unwrap().to_owned();
     f.1.cfg.ready = t["readyCommand"].as_str().unwrap().to_owned();
     e.start(&f.1)?;
@@ -322,10 +326,13 @@ fn live_resize_restore_and_clone() -> Result<()> {
 
 #[test]
 fn isolated_browser_uses_private_cdp() -> Result<()> {
-    let Some(template) = crate::browser::template() else {
-        return Ok(());
-    };
     let mut f = Fixture::new()?;
+    let root = crate::distribution::mounted_public_root(&f.0.image).unwrap();
+    if !root.join("opt/browser/chrome-headless-shell").is_file() {
+        eprintln!("SKIP 基础镜像未包含 Chromium");
+        return Ok(());
+    }
+    let template = crate::browser::template();
     f.1.cfg.shape.memory = 512;
     f.1.cfg.browser = true;
     f.1.cfg.template = "browser".into();

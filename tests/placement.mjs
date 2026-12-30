@@ -80,6 +80,10 @@ try {
   assert.equal(health.profile.runtime,'gvisor')
   assert.ok(health.ready && health.runnerReady && health.imageCached && health.hostKernel)
   assert.ok(health.images.includes(original.image))
+  const optional=async()=> (await tenant.ui('market')).map(t=>t.id)
+    .filter(id=>['java','go','browser','desktop'].includes(id)).sort()
+  const tools=[...health.tools,...(original.health.desktopImage?['desktop']:[])].sort()
+  assert.deepEqual(await optional(),tools)
   for(const k of ['cpu','memory','io']){
     const v=health.pressurePercent10s[k]
     assert.ok(v===null || (v>=0 && v<=100))
@@ -157,6 +161,7 @@ try {
   assert.equal((await post('/sandboxes',body,503)).metric,'active')
   await verifyNoCharge(limited)
   await update({mode:'paused',limits:original.limits})
+  assert.deepEqual(await optional(),[])
   assert.equal((await capabilities()).pools.find(p=>p.poolID===local.poolID).admission,'paused')
   assert.match((await post('/sandboxes',body,503)).message,/停止调度/)
   assert.equal(await shell(tenant,sid,'cat shared.txt'),'shared')
@@ -167,6 +172,7 @@ try {
   await post('/sandboxes/'+sid+'/connect',{},503)
   await verifyNoCharge(drained)
   await update({mode:'ready'})
+  assert.deepEqual(await optional(),tools)
   assert.equal((await pool()).admission,'ready')
   await tenant.api('/sandboxes/'+sid+'/connect',{})
   assert.equal(await shell(sibling,sid,'cat shared.txt'),'shared')

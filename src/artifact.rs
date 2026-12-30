@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 const ENDPOINT: &str = "OPENSANDBOX_ARTIFACT_ENDPOINT";
 pub fn enabled() -> bool {
-    env::var_os(ENDPOINT).is_some()
+    env::var_os(ENDPOINT).is_some_and(|v| !v.is_empty())
 }
 
 fn request(method: Method, key: &str, payload: &str) -> Result<RequestBuilder> {

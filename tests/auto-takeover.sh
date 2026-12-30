@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 [[ ${COMPOSE_PROJECT_NAME:-} == osci* && $OPENSANDBOX_ARTIFACT_ENDPOINT == http://127.0.0.1:* ]]
+export OPENSANDBOX_DISTRIBUTION_MODE=local
 tmp=$(mktemp -d "$PWD/.cache/auto-takeover.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 bash deploy/worker-pack.sh | tar -C "$tmp" -xz
@@ -27,12 +28,21 @@ JS
 )
 export OPENSANDBOX_PORT OPENSANDBOX_WORKER_PORT OPENSANDBOX_URL="http://127.0.0.1:$OPENSANDBOX_PORT"
 bin=target/debug/opensandbox
+cleanup_script=$PWD/tests/worker-clean.sh
 mkdir -p "$OPENSANDBOX_STATE/runs"
 mkdir "$OPENSANDBOX_STATE/runs/$OPENSANDBOX_NAMESPACE"
 openssl rand -hex 32 > "$tmp/shared.key"
 export OPENSANDBOX_RECOVERY_KEY_FILE="$tmp/shared.key"
 a(){ OPENSANDBOX_CHECKPOINT_INTERVAL_SECONDS=30 "$bin" "$@"; }
-b(){ (cd "$tmp"; OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT="$second" "$bin" "$@"); }
+b() (
+  cd "$tmp"
+  # 接管端只凭纳管包中的公钥从对象存储恢复，不能继承发布端的本地缓存或签名权。
+  unset OPENSANDBOX_DISTRIBUTION_SIGNING_KEY OPENSANDBOX_CONFIG_DIR
+  export OPENSANDBOX_NODE=node-b OPENSANDBOX_WORKER_PORT="$second" OPENSANDBOX_STATE="$tmp/.state"
+  export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_DIR="$tmp/.state/distribution"
+  export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$tmp/.state/distribution.pub"
+  if [[ $1 == clean ]]; then bash "$cleanup_script"; else "$bin" "$@"; fi
+)
 cleanup(){
   local ret=$?
   trap - EXIT
@@ -42,7 +52,7 @@ cleanup(){
   a worker-down || ret=1
   b worker-down || ret=1
   if [[ -f $tmp/session.json ]]; then node tests/auto-takeover.mjs cleanup "$tmp" || ret=1; fi
-  if "$bin" clean-test; then rm -rf -- "$tmp"; else ret=1; fi
+  if "$bin" clean-test && b clean; then rm -rf --one-file-system -- "$tmp"; else ret=1; fi
   exit "$ret"
 }
 trap cleanup EXIT

@@ -53,12 +53,16 @@ if [[ -d "$managed" ]]; then
     status|doctor|smoke|link|admin|ops|reviewer|viewer|other|demo|checkpoint-keys)
       while IFS='=' read -r key value; do
         case "$key" in
-          OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR) export "$key=$value" ;;
+          OPENSANDBOX_PORT|OPENSANDBOX_WORKER_PORT|OPENSANDBOX_EXPORTER_PORT|OPENSANDBOX_NODE|OPENSANDBOX_WITH_MONITOR|OPENSANDBOX_DISTRIBUTION_MODE|OPENSANDBOX_DISTRIBUTION_DIR) export "$key=$value" ;;
         esac
       done < "$managed/env"
       ;;
   esac
 fi
+# 仅在需要执行或发布模板时检查宿主依赖，故障时仍可查看状态、停止和卸载。
+case "$cmd" in
+  up|restart|start|worker-up|template-import|template-build|template-builder) bash deploy/distribution.sh init ;;
+esac
 case "$cmd" in
   doctor)
     exec bash deploy/local-doctor.sh ;;

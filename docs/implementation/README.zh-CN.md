@@ -17,7 +17,7 @@ Agent 可以在一个 API 副本上创建沙箱，再通过另一个副本操作
 
 ### 模板文件从哪里来
 
-[Worker](../../src/builds/image.rs) 按摘要准备选定的运行镜像。默认使用该镜像自己的 OCI 布局。启用 [v2 签名分发](../distribution.zh-CN.md)后，同一共享域内的两个模板即使文件名不同，也可以复用[相同的只读文件内容](distribution.zh-CN.md)。Worker 另行挂载会话的可写工作盘。命中镜像缓存可以加快启动，恢复会话仍需要该会话自己的数据。
+[Worker](../../src/builds/image.rs) 按摘要获取运行镜像，[验签并挂载](../distribution.zh-CN.md)。同一共享域内的两个模板即使文件名不同，也可以复用[相同的只读文件内容](distribution.zh-CN.md)。Worker 另行挂载会话的可写工作盘。命中镜像缓存可以加快启动，恢复会话仍需要该会话自己的数据。
 
 ## 状态归属与并发
 

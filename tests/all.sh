@@ -38,6 +38,19 @@ stage() {
   printf 'PASS %s · %s s\n' "$name" "$((SECONDS-began))" | tee -a "$report/summary"
   grep -E '^PASS |^通过 |^test result:' "$report/$name.log" || true
 }
+# 主回归只在一次性本地签名目录挂载。临时 MinIO 套件各自设置端点，不继承部署桶和密钥。
+distribution=$(mktemp -d "$PWD/.cache/regression.XXXXXXXX")
+distribution_ns=opensandbox_test_$(openssl rand -hex 6)
+unset OPENSANDBOX_ARTIFACT_ENDPOINT OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT OPENSANDBOX_REMOTE_WORKER OPENSANDBOX_DRAGONFLY_PROXY
+export OPENSANDBOX_DISTRIBUTION_MODE=local OPENSANDBOX_DISTRIBUTION_DIR="$distribution/.state/distribution"
+export OPENSANDBOX_DISTRIBUTION_SIGNING_KEY="$distribution/key" OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY="$distribution/pub"
+cleanup_distribution() {
+  OPENSANDBOX_STATE="$distribution/.state" OPENSANDBOX_NAMESPACE="$distribution_ns" OPENSANDBOX_REMOTE_WORKER=0 \
+    bash tests/worker-clean.sh || return 1
+  rm -rf --one-file-system -- "$distribution"
+}
+trap cleanup_distribution EXIT
+stage distribution-init bash deploy/distribution.sh init
 stage guest-test cargo test --locked --manifest-path guest/Cargo.toml
 stage guest-build bash deploy/build-guest.sh
 stage rootfs bash deploy/rootfs.sh
@@ -45,6 +58,12 @@ if [[ $(uname -m) = x86_64 && ${OPENSANDBOX_DESKTOP:-1} = 1 ]];then stage deskto
 stage web-install npm ci --prefix web --ignore-scripts --prefer-offline --no-audit --no-fund
 stage web-build npm run --prefix web build
 stage server cargo build --locked
+# Rust 引擎测试不启动 Worker，先走相同的公共镜像引导与验签挂载。
+base=$(<.cache/image)
+stage distribution-base target/debug/opensandbox distribution mount public "$base"
+if [[ -s .cache/desktop/$base ]]; then
+  stage distribution-desktop target/debug/opensandbox distribution mount public "$(<".cache/desktop/$base")"
+fi
 stage rust-test env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked -- --nocapture
 if [[ -x .cache/runsc-control ]]; then
   stage runsc-control env OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" cargo test --bin opensandbox --locked runsc_control_interop -- --ignored --nocapture
@@ -55,6 +74,7 @@ stage benchmarks node tests/release/benchmarks.test.mjs
 stage benchmark-docs node tests/render-benchmarks.mjs --check
 stage distribution-benchmarks node tests/distribution/report.mjs --check
 stage incremental-image node tests/incremental-image.mjs
+stage lazy-image bash tests/lazy-image.sh
 stage clients npm ci --prefix tests --ignore-scripts --prefer-offline --no-audit --no-fund
 built=1
 stage worker-mtls bash tests/worker-mtls.sh
@@ -99,8 +119,10 @@ done
 if [[ ${OPENSANDBOX_IMAGE_IMPORT:-0} == 1 ]]; then
   stage registry bash tests/accept.sh registry
   stage registry-sdk bash tests/accept.sh registry-sdk
-  stage registry-minio bash tests/registry-minio.sh
+  stage registry-minio env LAZY_SDK_TEST=0 bash tests/registry-minio.sh
 fi
+# 需要独占 NBD 端口和 dm-clone，使用本地生成的私有应用，无需外部镜像仓库。
+if [[ ${LAZY_SDK_TEST:-0} =~ ^(1|s3)$ ]]; then stage lazy-sdk bash tests/registry-minio.sh lazy-sdk; fi
 stage language bash tests/accept.sh language
 stage portal-install npm ci --prefix portal --ignore-scripts --no-audit --no-fund
 stage portal-build npm run --prefix portal build
@@ -124,6 +146,8 @@ stage isolation bash tests/isolation.sh web
 stage recovery bash tests/recovery.sh
 if [[ -d /run/systemd/system && $(cat /proc/1/comm) == systemd ]];then stage systemd bash tests/systemd.sh;fi
 stage disaster bash tests/disaster.sh
+trap - EXIT
+stage distribution-clean cleanup_distribution
 if (( ${#failures[@]} ));then
   printf '未通过 · %s · %s s · %s\n' "$revision" "$((SECONDS-start))" "${failures[*]}" | tee -a "$report/summary"
   exit 1

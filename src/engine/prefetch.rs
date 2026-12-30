@@ -28,40 +28,38 @@ impl Drop for Slot {
     }
 }
 
-#[cfg(test)]
-fn start(cache: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
-    start_at(cache.join("images").join(digest), digest)
-}
-
 pub(super) fn start_at(root: PathBuf, digest: &str) -> Option<mpsc::Sender<()>> {
-    if digest.len() != 64
-        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+    if !crate::distribution::prefetch_allowed()
         || std::env::var_os("OPENSANDBOX_IMAGE_PREFETCH").is_some_and(|v| v == "0")
     {
         return None;
     }
-    // 不同工作区可有同一镜像摘要，不能共享访问历史。
-    let profile = if root.parent()?.ends_with("roots") {
-        if !crate::distribution::prefetch_allowed() {
-            return None;
-        }
-        format!(
-            "{}/{}",
-            root.parent()?.parent()?.file_name()?.to_str()?,
-            digest
-        )
-    } else {
-        digest.to_owned()
-    };
-    let digest = profile.as_str();
+    start(&root, digest)
+}
+
+fn profile_key(root: &Path, digest: &str) -> Option<String> {
+    // 同摘要可以有多个授权域。只接受签名视图的实际挂载路径，访问历史不能跨域复用。
+    crate::distribution::check_digest(digest).ok()?;
+    let dir = root.parent()?;
+    if root.file_name()? != digest || !dir.ends_with("roots") {
+        return None;
+    }
+    let scope = dir.parent()?.file_name()?.to_str()?;
+    crate::distribution::check_scope(scope).ok()?;
+    Some(format!("{scope}/{digest}"))
+}
+
+fn start(root: &Path, digest: &str) -> Option<mpsc::Sender<()>> {
+    let digest = profile_key(root, digest)?;
+    let root = root.to_owned();
     // 同摘要实例共享内核页缓存。并发启动时只由首个实例收集或预读，其他实例不等待。
     let slot = {
         let mut active = ACTIVE.lock().unwrap();
-        if active.len() >= 4 || active.iter().any(|d| d == digest) {
+        if active.len() >= 4 || active.contains(&digest) {
             return None;
         }
-        active.push(digest.to_owned());
-        Slot(digest.to_owned())
+        active.push(digest.clone());
+        Slot(digest)
     };
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -115,7 +113,7 @@ fn run(root: File, digest: String, done: mpsc::Receiver<()>) {
     }
 }
 
-// 镜像根允许是 SquashFS/EROFS 挂载点。根以下拒绝跨挂载、软链接和魔术链接。
+// 镜像根允许是只读挂载点。根以下拒绝跨挂载、软链接和魔术链接。
 // 先用 O_PATH 固定对象，检查类型后只通过内核 fd 重新打开，避免触碰设备或 FIFO。
 fn pin(root: &File, path: &Path) -> Option<File> {
     openat2(
@@ -236,6 +234,24 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
+    fn profile_is_scoped() {
+        let image = "a".repeat(64);
+        let root = |scope: &str| Path::new("scoped").join(scope).join("roots").join(&image);
+        let private = "b".repeat(64);
+        assert_eq!(
+            profile_key(&root("public"), &image),
+            Some(format!("public/{image}"))
+        );
+        assert_eq!(
+            profile_key(&root(&private), &image),
+            Some(format!("{private}/{image}"))
+        );
+        assert!(profile_key(&root("invalid"), &image).is_none());
+        assert!(profile_key(&root("public"), &private).is_none());
+        assert!(profile_key(&Path::new("images").join(&image), &image).is_none());
+    }
+
+    #[test]
     fn bounds_and_links() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("root");
@@ -280,11 +296,11 @@ mod tests {
     fn readonly_mount() {
         let cache = PathBuf::from(std::env::var_os("PREFETCH_TEST_CACHE").unwrap());
         let digest = "a".repeat(64);
-        let dir = cache.join("images").join(&digest);
+        let dir = cache.join("scoped/public/roots").join(&digest);
         let root = File::open(&dir).unwrap();
         // 用实际进程打开热点文件，未读取的冷文件不应进入画像。
-        let done = start(&cache, &digest).unwrap();
-        assert!(start(&cache, &digest).is_none());
+        let done = start(&dir, &digest).unwrap();
+        assert!(start(&dir, &digest).is_none());
         for _ in 0..20 {
             std::thread::sleep(Duration::from_millis(10));
             let out = std::process::Command::new("cat")
@@ -305,9 +321,12 @@ mod tests {
         };
         wait();
         let profile = PROFILES.lock().unwrap().front().cloned().unwrap();
-        assert_eq!(profile, (digest.clone(), vec![PathBuf::from("bin/hot")]));
+        assert_eq!(
+            profile,
+            (format!("public/{digest}"), vec![PathBuf::from("bin/hot")])
+        );
         let watch = Watch::new(&root).unwrap();
-        let _done = start(&cache, &digest).unwrap();
+        let _done = start(&dir, &digest).unwrap();
         wait();
         assert_eq!(watch.collect(), profile.1);
         assert_eq!(advise(&root, &profile.1), 5);

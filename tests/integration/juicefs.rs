@@ -19,7 +19,7 @@ fn juicefs_cow() {
     let cp = Checkpoint {
         origin: "probe",
         generation: 1,
-        image: "test",
+        image: &engine.image,
     };
     let source = root.join("source");
     let target = root.join("clone");
