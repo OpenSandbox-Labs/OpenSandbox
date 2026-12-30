@@ -10,6 +10,8 @@ work="$(mktemp -d "$PWD/.cache/monitor-test.XXXXXXXXXX")"
 # 状态目录稍后会删除，已签名镜像的只读挂载沿用测试发布机目录。
 export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
 export OPENSANDBOX_STATE="$work/state" OPENSANDBOX_MON_BASE="$work" OPENSANDBOX_MON_KEEP_CACHE=1 TMPDIR="$work"
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+unset OPENSANDBOX_JUICEFS_ROOT
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_NODE="monitor-${work##*.}"
 export OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_ONCALL_PORT=0 OPENSANDBOX_ESCALATE_SECONDS=8
 unset OPENSANDBOX_DATABASE_URL OPENSANDBOX_REDIS_URL OPENSANDBOX_POOL_ID OPENSANDBOX_OTLP_PORT OPENSANDBOX_TEST_SMTP
@@ -44,6 +46,7 @@ cleanup() {
     # 复用节点的清理校验，检查运行实例、执行锁和未释放的挂载点，再删除临时文件。
     "$bin" clean-test >>"$work/stop.log" 2>&1 || failed=1
   fi
+  bash deploy/volumes.sh unmount >>"$work/stop.log" 2>&1 || failed=1
   if [[ -f "$work/composed" ]];then
     "${compose[@]}" down -v --timeout 8 >>"$work/stop.log" 2>&1 || failed=1
     for kind in container volume network;do
@@ -54,7 +57,7 @@ cleanup() {
     done
   fi
   if [[ "$failed" == 0 ]];then
-    rm -rf -- "$work"
+    rm -rf --one-file-system -- "$work"
     echo 'PASS 已回收临时监控、服务、容器、卷和网络'
   else
     echo "回收失败，请检查本次隔离目录 $work" >&2
@@ -64,6 +67,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+bash deploy/volumes.sh xfs
 
 # 内核同时分配不重复的回环端口。各进程仍须成功独占监听，失败时清理本项目并退出。
 ports=$(node --input-type=module <<'JS'

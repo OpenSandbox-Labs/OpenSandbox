@@ -12,13 +12,19 @@ pub struct Point {
     pub hashes: V,
     pub size: u64,
     pub shape: V,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_digest: Option<String>,
 }
 
 impl Session {
+    fn mount_digest(&self) -> Option<String> {
+        // 检查点不保存卷数据。热挂载变化后旧内存可能仍持有原文件句柄，禁止用另一组卷恢复。
+        (!self.cfg.mounts.is_empty()).then(|| digest(json!(self.cfg.mounts).to_string()))
+    }
     pub fn portable(&self) -> bool {
         crate::builds::image::remote()
             && self.cfg.pool.is_some()
-            && self.cfg.mounts.is_empty()
+            && self.cfg.mounts.iter().all(|m| m.shared)
             && self.cfg.source.is_none()
             && !self.cfg.exclusive.starts_with("subtask:")
             && self.cfg.artifact.is_none()
@@ -46,7 +52,10 @@ impl Session {
             .rev()
             .find(|p| p.at <= at)
             .ok_or_else(|| Fault::conflict("该时间之前没有保留的检查点"))?;
-        if p.shape != self.cfg.shape.value() || !self.portable() {
+        if p.shape != self.cfg.shape.value()
+            || p.mount_digest != self.mount_digest()
+            || !self.portable()
+        {
             return Err(Fault::conflict("检查点与当前规格或挂载不兼容"));
         }
         // 清单认证绑定旧代次。恢复成功后越过原最高代，避免旧令牌或缓存再次命中。
@@ -93,6 +102,7 @@ impl Worker {
             hashes: s.checkpoint_hashes.clone(),
             size: s.size,
             shape: s.cfg.shape.value(),
+            mount_digest: s.mount_digest(),
         });
         // 被淘汰的代次通过原有可重试清理字段回收。成功恢复前保留当前检查点。
         if s.points.len() > 3 {

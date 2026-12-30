@@ -658,5 +658,10 @@
   "应用制品未授权、签名视图缺失或校验失败": "The application artifact is unauthorized, missing or failed verification.",
   "应用制品清单摘要不一致": "The application artifact manifest digest does not match.",
   "签名应用制品缺失或校验失败": "The signed application artifact is missing or failed verification.",
-  "签名应用制品缺失或校验失败，请由发布机导入或迁移": "The signed application artifact is missing or failed verification. Import or migrate it on the publishing host."
+  "签名应用制品缺失或校验失败，请由发布机导入或迁移": "The signed application artifact is missing or failed verification. Import or migrate it on the publishing host.",
+  "指定资源池没有可用的 JuiceFS 执行节点": "No JuiceFS workers are available in the selected pool.",
+  "readOnly 和 shareable 必须为布尔值": "readOnly and shareable must be booleans.",
+  "工作目录卷只能在新建实例时指定": "Select a workspace volume only when creating a sandbox.",
+  "已有工作目录卷，不能同时指定 keepWorkspace": "Do not specify keepWorkspace with an existing workspace volume.",
+  "模板的卷写权限已失效": "The template no longer has write access to the volume."
 }

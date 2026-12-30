@@ -11,6 +11,12 @@ for name in pg-user redis-token session.key worker.key artifact-access artifact-
   test -s "$OPENSANDBOX_STATE/$name.tmp"
   mv "$OPENSANDBOX_STATE/$name.tmp" "$OPENSANDBOX_STATE/$name"
 done
+# 控制面和 exporter 不挂载卷密码。仅由受信的宿主安装进程提取元数据登录凭据。
+docker compose exec -T pg cat /run/secrets/juicefs-pg </dev/null > "$OPENSANDBOX_STATE/juicefs-pg.tmp"
+grep -Eq '^[0-9a-f]{64}$' "$OPENSANDBOX_STATE/juicefs-pg.tmp"
+mv "$OPENSANDBOX_STATE/juicefs-pg.tmp" "$OPENSANDBOX_STATE/juicefs-pg"
+export OPENSANDBOX_XFS_ROOT=${OPENSANDBOX_XFS_ROOT:-$OPENSANDBOX_STATE/xfs}
+export OPENSANDBOX_JUICEFS_ROOT=${OPENSANDBOX_JUICEFS_ROOT:-$OPENSANDBOX_STATE/juicefs}
 for port in PORT PG_PORT REDIS_PORT WORKER_PORT ARTIFACT_ENDPOINT ARTIFACT_BUCKET; do
   value=$(api printenv "OPENSANDBOX_$port")
   export "OPENSANDBOX_$port=$value"
@@ -22,4 +28,5 @@ else
   ./opensandbox build
 fi
 bash deploy/distribution.sh init
+bash deploy/volumes.sh mount
 exec target/debug/opensandbox worker

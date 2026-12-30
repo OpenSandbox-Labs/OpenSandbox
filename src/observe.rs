@@ -25,7 +25,7 @@ pub async fn sample(
             let sid = s.id.clone();
             let stats = w
                 .io(move |e| {
-                    let usage = crate::disk::usage(&sid, &e.work(&sid))?;
+                    let usage = crate::disk::usage(&sid, &e.active_work(&sid)?)?;
                     let private = crate::disk::reclaim::private_bytes(&sid);
                     let sharing = crate::builds::seed::sample(&sid).ok();
                     Ok((usage, private, sharing))

@@ -44,6 +44,7 @@ services:
       - ./deploy/monitor:/templates:ro
       - state:/state
       - artifact-config:/keys
+      - juicefs-config:/juicefs
       - postgres-config:/pg
       - redis-config:/redis
       - grafana-config:/grafana
@@ -101,6 +102,39 @@ services:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, opensandbox]
       interval: 3s
       retries: 30
+  # 不能仅依赖 PostgreSQL 首次建库钩子，升级已有数据目录时不会再触发它。
+  init-juicefs-db:
+    image: *postgres
+    network_mode: host
+    depends_on:
+      pg: {condition: service_healthy}
+    entrypoint: [sh, /init-pg.sh, juicefs]
+    environment:
+      PGHOST: 127.0.0.1
+      PGPORT: ${OPENSANDBOX_PG_PORT:-15432}
+      PGCONNECT_TIMEOUT: 5
+      PGUSER: postgres
+      PGDATABASE: postgres
+    volumes:
+      - ./deploy/init-pg.sh:/init-pg.sh:ro
+      - postgres-config:/run/secrets:ro
+  init-juicefs:
+    image: ${OPENSANDBOX_IMAGE:-opensandbox:local}
+    pull_policy: never
+    network_mode: host
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      init-juicefs-db: {condition: service_completed_successfully}
+      init-artifacts: {condition: service_completed_successfully}
+    entrypoint: [sh, /juicefs.sh]
+    environment:
+      PGPORT: ${OPENSANDBOX_PG_PORT:-15432}
+      BUCKET_URL: http://127.0.0.1:${OPENSANDBOX_ARTIFACT_PORT:-19000}/opensandbox-juicefs
+    volumes:
+      - ./deploy/compose/juicefs.sh:/juicefs.sh:ro
+      - juicefs-config:/juicefs
   redis:
     image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
     restart: unless-stopped
@@ -119,7 +153,7 @@ services:
     <<: *app
     volumes: [state:/state]
     depends_on:
-      init-artifacts: {condition: service_completed_successfully}
+      init-juicefs: {condition: service_completed_successfully}
       pg: {condition: service_healthy}
       redis: {condition: service_healthy}
     healthcheck:
@@ -170,6 +204,7 @@ services:
 volumes:
   state:
   artifact-config:
+  juicefs-config:
   artifact-data:
   postgres-config:
   redis-config:

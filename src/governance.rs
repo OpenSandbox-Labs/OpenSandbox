@@ -117,6 +117,10 @@ impl Worker {
             step = "workspace";
         }
         if step == "workspace" {
+            // 停止写入之后再保留工作目录，确认卷可用之前不能删除唯一的恢复点。
+            if s.cfg.keep_workspace {
+                self.retain_workspace(s).await?;
+            }
             self.collect_checkpoint(s).await?;
             let sid = s.id.clone();
             let prefix = crate::checkpoint::remote::prefix(s);

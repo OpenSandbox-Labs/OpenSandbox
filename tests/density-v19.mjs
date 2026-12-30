@@ -3,7 +3,7 @@ import { Sandbox } from '@e2b/code-interpreter'
 import { existsSync, readFileSync, statfsSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { arch, availableParallelism, cpus, release, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { assert, client, save, sleep, until } from './runtime.mjs'
+import { assert, client, save, sleep, until, workPath } from './runtime.mjs'
 
 const env=process.env, MiB=1048576, nodeId=env.OPENSANDBOX_NODE || 'node-local'
 assert.match(env.OPENSANDBOX_NAMESPACE || '',/^opensandbox_test_[a-f0-9]{12}$/)
@@ -194,6 +194,7 @@ async function launch(slot) {
   assert.match(id,/^rl-[a-f0-9]+$/)
   slot.group='/sys/fs/cgroup/'+id
   slot.dir=join(root,id)
+  slot.work=workPath(id)
   if(r.kind==='browser') {
     r.stage='chromium'
     slot.browser=()=>user.api('/sandboxes/'+id+'/browser')
@@ -216,7 +217,7 @@ async function launch(slot) {
 function sample(slot) {
   const path=slot.group
   const events=read(path+'/memory.events')
-  const fs=statfsSync(slot.dir+'/work')
+  const fs=statfsSync(slot.work)
   return {ticks:slot.ticks,gapMs:elapsed(slot.last),exited:!!slot.exited,
     memoryBytes:Number(read(path+'/memory.current')),workBytes:(fs.blocks-fs.bfree)*fs.bsize,
     oom:Number(events.match(/^oom (\d+)$/m)[1]),oomKill:Number(events.match(/^oom_kill (\d+)$/m)[1])}
@@ -320,7 +321,7 @@ async function run(workload,count) {
     try {
       await until(async()=>{
         level.quotaAfter=await quota()
-        return slots.every(s=>!s.group || (!existsSync(s.group) && !existsSync(s.dir))) &&
+        return slots.every(s=>!s.group || (!existsSync(s.group) && !existsSync(s.dir) && !existsSync(s.work))) &&
           JSON.stringify(level.quotaBefore)===JSON.stringify(level.quotaAfter)
       },'回收',60)
       level.cleaned=slots.every(s=>!s.row.killFailure)

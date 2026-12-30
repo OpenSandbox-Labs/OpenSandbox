@@ -11,6 +11,7 @@ case ${1:-online} in
 esac
 # 与发布机同宿主，用独立的本地分发目录验证完整签名包，不占用 NBD。
 export OPENSANDBOX_DISTRIBUTION_MODE=local
+unset OPENSANDBOX_JUICEFS_ROOT
 cleanup_script=$PWD/tests/worker-clean.sh
 tmp=$(mktemp -d "$PWD/.cache/empty-worker.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
@@ -38,16 +39,19 @@ fi
 export OPENSANDBOX_STATE=$tmp/.state OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
 export OPENSANDBOX_WORKER_PORT=43157 OPENSANDBOX_NODE=node-empty
 unset OPENSANDBOX_DISTRIBUTION_SIGNING_KEY OPENSANDBOX_CONFIG_DIR
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
 export OPENSANDBOX_REMOTE_WORKER=1 OPENSANDBOX_DISTRIBUTION_DIR=$tmp/.state/distribution
 export OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$tmp/.state/distribution.pub
 bin=$tmp/target/debug/opensandbox
 cleanup() {
   "$bin" worker-down
   "$bin" clean-test
+  bash deploy/volumes.sh unmount
   bash "$cleanup_script"
   rm -rf --one-file-system -- "$tmp"
 }
 trap cleanup EXIT
+bash deploy/volumes.sh xfs
 "$bin" worker-up
 check_image() {
   local dir=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public image=$1 pack device manifest

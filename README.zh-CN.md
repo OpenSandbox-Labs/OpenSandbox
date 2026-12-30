@@ -26,7 +26,7 @@
 - **并行分支**。通过 E2B `fork()` 从同一个执行点派生多个独立沙箱，按分支处理错误并查询来源。[复现启动与克隆测试](docs/benchmarks.zh-CN.md)。
 - **模板内存共享**。同节点的沙箱和分支可映射同一份只读数据，局部修改使用私有窗口。[Python 示例与内存实测](docs/benchmarks.zh-CN.md#同节点的模板内存共享)。
 - **环境复用**。[用 Dockerfile 构建模板](docs/template-builds.zh-CN.md)、[导入 Docker 镜像](docs/docker-images.zh-CN.md)或提供 [OCI 布局](docs/templates.zh-CN.md#直接导入)。导入默认开启。工作区策略允许时，工作区所有者或持有完整工作区权限 API 密钥的客户端可以导入兼容镜像。平台将标签固定到镜像摘要，执行配置的初始化命令，通过就绪检查后再发布模板。
-- **[持久卷](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/volumes.html)**。每个沙箱有独立工作盘。要在删除实例后保留文件，请把文件写入挂载卷。镜像共享不处理这两类写入。
+- **[存储卷](docs/volumes.zh-CN.md) · 主干未发布**。释放沙箱时可保留 `/home/user`，也可直接挂载已有卷。单节点用本地 XFS，同池跨节点用共享 JuiceFS。
 - **会话弹性**。Worker 在设定范围内调整 CPU 和内存。短暂等待时冻结进程，长时间暂停时将内存和工作盘写入加密检查点。
 - **内存压力保护**。按节点池设置 CPU、内存和磁盘超卖上限。节点内存吃紧时，[自动迁移空闲沙箱](docs/pressure-management.zh-CN.md)到兼容节点。迁移通过检查点和恢复保留沙箱 ID、进程状态和工作盘，执行会短暂停顿。
 - **网络与凭证**。[出站代理](docs/networking.zh-CN.md)仅向匹配规则的 HTTP(S) 请求注入凭证，智能体代码无需读取密钥即可调用 API。
@@ -90,7 +90,7 @@ unset E2B_API_KEY
 
 <img src="docs/diagrams/overview.zh-CN.svg" alt="OpenSandbox 运行时架构" width="900">
 
-Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，每个沙箱拥有只读根文件系统和独立工作区。主干用 ComposeFS 将路径映射到 EROFS 内容包，读取时由 dm-verity 校验数据块。默认工作盘使用 tmpfs，删除沙箱前请导出重要文件。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
+Rust 管控服务将会话调度到 Worker。Worker 通过 gVisor 隔离沙箱，沙箱挂载只读根文件系统，默认使用私有工作盘。主干用 ComposeFS 将路径映射到 EROFS 内容包，读取时由 dm-verity 校验数据块。默认私有卷随沙箱释放。同池其他符合条件的 Worker 需要能访问检查点和恢复密钥，才能接管会话。
 
 ## 启动性能
 

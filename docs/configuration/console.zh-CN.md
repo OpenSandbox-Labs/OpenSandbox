@@ -13,7 +13,7 @@
 | [配置模板](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/template.html) | 沙箱模板 → 创建模板，或 … → 修改模板 | 设置基础环境、规格、启动命令、就绪检查和挂载卷。保存并构建后确认版本就绪。已有实例不变。模板含环境变量时需所有者操作。 |
 | 设置新实例规格 | 沙箱实例 → 创建沙箱 | 按模板预填规格，`base` 为 1 核、256 MiB 内存、64 MiB 工作盘。CPU 可按 0.25 核调整。资源池默认自动选择，创建后在实例详情核对。 |
 | [调整已有实例](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/resize.html) | 沙箱实例 → … → 调整规格 | 固定规格实例缩容先看「可缩下界」，调整后看「实际生效」。已暂停的实例在恢复后核对。 |
-| [设置暂停和唤醒](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/pause.html) | 创建沙箱，或沙箱实例 → … → 实例设置 | 控制台预填运行 1800 秒、空闲 60 秒、暂停保留 86400 秒。默认自动暂停和唤醒。已有实例可改空闲时长和开关。关闭自动暂停后，到期会释放实例和工作盘。 |
+| [设置暂停和唤醒](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/pause.html) | 创建沙箱，或沙箱实例 → … → 实例设置 | 控制台预填运行 1800 秒、空闲 60 秒、暂停保留 86400 秒。默认自动暂停和唤醒。已有实例可改空闲时长和开关。关闭自动暂停后，到期会释放实例和默认私有卷。 |
 | 配置[出网和凭证注入](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/headers.html) | 网络管理 → 创建沙箱 → 出网与凭证注入 | 默认关闭出网。先允许目标，再为可信目标（如 `api.example.com:443`）添加请求头。该目标所有路径都会注入。请求后查「网络管理 → 出站审计」。运行中用 [SDK 更新规则](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/update-network.html)。 |
 | [预览服务](https://opensandbox-labs.github.io/OpenSandbox/docs/zh/manual/preview.html) | 沙箱实例 → … → 实例设置 → 允许预览的端口 | 填服务监听端口，在「工具 → 端口预览」验证。留空关闭预览。访问仍需授权。 |
 | 设置工作区告警 | 监控告警 → 告警规则 → 新建告警规则 | 表单预填内存使用率 ≥ 85%。可改为 CPU、磁盘或请求指标。触发后查「告警历史」。 |

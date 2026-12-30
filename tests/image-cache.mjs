@@ -23,9 +23,11 @@ const command=(...args)=>execFileSync(bin,args,{encoding:'utf8',timeout:120000})
 const sourceCache=env.OPENSANDBOX_DISTRIBUTION_DIR||join(state,'distribution')
 const targetCache=join(tmp,'distribution')
 const workerEnv={...env,OPENSANDBOX_STATE:tmp,OPENSANDBOX_CONFIG_DIR:tmp,OPENSANDBOX_NODE:target,
+  OPENSANDBOX_XFS_ROOT:join(tmp,'xfs'),
   OPENSANDBOX_REMOTE_WORKER:'1',OPENSANDBOX_DISTRIBUTION_MODE:'local',OPENSANDBOX_DISTRIBUTION_DIR:targetCache,
   OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY:env.OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY||'/etc/opensandbox/distribution.pub'}
 delete workerEnv.OPENSANDBOX_DISTRIBUTION_SIGNING_KEY
+delete workerEnv.OPENSANDBOX_JUICEFS_ROOT
 function install(scope,image){
   const manifest=JSON.parse(command('distribution','verify',scope,image).split('\n').at(-1))
   assert.equal(manifest.image,image)
@@ -134,6 +136,7 @@ try{
     if(r.imageDigest!==base)install(scope,r.imageDigest)
     install(scope,image)
   }
+  execFileSync('bash',['deploy/volumes.sh','xfs'],{env:workerEnv,stdio:'inherit'})
   worker=spawn(bin,['worker'],{env:{...workerEnv,OPENSANDBOX_WORKER_PORT:String(port),OPENSANDBOX_POOL_ID:original.pool},stdio:'inherit'})
   await until(async()=>{
     assert.equal(worker.exitCode,null,'第二个 Worker 提前退出')
@@ -277,6 +280,7 @@ try{
     proxy?.close()
     await Promise.all([tenant,other,admin].map(t=>t.logout()))
     // 只清理本轮独占的第二个 Worker。挂载尚在时不能递归删除它的缓存目录。
+    execFileSync('bash',['deploy/volumes.sh','unmount'],{env:workerEnv,stdio:'inherit'})
     if(worker&&existsSync(targetCache))execFileSync('bash',['tests/worker-clean.sh'],{env:workerEnv,stdio:'inherit'})
     rmSync(tmp,{recursive:true,force:true})
   }

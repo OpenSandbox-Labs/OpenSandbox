@@ -5,6 +5,7 @@ import { ConnectionGuide, keyState } from "./connect"
 import { useApp, useData, useListState, query, api, serviceError, date, now, fmt, mb, bytes, contains, line, section, desc, Refresh, Header, Btn, Link, Menu, Table, Text, Toggle, Select, Tabs, Search, Data, Status, Editor, CopyText, Modal, Facts, Secret, useRemove, ErrorLine, Empty } from "./ui"
 import { Addons, Shape, PoolField, useCreate, shape, spec, extras, ports } from "./instances"
 import { keyPolicy, scopeFields, ScopeForm, ScopeLabel } from "./keyscope"
+import { volumeTypes } from "./session-actions"
 import { VolumeFields } from "./resize"
 
 const named = {required:true,maxLength:48,pattern:"[A-Za-z_][A-Za-z0-9_\\-]{0,47}",title:"以字母或下划线开头，可包含数字、短横线"}
@@ -549,12 +550,18 @@ export function Volumes(){
   const [q,search]=useListState("q")
   const remove=useRemove()
   const edit=r=>open(close=><Editor {...{close}} title={r?"调整存储卷容量":"创建存储卷"}
-    initial={r||{sizeMB:128,poolID:"",readOnly:false}} confirm={r?"调整容量":"创建存储卷"}
+    initial={r||{sizeMB:128,poolID:"",type:"local",shareable:true,readOnly:false}} confirm={r?"调整容量":"创建存储卷"}
     save={v=>r?api("volumes/"+r.id,{sizeMB:+v.sizeMB,expectedSizeMB:r.sizeMB},"PATCH"):api("volumes",{...v,sizeMB:+v.sizeMB})}>
     {(v,f)=><>
-      {r?<Facts entries={{存储卷:r.name,当前容量:mb(r.sizeMB),挂载实例:r.instances}}/>:<><Text label="卷名称" {...named} {...f("name")}/><PoolField f={f}/></>}
+      {r?<Facts entries={{存储卷:r.name,卷类型:volumeTypes[r.type||"local"],当前容量:mb(r.sizeMB),挂载实例:r.instances}}/>:<><Text label="卷名称" {...named} {...f("name")}/><div className={section}>
+        <Select label="卷类型" options={volumeTypes} {...f("type")}/>
+        <PoolField f={f}/>
+      </div></>}
       {r?<VolumeFields row={r} values={v} fields={f}/>:<Text label="容量（MiB）" type="number" required min="16" max="8192" {...f("sizeMB")}/>}
-      {!r&&<Toggle {...f("readOnly")}>仅允许只读挂载</Toggle>}
+      {!r&&<div className={section}>
+        <Toggle {...f("shareable")}>允许多沙箱同时挂载</Toggle>
+        <Toggle {...f("readOnly")}>仅允许只读挂载</Toggle>
+      </div>}
     </>}
   </Editor>)
   return <>
@@ -562,7 +569,7 @@ export function Volumes(){
     <Search value={q} onChange={search}/>
     <Data source={source}>{list=><Table remember="volumes" rows={list.filter(r=>contains(q,r.id,r.name))} fixedLast empty="暂无存储卷" columns={[
       ["名称 / ID",resource,r=>r.name],["状态",r=>r.mountBlocked?<Status value="blocked">挂载已停用</Status>:view(r)],
-      ["容量",r=>mb(r.sizeMB),r=>r.sizeMB],["权限",r=>r.readOnly?"只读":"读写"],
+      ["卷类型",r=>volumeTypes[r.type||"local"]],["容量",r=>mb(r.sizeMB),r=>r.sizeMB],["并发挂载",r=>r.shareable===false?"独占":"允许"],["权限",r=>r.readOnly?"只读":"读写"],
       ["资源池",r=>me.pools.find(p=>p.id===r.pool)?.name||r.pool],["挂载实例","instances",r=>r.instances],
       ["创建时间",r=>date(r.createdAt),r=>r.createdAt],
       ["操作",r=>controls(r,<><Link onClick={()=>edit(r)}>调整容量</Link>

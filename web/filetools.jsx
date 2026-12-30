@@ -6,7 +6,7 @@ const base=sid=>"/sandboxes/"+sid
 
 export function fileRoots(row,dir) {
   // 运行中追加的卷位于 /mnt/live/ 下，目录层数与创建时挂载的卷不同。上一级止于实际挂载点。
-  const roots=["/home/user",...(row.volumeMounts||[]).map(m=>m.path)]
+  const roots=[...new Set(["/home/user",...(row.volumeMounts||[]).map(m=>m.path)])]
   const root=roots.filter(p=>dir===p||dir.startsWith(p+"/")).sort((a,b)=>b.length-a.length)[0]
   return {roots,root:root||dir}
 }

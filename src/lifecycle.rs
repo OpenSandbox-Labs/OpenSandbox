@@ -39,7 +39,10 @@ impl Worker {
         ) {
             return self.storage_job(j).await;
         }
-        let _foreground = crate::distribution::foreground(&j.op);
+        // 仅由已签名的内部任务区分批量 Fork，普通快照请求体不能设置这个标记。
+        let batch_fork = j.op == "batch_fork";
+        let op = if batch_fork { "snapshot" } else { &j.op };
+        let _foreground = crate::distribution::foreground(op);
         let queued = Instant::now();
         // 显式执行预算也覆盖排队。只取消尚未取锁的等待者，不能中止已投递的动作或锁内恢复。
         let lock = self.guard(&j.sid).lock();
@@ -145,12 +148,7 @@ impl Worker {
             return Err(Fault::conflict("临时构建实例不能操作"));
         }
         // 观察和已签发的交付请求不具备唤醒权限，另存快照也不能隐式解冻原进程。
-        if s.light_sleep
-            && matches!(
-                j.op.as_str(),
-                "observe" | "commit_upload" | "s3_import" | "snapshot"
-            )
-        {
+        if s.light_sleep && matches!(op, "observe" | "commit_upload" | "s3_import" | "snapshot") {
             return Err(Fault::conflict("实例处于浅休眠，请先唤醒"));
         }
         // SDK 流的轮询与超时清理是观察动作，不能唤醒实例、续租或统计成用户调用。
@@ -205,7 +203,7 @@ impl Worker {
         {
             crate::filetools::check_link(&self.st, &s, link).await?;
         }
-        match j.op.as_str() {
+        match op {
             "start" => self.start(&mut s, rid, queue_ms).await?,
             "pause" if args["mode"] == "light" => {
                 if args.get("memory").is_some() || args.get("keepMemory").is_some() {
@@ -230,7 +228,7 @@ impl Worker {
                 let sid = s.id.clone();
                 return self.io(move |_| crate::builds::seed::sample(&sid)).await;
             }
-            "snapshot" => return self.capture(&mut s, args, rid).await,
+            "snapshot" => return self.capture(&mut s, args, rid, batch_fork).await,
             "renew" => {
                 if s.state != "running" {
                     return Err(Fault::conflict("只能给运行中的实例续期"));
@@ -400,8 +398,13 @@ impl Worker {
                     image: &copy.cfg.image,
                 };
                 let work = e.work(&copy.id);
-                disk::mount(&work, copy.cfg.shape.disk)?;
-                return e.restore_state(&copy, batch.load(&point, &work)?);
+                disk::xfs::create(&work, copy.cfg.shape.disk)?;
+                let state = if obj["_batchFork"] == true {
+                    batch.load_fork(&point, &work)?
+                } else {
+                    batch.load(&point, &work)?
+                };
+                return e.restore_state(&copy, state);
             }
             e.restore_named(
                 &copy,

@@ -1949,6 +1949,26 @@
           "diskSizeMB": {
             "type": "integer"
           },
+          "poolID": { "type": "string" },
+          "keepWorkspace": {
+            "type": "boolean",
+            "default": false,
+            "description": "Main branch, unreleased. Retain the generated private volume on release. Omit when mounting an existing volume at /home/user."
+          },
+          "volumeMounts": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "description": "Volume ID or name in this workspace." },
+                "path": { "type": "string", "description": "A direct child of /mnt other than /mnt/live. Main also supports a whole writable volume at /home/user alongside data volumes." },
+                "readOnly": { "type": "boolean" },
+                "subPath": { "type": "string", "description": "Existing relative directory for a data mount." }
+              },
+              "required": ["name", "path"]
+            }
+          },
           "visibility": {
             "type": "string",
             "enum": [
@@ -2074,6 +2094,7 @@
           "readOnly": {
             "type": "boolean"
           },
+          "subPath": { "type": "string" },
           "action": {
             "type": "string",
             "enum": [

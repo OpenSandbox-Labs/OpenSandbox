@@ -21,6 +21,9 @@ suffix=$(openssl rand -hex 6)
 # 状态目录稍后会删除，已签名镜像的只读挂载沿用测试发布机目录。
 export OPENSANDBOX_DISTRIBUTION_DIR="${OPENSANDBOX_DISTRIBUTION_DIR:-${OPENSANDBOX_STATE:-$PWD/.state}/distribution}"
 export OPENSANDBOX_STATE="$base/source" OPENSANDBOX_NAMESPACE="opensandbox_test_$suffix"
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+export OPENSANDBOX_XFS_SIZE_GIB=2
+unset OPENSANDBOX_JUICEFS_ROOT
 mkdir -m 700 "$OPENSANDBOX_STATE" "$OPENSANDBOX_STATE/runs"
 echo "opensandbox-dr-$suffix" > "$OPENSANDBOX_STATE/project"
 source deploy/recovery/compose.sh
@@ -83,6 +86,12 @@ cleanup() {
     shutdown_opensandbox
   fi
   if [[ -n $mounted ]]; then own_mount; umount "$disk"; fi
+  # 新旧节点使用各自的项目配额盘。还原验收不能借用源节点留下的工作目录。
+  for state in "$src" "$base/restore"; do
+    if [[ -d $state ]]; then
+      OPENSANDBOX_STATE=$state OPENSANDBOX_XFS_ROOT=$state/xfs bash deploy/volumes.sh unmount
+    fi
+  done
   export OPENSANDBOX_STATE=$src
   if [[ -n $created ]]; then
     [[ -n $pg ]] || pg=$(owned_service pg)
@@ -98,6 +107,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+bash deploy/volumes.sh xfs
 for secret in pg-root pg-user redis-token worker.key admin.key session.key demo.key other.key; do
   openssl rand -hex 32 > "$src/$secret"
 done
@@ -135,7 +145,7 @@ check inflight &
 task=$!
 sid=$(jq -er '.sid' "$base/proof")
 [[ $sid =~ ^[a-zA-Z0-9_-]+$ ]]
-journal=$src/$node_dir/$sid/work/journal
+journal=$OPENSANDBOX_XFS_ROOT/$OPENSANDBOX_NAMESPACE/$OPENSANDBOX_NODE/work/$sid/journal
 for _ in {1..200}; do [[ -s $journal ]] && break; sleep .03; done
 [[ $(<"$journal") == started ]]
 stop_db pg
@@ -157,9 +167,12 @@ shutdown_opensandbox
 backup=$base/backup
 mkdir "$backup"
 bash deploy/recovery/postgres.sh backup "$backup/postgres"
-# 节点正常停止后持久卷才已完整刷盘。只从离线备份恢复，不读取旧的运行目录。
+# 卷登记同时绑定项目号和 inode。停机后备份整个稀疏盘，逐文件复制会破坏归属记录。
+bash deploy/volumes.sh unmount
+cp --sparse=always --reflink=auto "$src"/xfs.{img,uuid} "$backup/"
+bash deploy/volumes.sh xfs
 mkdir -p "$backup/node/$sid"
-rsync -a --one-file-system "$src/$node_dir/identity" "$src/$node_dir/volumes" "$backup/node/"
+rsync -a --one-file-system "$src/$node_dir/identity" "$backup/node/"
 rsync -a --one-file-system "$src/$node_dir/$sid/snapshot" "$backup/node/$sid/"
 install -m 0600 "$src/session.key" "$base/escrow.key"
 install -m 0600 "$src/runs/$OPENSANDBOX_NAMESPACE/checkpoint-keys/$OPENSANDBOX_NODE.json" "$base/escrow-checkpoint.json"
@@ -168,6 +181,8 @@ opensandbox worker-up
 opensandbox api-up
 check after
 shutdown_opensandbox
+# 还原盘沿用原 UUID，同一时刻只能挂载一份。
+bash deploy/volumes.sh unmount
 own_mount
 umount "$disk"
 mounted=
@@ -186,6 +201,7 @@ stop_db redis
 start_db redis
 dst=$base/restore
 mkdir -m 700 -p "$dst/$node_dir"
+cp --sparse=always --reflink=auto "$backup"/xfs.{img,uuid} "$dst/"
 rsync -a "$backup/node/" "$dst/$node_dir/"
 install -m 0600 "$base/escrow.key" "$dst/session.key"
 mkdir -m 0700 "$dst/runs/$OPENSANDBOX_NAMESPACE/checkpoint-keys"
@@ -194,6 +210,8 @@ for secret in redis-token admin.key demo.key other.key worker.key; do
   install -m 0600 "$src/$secret" "$dst/$secret"
 done
 export OPENSANDBOX_STATE=$dst OPENSANDBOX_DATABASE_URL="postgres://opensandbox:$(<"$src/pg-user")@127.0.0.1:$OPENSANDBOX_PG_PORT/$target"
+export OPENSANDBOX_XFS_ROOT=$OPENSANDBOX_STATE/xfs
+bash deploy/volumes.sh xfs
 started=1
 opensandbox worker-up
 opensandbox api-up

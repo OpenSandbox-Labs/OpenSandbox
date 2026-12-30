@@ -228,7 +228,8 @@ impl Worker {
     }
     pub(crate) async fn usage(&self, sid: &str) -> Result<Stats> {
         let id = sid.to_owned();
-        self.io(move |e| disk::usage(&id, &e.work(&id))).await
+        self.io(move |e| disk::usage(&id, &e.active_work(&id)?))
+            .await
     }
     async fn recover(&self) -> Result<()> {
         // 此时已独占节点且尚未接流量，清除上次强制退出未释放的分支临时输入。
@@ -335,6 +336,8 @@ impl Worker {
 
     pub fn health(&self) -> Result<V> {
         let (total, free) = disk::space(&self.e.root)?;
+        // 稀疏 XFS 的剩余容量与承载它的宿主分区可能不同，调度时需要同时满足。
+        let (xfs_total, xfs_free) = disk::space(&disk::xfs::root())?;
         let mem = fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let kb = |key: &str| {
             mem.lines()
@@ -348,7 +351,7 @@ impl Worker {
             .next()
             .and_then(|s| s.parse::<f64>().ok());
         Ok(
-            json!({"imageBytes":self.e.image_bytes,"storageFree":free,"storageTotal":total,"memoryAvailable":kb("MemAvailable:"),
+            json!({"juicefs":disk::juice::root().is_ok(),"imageBytes":self.e.image_bytes,"storageFree":free,"storageTotal":total,"xfsTotal":xfs_total,"xfsFree":xfs_free,"memoryAvailable":kb("MemAvailable:"),
             "memoryPressure":self.pressure.borrow().clone(),
             "reclaim":crate::disk::reclaim::counters(),
             "restoreProfile":crate::pressure::profile(),
@@ -488,10 +491,6 @@ impl Worker {
             crate::prewarm::maintain(&self.st).await?;
             self.e.prune_seeds(&self.st).await?;
             self.reconcile_storage().await?;
-            if let Err(err) = self.flush().await {
-                // 单卷回刷失败保留原挂载，其他资源仍应按自身保留期回收。
-                tracing::warn!(reason = err.reason, "volume flush deferred");
-            }
             let stale:Vec<(String,String,String)>=sqlx::query_as(
                 "SELECT team,id,kind FROM objects WHERE kind IN ('volume','snapshot') AND data->>'node'=$1 AND
                 (data->>'status'='deleting' OR (kind='snapshot' AND (data->>'expiresAt')::float8<$2 AND data->>'status'='ready'))")
@@ -545,7 +544,6 @@ impl Worker {
                 failed += 1;
             }
         }
-        self.flush().await?;
         if failed > 0 {
             return Err(Fault::worker("存在未能落盘的运行实例，请检查节点日志"));
         }
@@ -595,6 +593,10 @@ pub async fn serve() -> anyhow::Result<()> {
     let st = Store::connect(true).await?;
     crate::distribution::start_io(&st).await?;
     tokio::task::spawn_blocking(crate::builds::image::bootstrap).await??;
+    disk::xfs::check()?;
+    if std::env::var_os("OPENSANDBOX_JUICEFS_ROOT").is_some() {
+        disk::juice::check()?;
+    }
     let mut e = Engine::new()?;
     let lease = File::options()
         .create(true)

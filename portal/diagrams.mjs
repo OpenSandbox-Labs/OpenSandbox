@@ -114,7 +114,7 @@ export function diagram(kind, zh = false) {
     line('M160 429V454', teal)
     line('M436 429V454', teal)
     card(59, 503, 223, 'Guest processes|客体进程', 'Shell · Interpreter|命令 · 解释器', 'shell', teal)
-    card(308, 503, 231, 'Work disk|工作盘', 'Private filesystem|实例私有文件系统', 'db', teal)
+    card(308, 503, 231, 'Volumes|存储卷', 'XFS · JuiceFS', 'db', teal)
     rect(59, 591, 480, 39, '#0d7169')
     text(299, 617, 'Linux    /    cgroup v2 · PSI', 18, 'white', 600, 'middle')
   } else if (kind === 'isolation') {
@@ -139,7 +139,7 @@ export function diagram(kind, zh = false) {
     line('M458 238V263')
     line('M722 265V240')
     card(44, 372, 230, 'Host kernel|宿主机内核', 'Linux', 'cpu', teal)
-    card(344, 372, 228, 'Work disk|工作盘', 'Private filesystem|实例私有文件系统', 'db', violet)
+    card(344, 372, 228, 'Volumes|存储卷', 'XFS · JuiceFS', 'db', violet)
     card(608, 372, 228, 'Gofer', 'File access proxy|文件访问代理', 'file', violet)
     line('M836 205H864V406H838', violet)
     line('M608 406H574', violet)
@@ -205,7 +205,7 @@ export function diagram(kind, zh = false) {
     rect(24, 392, 852, 76, '#edf2fa')
     rect(24, 392, 4, 76, blue, 'none', 2)
     text(46, 423, 'Templates in one scope can share file contents across paths and versions.|同一共享域的模板可跨路径、跨版本复用内容相同的文件。', 17)
-    text(46, 449, 'Each sandbox writes to its own work disk. Mounted volumes remain separate.|每个沙箱写入自己的工作盘。挂载卷独立管理。', 16, grey, 450)
+    text(46, 449, 'Writes go to local XFS or shared JuiceFS volumes. Image files stay read-only.|写入本地 XFS 卷或共享 JuiceFS 卷，镜像文件保持只读。', 16, grey, 450)
   } else {
     const specs = {
       routing: [
@@ -245,7 +245,7 @@ export function diagram(kind, zh = false) {
         ['Checkpoint|检查点', 'Sealed artifacts|加密制品', 'db'],
         ['Guest|客体', 'Resume · Restart|恢复进程 · 冷启动', 'shell'],
         'Full checkpoints preserve guest execution. Disk-only restores start new processes.|完整检查点保留客体执行状态，只盘恢复会创建新进程。',
-        'Mounted volumes have a separate lifetime. External streams must reconnect.|挂载卷独立管理，外部流连接需要重新建立。',
+        'Fork and snapshots copy /home/user and reference /mnt volumes.|Fork 和快照复制 /home/user，引用 /mnt 下的卷。',
       ],
       network: [
         'ENTRY|访问来源',

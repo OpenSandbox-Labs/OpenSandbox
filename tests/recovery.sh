@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 umask 077
 export OPENSANDBOX_NAMESPACE="opensandbox_test_$(openssl rand -hex 6)" OPENSANDBOX_PORT=19687 OPENSANDBOX_WORKER_PORT=19690 OPENSANDBOX_TLS_PORT=0 OPENSANDBOX_EXPORTER_PORT=19691
 export OPENSANDBOX_STATE="${OPENSANDBOX_STATE:-$PWD/.state}"
+export OPENSANDBOX_XFS_ROOT=${OPENSANDBOX_XFS_ROOT:-$OPENSANDBOX_STATE/xfs}
+bash deploy/volumes.sh xfs
 exec 8>"$OPENSANDBOX_STATE/drill.lock"
 flock 8
 bin=$PWD/target/debug/opensandbox

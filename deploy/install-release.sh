@@ -93,6 +93,8 @@ stage() {
     test -x target/debug/opensandbox
     test -s deploy/install-release.sh
     test -s deploy/compose/worker.sh
+    test -s deploy/compose/juicefs-client.sh
+    test -s deploy/volumes.sh
     test -s deploy/distribution.sh
     test -s compose.yaml
     .cache/runsc --version
@@ -170,7 +172,10 @@ if [[ $action != rollback ]]; then
   # 先检查新版本需要的内核能力，失败时旧版本仍在运行。systemd 启动不继承安装进程的环境变量。
   export OPENSANDBOX_DISTRIBUTION_DIR=${OPENSANDBOX_DISTRIBUTION_DIR:-/var/lib/opensandbox/distribution}
   bash "$target/deploy/distribution.sh" publisher </dev/null
-  for key in OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY OPENSANDBOX_DISTRIBUTION_SIGNING_KEY; do
+  bash "$target/deploy/volumes.sh" install </dev/null
+  bash "$target/deploy/volumes.sh" xfs </dev/null
+  for key in OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY OPENSANDBOX_DISTRIBUTION_SIGNING_KEY \
+      OPENSANDBOX_XFS_ROOT OPENSANDBOX_XFS_SIZE_GIB OPENSANDBOX_JUICEFS_ROOT; do
     [[ -n ${!key:-} ]] || continue
     if ! grep -q "^$key=" "$config"; then
       [[ ${!key} =~ ^[a-zA-Z0-9_.+/-]+$ ]] || fail "$key 含有无法保存的字符"
@@ -178,14 +183,13 @@ if [[ $action != rollback ]]; then
     fi
   done
 fi
-# 仅按需加载时让 nbdkit 跨进程重启继续服务已挂载的只读包。
-kill_mode=mixed
-if [[ ${OPENSANDBOX_DISTRIBUTION_MODE:-lazy} == lazy ]]; then kill_mode=process; fi
+# Worker 自动挂载 JuiceFS，重启时保留为现有挂载服务的 FUSE 和 NBD 进程。
 cat >"/etc/systemd/system/$service" <<UNIT
 [Unit]
 Description=OpenSandbox Compose worker
 After=docker.service network-online.target
 Requires=docker.service
+RequiresMountsFor=$OPENSANDBOX_STATE
 StartLimitIntervalSec=0
 [Service]
 WorkingDirectory=$base/current
@@ -196,7 +200,7 @@ LimitCORE=0
 ExecStart=/bin/bash deploy/compose/worker.sh
 Restart=always
 RestartSec=5
-KillMode=$kill_mode
+KillMode=process
 TimeoutStopSec=600
 [Install]
 WantedBy=multi-user.target

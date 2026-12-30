@@ -288,6 +288,10 @@ impl Worker {
         if target == before {
             return Ok(());
         }
+        // 暂停和运行中的实例共用工作盘约束，CPU 和内存变配不改变卷的规格。
+        if target.disk != before.disk {
+            crate::catalog::check_workspace(&s.cfg, target.disk)?;
+        }
         let start = Instant::now();
         s.last_resize = Some(Record {
             before,

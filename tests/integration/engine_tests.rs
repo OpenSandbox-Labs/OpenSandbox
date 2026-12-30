@@ -22,6 +22,7 @@ impl Fixture {
             browser: false,
             exclusive: String::new(),
             trial: false,
+            keep_workspace: false,
             warm: None,
             artifact: None,
             hooks: Default::default(),
@@ -303,7 +304,7 @@ fn live_resize_restore_and_clone() -> Result<()> {
     assert_eq!(actual.shape, Shape::default());
     assert_eq!(pids, procs());
     let bytes = e.checkpoint(&f.1)?;
-    assert!(!disk::populated(sid) && !disk::mounted(&e.work(sid)));
+    assert!(!disk::populated(sid) && !e.work(sid).exists());
     let mut clone = Fixture::new()?;
     clone.1.cfg.shape.disk = 96;
     e.restore(&clone.1, &e.snapshot(sid), sid, 0)?;

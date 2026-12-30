@@ -6,6 +6,8 @@
 
 下面用源码构建 API，在宿主机前台运行 gVisor Worker。请用独立主机，避免与发行版或原生安装共用端口和数据卷。
 
+**主干未发布**。Compose 使用独立 PostgreSQL 元数据库和 MinIO 桶初始化 JuiceFS，宿主机 Worker 需要 XFS 项目配额和 JuiceFS 挂载。[创建沙箱前检查存储](volumes.zh-CN.md)。
+
 ## 从源码构建
 
 **服务器终端 A**，使用 Ubuntu 24.04 x86-64、systemd、cgroup v2 和至少 8 GiB 内存。准备 sudo、外网、Docker Engine、Compose v2.40+、Bash、curl 和 jq。进入干净的仓库根目录，清除旧的 `OPENSANDBOX_IMAGE` 覆盖配置。

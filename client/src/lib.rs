@@ -147,6 +147,37 @@ pub struct Sandbox {
     #[serde(skip)]
     token: HeaderValue,
 }
+
+fn create_body(template: &str, lease_secs: u64, mut options: Value) -> Result<Value> {
+    // 模板和租期取显式参数，保留调用者传入的空挂载列表以覆盖模板绑定。
+    let fields = options
+        .as_object_mut()
+        .ok_or_else(|| input("创建选项须为对象"))?;
+    fields.insert("templateID".into(), json!(template));
+    fields.insert("timeout".into(), json!(lease_secs));
+    Ok(options)
+}
+
+#[test]
+fn create_volume_options() {
+    let mounts = json!([
+        {"name":"proj","path":"/home/user"},
+        {"name":"data","path":"/mnt/docs","subPath":"docs","readOnly":true}
+    ]);
+    let body = create_body("base", 300, json!({"volumeMounts":mounts})).unwrap();
+    assert_eq!(
+        body,
+        json!({"templateID":"base","timeout":300,"volumeMounts":mounts})
+    );
+    let options = json!({"keepWorkspace":true,"volumeMounts":[],"timeout":1});
+    let body = create_body("base", 300, options).unwrap();
+    assert_eq!(
+        body,
+        json!({"templateID":"base","timeout":300,"volumeMounts":[],"keepWorkspace":true})
+    );
+    assert!(create_body("base", 300, json!([])).is_err());
+}
+
 impl Client {
     /// 必须显式指定同一个网关。只允许回环明文或验证证书和主机名的 HTTPS。
     pub fn from_env() -> Result<Self> {
@@ -440,10 +471,21 @@ impl Client {
         idempotency_key: Option<&str>,
         network: Value,
     ) -> Result<Reply<Sandbox>> {
-        let mut body = json!({"templateID":template,"timeout":lease_secs});
+        let mut options = json!({});
         if !network.is_null() {
-            body["network"] = network;
+            options["network"] = network;
         }
+        self.create_with_options(template, lease_secs, idempotency_key, options)
+            .await
+    }
+    pub async fn create_with_options(
+        &self,
+        template: &str,
+        lease_secs: u64,
+        idempotency_key: Option<&str>,
+        options: Value,
+    ) -> Result<Reply<Sandbox>> {
+        let body = create_body(template, lease_secs, options)?;
         let mut req = self.control(Method::POST, "sandboxes").json(&body);
         if let Some(key) = idempotency_key {
             req = req.header(

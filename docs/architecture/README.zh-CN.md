@@ -56,7 +56,7 @@ sequenceDiagram
 
 [执行引擎](../../src/engine.rs)清空子进程环境，调用指定的 gVisor `runsc`，通过 `--platform=systrap` 运行客体，无需 KVM。引擎设置 `--directfs=false` 和 `--gofer-network-namespace=new`，让文件系统代理在独立网络命名空间中运行。如果运行时缺失，操作直接失败，宿主机不会代为执行客体命令。
 
-Worker 统一[验证签名清单](../distribution.zh-CN.md)，挂载只读根，读取数据块时由 dm-verity 校验。ComposeFS 元数据记录路径、属性和文件内容的对应关系。同一工作区范围内的模板，或同属管理员指定的 `public` 范围的模板，可以复用只读 EROFS 包中内容相同的文件。每个沙箱写入自己的工作盘。卷、快照和检查点各有独立的存储与访问规则。
+Worker 统一[验证签名清单](../distribution.zh-CN.md)，挂载只读根，读取数据块时由 dm-verity 校验。ComposeFS 元数据记录路径、属性和文件内容的对应关系。同一工作区范围内的模板，或同属管理员指定的 `public` 范围的模板，可以复用只读 EROFS 包中内容相同的文件。主干未发布的[存储卷](../volumes.zh-CN.md)统一承载 `/home/user` 和数据挂载。本地 XFS 卷绑定单节点，共享 JuiceFS 卷允许同池合格节点直接挂载。卷、快照和检查点各有独立的存储与访问规则。
 
 ## 弹性容量与恢复
 
@@ -75,7 +75,7 @@ sequenceDiagram
     participant D as Checkpoint storage
     A->>W: Pause
     W->>P: pausing
-    W->>D: Persist work disk and optional execution state
+    W->>D: Capture private files, volume references and optional execution state
     W->>P: paused
     A->>P: Reacquire capacity on connect
     A->>W: Resume
@@ -90,7 +90,7 @@ sequenceDiagram
 
 </details>
 
-[暂停](../../src/lifecycle.rs)后恢复会沿用原会话。[命名快照](../../src/storage.rs)可以创建**新会话**。从快照启动失败时，Worker 清理创建到一半的分支，保留源快照。挂载卷拥有独立生命周期。验收时分别核对工作盘文件、解释器变量和卷内写入，恢复后重新建立外部流连接。
+[暂停](../../src/lifecycle.rs)后恢复会沿用原会话。[命名快照](../../src/storage.rs)可以创建**新会话**。从快照启动失败时，Worker 清理创建到一半的分支，保留源快照。Fork 和命名快照为每个新实例复制独立的 `/home/user` 工作盘，移除该路径的原卷挂载。`/mnt` 下的挂载仍按引用读取原卷当前数据。验收时分别核对工作盘文件、解释器变量和卷内写入，恢复后重新建立外部流连接。
 
 主机失联后，接管前需核对共享制品、恢复密钥和原节点隔离状态。[增量存储](../incremental.zh-CN.md)复用远端数据块，本地仍保留完整归档。详见[运行模式](../implementation/runtime.zh-CN.md)、[内存回收](../memory-reclaim.zh-CN.md)和[集群恢复](../platform.zh-CN.md)。
 

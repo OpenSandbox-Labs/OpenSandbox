@@ -146,7 +146,7 @@ impl User {
         self.check_target("", &cfg.template)?;
         if !self.allows(Lifecycle)
             || (cfg.source.is_some() && !self.allows(Snapshots))
-            || (self.key_scope.is_some() && !cfg.mounts.is_empty())
+            || (self.key_scope.is_some() && (!cfg.mounts.is_empty() || cfg.keep_workspace))
         {
             return Err(Fault::denied());
         }

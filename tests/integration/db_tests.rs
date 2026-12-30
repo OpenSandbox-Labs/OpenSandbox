@@ -106,6 +106,7 @@ async fn two_replicas_share_quota_and_review_once() -> anyhow::Result<()> {
                 browser: false,
                 exclusive: String::new(),
                 trial: false,
+                keep_workspace: false,
                 warm: None,
                 artifact: None,
                 hooks: Default::default(),

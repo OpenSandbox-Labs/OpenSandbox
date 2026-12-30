@@ -6,6 +6,8 @@ For a first install, use the [Docker Compose release](quickstart.md). It starts 
 
 The steps below build the API from source and run a foreground gVisor worker. Use a separate host to avoid sharing ports or volumes with a release or native install.
 
+**Main branch, unreleased.** Compose initializes JuiceFS with PostgreSQL metadata and a dedicated MinIO bucket. The host worker needs XFS project quotas and a JuiceFS mount. [Check storage before creating a sandbox](volumes.md).
+
 ## Build from source
 
 **Server terminal A.** Use Ubuntu 24.04 x86-64 with systemd, cgroup v2 and at least 8 GiB RAM. Have sudo, internet access, Docker Engine, Compose v2.40+, Bash, curl and jq available. Start in the root of a fresh checkout. Remove any old `OPENSANDBOX_IMAGE` override.

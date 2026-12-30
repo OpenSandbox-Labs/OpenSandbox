@@ -7,6 +7,10 @@ export { assert, sleep }
 export const root = process.env.OPENSANDBOX_URL || 'http://127.0.0.1:18789'
 const state = process.env.OPENSANDBOX_STATE || '.state'
 const namespace = process.env.OPENSANDBOX_NAMESPACE || 'opensandbox'
+// 实例目录仍保存 runsc 和检查点。工作盘与本地卷只在对应节点的 XFS 项目目录下取证。
+export const xfsNode = (node=process.env.OPENSANDBOX_NODE || 'node-local',base=process.env.OPENSANDBOX_XFS_ROOT || state+'/xfs') =>
+  base+'/'+namespace+'/'+node
+export const workPath = (sid,node,base) => xfsNode(node,base)+'/work/'+sid
 assert.match(namespace,/^opensandbox(_test_[a-f0-9]+)?$/)
 assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/)
 const port = new URL(root).port

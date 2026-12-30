@@ -82,7 +82,7 @@ try {
 创建时服务端默认租期 300 秒，允许 1–604800 秒。续租后用 `box.get_info().end_at` 或 `(await box.getInfo()).endAt` 核对。延长租期不会推迟空闲暂停。
 
 - **跨轮保留**。沿用示例的 `pause` 和自动唤醒设置。将 `finally` 中的 `kill()` 换为 `pause()`，先记下 `box.sandbox_id` / `box.sandboxId`。下轮用 `Sandbox.connect(sid, **opts)` / `await Sandbox.connect(sid, opts)` 恢复，最后一轮再释放。[验证暂停与恢复](../guides/serverless.zh-CN.md)
-- **到期删除**。将 `on_timeout` / `onTimeout` 改为 `"kill"` 并移除自动唤醒字段。到期后工作盘随实例删除。
+- **到期删除**。将 `on_timeout` / `onTimeout` 改为 `"kill"` 并移除自动唤醒字段。到期后默认私有卷随实例删除。保留方式见[存储卷](../volumes.zh-CN.md)。
 
 ## 覆盖单个实例的规格和空闲策略
 

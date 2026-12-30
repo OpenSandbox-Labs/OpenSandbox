@@ -5,11 +5,19 @@ import { decodeFile } from "./filetools"
 
 const title = row => row.metadata?.name || row.sandboxID
 
+export const volumeTypes={local:"本地",shared:"共享"}
+export const volumeOption=v=>[v.id,[v.name,volumeTypes[v.type||"local"],mb(v.sizeMB),v.readOnly&&"只读"].filter(Boolean).join(" · ")]
+// 同池共享卷可跨节点。节点归属未对租户公开时由服务端校验本地卷。
+export function mountable(v,pool,node){
+  return v.status==="ready"&&!v.mountBlocked&&(!pool||v.pool===pool)&&
+    (v.type==="shared"||!node||!v.node||v.node===node)&&!(v.shareable===false&&(v.activeInstances??v.instances)>0)
+}
+
 export function AttachVolume({row,close}) {
   const source = useData("volumes")
   const {notify}=useApp()
   const mounted = row.volumeMounts
-  const choices = (source.data||[]).filter(v=>v.status==="ready" && !v.mountBlocked && v.pool===row.pool && !mounted.some(m=>m.id===v.id))
+  const choices = (source.data||[]).filter(v=>mountable(v,row.pool,row.node) && !mounted.some(m=>m.id===v.id))
   const defaultPath = id => {
     const volume=choices.find(v=>v.id===id)
     return volume?"/mnt/live/"+volume.name:""
@@ -28,11 +36,11 @@ export function AttachVolume({row,close}) {
       <p className={desc}>{title(row)} · 已挂载 {mounted.length} / 5</p>
       <ErrorLine error={source.error}/>
       {source.data&&!choices.length?<p>当前资源池没有可追加的存储卷。</p>:<>
-        <Select label="存储卷" required value={v.name} options={[["","选择存储卷"],...choices.map(c=>[c.id,c.name+" · "+mb(c.sizeMB)])]}
+        <Select label="存储卷" required value={v.name} options={[["","选择存储卷"],...choices.map(volumeOption)]}
           onChange={name=>patch({name,readOnly:!!choices.find(c=>c.id===name)?.readOnly,
             path:!v.path||v.path===defaultPath(v.name)?defaultPath(name):v.path})}/>
         <Text label="卷内子目录" placeholder="留空挂载整个卷" maxLength={240} {...f("subPath")}/>
-        <Text label="挂载路径" required maxLength={80} placeholder="/mnt/live/data"
+        <Text label="挂载路径" required maxLength={80} placeholder="/mnt/live/data" pattern={"/mnt/live/[A-Za-z0-9_\\-]+"}
           hint="在 /mnt/live/ 下使用单级目录，支持字母、数字、下划线和连字符。" {...f("path")}/>
         <Toggle {...f("readOnly")} disabled={choices.find(c=>c.id===v.name)?.readOnly}>只读挂载</Toggle>
       </>}

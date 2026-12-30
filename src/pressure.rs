@@ -124,7 +124,7 @@ async fn event(
 }
 
 fn candidate(s: &Session, at: f64) -> bool {
-    // 仅处理能完整恢复的空闲租户会话。热挂载、子任务及仅本机可用的输入不能随检查点搬运。
+    // 共享卷由同池目标节点按原 ID 重挂。本地卷、子任务及仅本机可用的输入不能随检查点搬运。
     s.state == "running"
         && s.last + 3. <= at
         && s.deadline > at
@@ -133,7 +133,7 @@ fn candidate(s: &Session, at: f64) -> bool {
         && s.cfg.warm.is_none()
         && !s.disk_paused
         && s.resizing.is_none()
-        && s.cfg.mounts.is_empty()
+        && s.cfg.mounts.iter().all(|m| m.shared)
         && s.cfg.source.is_none()
         && s.cfg.artifact.is_none()
         && !s.cfg.exclusive.starts_with("subtask:")

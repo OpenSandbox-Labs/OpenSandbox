@@ -38,7 +38,7 @@ A separately approved [application package](../../src/oci.rs) mounts at `/app` a
 | Resolve the path | The worker mounts the ComposeFS metadata image as EROFS. OverlayFS gets names and attributes from that layer and resolves content by digest in data-only layers. |
 | Start the interpreter | In `lazy` mode the worker fetches the interpreter, libraries and other startup data as needed. Looking up the model’s size does not read the whole file. Metadata, verification trees and read-ahead still cost bandwidth. |
 | Read model bytes | On a host page-cache miss, EROFS maps the file offset to blocks in a pack. dm-verity checks the result. `local` reads the requested blocks from a complete pack on disk. In `lazy` mode dm-clone uses a bitmap to select local data or a read-only NBD source. |
-| Write to `/home/user` | The sandbox writes to its own work disk. The read-only root and packs stay unchanged. Mounted volumes retain their own access rules. |
+| Write to `/home/user` | The sandbox writes to its selected [volume](../volumes.md). The read-only root and packs stay unchanged. Mounted volumes retain their own access rules. |
 
 [ComposeFS](https://github.com/containers/composefs) defines how to encode path attributes and external data references in a filesystem image. Linux [OverlayFS](https://docs.kernel.org/filesystems/overlayfs.html) resolves those references. In a mount option such as `lowerdir=meta::pack0::pack1`, the double colons introduce data-only layers. A directory listing inside the sandbox does not expose the digest-named files in a pack.
 

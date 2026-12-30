@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for file in opensandbox install.sh deploy/{distribution,compose/worker,systemd,worker-pack,worker-install,worker-ssh,install-release,local-doctor}.sh; do bash -n "$file"; done
+for file in opensandbox install.sh deploy/{distribution,volumes,compose/worker,compose/juicefs-client,systemd,worker-pack,worker-install,worker-ssh,install-release,local-doctor}.sh; do bash -n "$file"; done
 # 不需要特权或联网即可核对代理、限流、缓存与独立部署边界。
 bash deploy/distribution.sh render | ruby -ryaml -e '
   client = YAML.load(STDIN.read)
@@ -39,8 +39,9 @@ fi
 # 隔离的打包样例，避免读取开发机凭据或依赖预先构建的沙箱镜像。
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp"/{deploy,.state,target/debug,.cache/desktop}
-cp deploy/{worker-install,worker-pack,distribution}.sh "$tmp/deploy/"
+mkdir -p "$tmp"/{deploy/compose,.state,target/debug,.cache/desktop}
+cp deploy/{worker-install,worker-pack,distribution,volumes}.sh "$tmp/deploy/"
+cp deploy/compose/juicefs-client.sh "$tmp/deploy/compose/"
 cd "$tmp"
 if ! command -v flock >/dev/null; then
   echo 'MOCK flock (single-process fixture)'
@@ -50,6 +51,7 @@ if ! command -v flock >/dev/null; then
 fi
 unset OPENSANDBOX_DISTRIBUTION_MODE OPENSANDBOX_DISTRIBUTION_DIR OPENSANDBOX_DRAGONFLY_PROXY OPENSANDBOX_REMOTE_WORKER
 unset OPENSANDBOX_ARTIFACT_BUCKET OPENSANDBOX_LINK_MBPS OPENSANDBOX_DISTRIBUTION_ZONE
+unset OPENSANDBOX_JUICEFS_ROOT OPENSANDBOX_XFS_ROOT OPENSANDBOX_XFS_SIZE_GIB
 export OPENSANDBOX_STATE=$PWD/.state OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:19000
 export OPENSANDBOX_DISTRIBUTION_SIGNING_KEY=$PWD/private.pem OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/public.pem
 base=$(printf '%064d' 1) desktop=$(printf '%064d' 2)
@@ -111,8 +113,26 @@ grep -Fxq OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=/opt/opensandbox-worker/.state/dis
 grep -Fxq OPENSANDBOX_ARTIFACT_ENDPOINT=http://127.0.0.1:39000 actual
 tar tzf default.tgz >inventory
 grep -Fxq deploy/distribution.sh inventory
+grep -Fxq deploy/volumes.sh inventory
+grep -Fxq deploy/compose/juicefs-client.sh inventory
+grep -Fxq OPENSANDBOX_XFS_ROOT=/opt/opensandbox-worker/.state/xfs actual
+grep -Fxq OPENSANDBOX_XFS_SIZE_GIB=64 actual
+if grep -q OPENSANDBOX_JUICEFS_ROOT actual; then exit 1; fi
 grep -Fxq ".cache/desktop/$base" inventory
 if grep -Eq '^scoped/|^\.cache/(oci|images)|private.pem|admin.key|distribution.key' inventory; then exit 1; fi
+# 纳管共享卷只复制元数据库密码。禁止将对象存储管理凭据、源机路径或数据盘放入归档。
+export OPENSANDBOX_JUICEFS_ROOT=$PWD/source-mount OPENSANDBOX_XFS_ROOT=$PWD/source-xfs
+if bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
+for key in juicefs-pg juicefs-access juicefs-secret pg-root xfs.img; do echo fixture >".state/$key"; done
+OPENSANDBOX_XFS_SIZE_GIB=32 bash deploy/worker-pack.sh >volumes.tgz
+tar tzf volumes.tgz >inventory
+tar xOf volumes.tgz .state/artifacts.env >actual
+grep -Fxq .state/juicefs-pg inventory
+grep -Fxq OPENSANDBOX_JUICEFS_ROOT=/opt/opensandbox-worker/.state/juicefs actual
+grep -Fxq OPENSANDBOX_XFS_SIZE_GIB=32 actual
+if grep -Eq 'source-mount|source-xfs|juicefs-(access|secret)|pg-root|xfs.img|fixture' actual inventory; then exit 1; fi
+if OPENSANDBOX_XFS_SIZE_GIB=$'1\nX=1' bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
+unset OPENSANDBOX_JUICEFS_ROOT OPENSANDBOX_XFS_ROOT
 OPENSANDBOX_DISTRIBUTION_MODE=local bash deploy/worker-pack.sh >local.tgz
 tar xOf local.tgz .state/artifacts.env | grep -Fxq OPENSANDBOX_DISTRIBUTION_MODE=local
 if OPENSANDBOX_DISTRIBUTION_MODE=$'local\nX=1' bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi

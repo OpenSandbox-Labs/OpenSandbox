@@ -38,7 +38,7 @@
 | 找到文件 | Worker 挂载 ComposeFS 的 EROFS 元数据镜像。OverlayFS 从这层取得文件名和属性，按摘要从纯数据下层寻找内容。 |
 | 启动解释器 | `lazy` 模式优先读取解释器、动态库等启动所需的内容。读取目录项或查询模型长度不需要读完模型。元数据、校验树和预读仍会消耗带宽。 |
 | 第一次读取模型 | 若主机页缓存未命中，EROFS 将文件偏移映射到包中的块。dm-verity 校验读取结果。`local` 直接从本机完整包读取。`lazy` 下的 dm-clone 根据位图从本地目标盘或只读 NBD 源读取。 |
-| 写入 `/home/user` | 沙箱写入自己的工作盘，只读根和内容包保持不变。挂载卷沿用自身的访问规则。 |
+| 写入 `/home/user` | 沙箱写入所选的[存储卷](../volumes.zh-CN.md)，只读根和内容包保持不变。挂载卷沿用自身的访问规则。 |
 
 [ComposeFS](https://github.com/containers/composefs)规定如何把路径属性和外部内容引用写成文件系统镜像。Linux [OverlayFS](https://docs.kernel.org/filesystems/overlayfs.html)执行这个映射。挂载参数中类似 `lowerdir=meta::pack0::pack1` 的双冒号表示后面的层只提供数据。用户列目录时不会看到包中按摘要命名的文件。
 

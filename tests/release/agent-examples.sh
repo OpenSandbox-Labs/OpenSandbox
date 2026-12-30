@@ -26,13 +26,23 @@ base=$(<"$release/.cache/image")
 view=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/roots/$base
 findmnt -n --mountpoint "$view" -t overlay -O ro >/dev/null
 test -x "$view/bin/opensandbox-guest"
+# 核对发行版的真实卷挂载。后续接管测试另建私有 XFS，避免在在线 Worker 的数据盘写入样例。
+state=${OPENSANDBOX_STATE:-/var/lib/opensandbox/compose-worker}
+OPENSANDBOX_STATE=$state OPENSANDBOX_JUICEFS_ROOT=${OPENSANDBOX_JUICEFS_ROOT:-$state/juicefs} \
+  bash "$release/deploy/volumes.sh" check
 # 全新安装应具备按需读缺块的能力，已有完整包时无需创建 NBD 映射。
 [[ ${OPENSANDBOX_DISTRIBUTION_MODE:-lazy} == lazy ]]
 [[ $(systemctl show -p KillMode --value opensandbox-compose-worker.service) == process ]]
 ss -Hlnt 'sport = :65111' | grep -Fq '127.0.0.1:65111'
 unset E2B_DEBUG OPENSANDBOX_VOLUME
 work=$(mktemp -d /tmp/o.XXXXXXXX)
-trap 'rm -rf --one-file-system -- "$work"' EXIT
+cleanup() {
+  if [[ -e $work/.state/xfs.uuid ]]; then
+    OPENSANDBOX_STATE=$work/.state OPENSANDBOX_XFS_ROOT=$work/.state/xfs bash "$work/deploy/volumes.sh" unmount || return 1
+  fi
+  rm -rf --one-file-system -- "$work"
+}
+trap cleanup EXIT
 cd "$work"
 
 # 下载文件只写入私有临时目录。密钥从当前实例读取，不写入命令行或日志。
@@ -56,13 +66,24 @@ unset E2B_API_KEY
 mkdir -p target/debug .cache .state tests examples/recovery
 cp -p "$release/target/debug/opensandbox" target/debug/
 cp -p "$release"/.cache/{runsc,runsc-control,image} .cache/
-mkdir deploy
-cp "$release"/deploy/{worker-pack.sh,worker-install.sh,distribution.sh} deploy/
+mkdir -p deploy/compose
+cp "$release"/deploy/{worker-pack.sh,worker-install.sh,distribution.sh,volumes.sh} deploy/
+cp "$release"/deploy/compose/juicefs-client.sh deploy/compose/
 ln -s "$repo/tests/node_modules" tests/node_modules
 cp "$repo"/tests/{accept.sh,manual-examples.mjs,worker-artifacts.sh,worker-clean.sh,worker-takeover.sh,worker-takeover.mjs,recovery-points.mjs,runtime.mjs} tests/
 cp "$repo/examples/recovery/index.mjs" examples/recovery/
 # 同机接管和手册用例共用完整包。本机的按需端口已由上面的真实服务占用。
 export OPENSANDBOX_STATE="$work/.state" OPENSANDBOX_EXECUTOR=local OPENSANDBOX_DISTRIBUTION_MODE=local
+unset OPENSANDBOX_JUICEFS_ROOT
+export OPENSANDBOX_XFS_ROOT="$work/.state/xfs"
+bash deploy/volumes.sh xfs
+# 模拟重启重挂，必须沿用同一镜像并保留文件。
+echo mounted >"$OPENSANDBOX_XFS_ROOT/probe"
+uuid=$(<.state/xfs.uuid)
+bash deploy/volumes.sh unmount
+[[ ! -e $OPENSANDBOX_XFS_ROOT/probe ]]
+bash deploy/volumes.sh xfs
+[[ $(<.state/xfs.uuid) == "$uuid" && $(<"$OPENSANDBOX_XFS_ROOT/probe") == mounted ]]
 for key in pg-user redis-token session.key worker.key artifact-access artifact-secret admin.key demo.key other.key; do
   api cat "/state/$key" > ".state/$key"
   test -s ".state/$key"

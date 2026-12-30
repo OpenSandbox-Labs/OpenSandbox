@@ -37,7 +37,7 @@ impl Engine {
 
     pub(super) fn start_seed(&self, s: &Session, rule: &str) -> Result<()> {
         // 拒绝在接管到的旧工作盘上制种；挂载中的实例只能由原生命周期流程处置。
-        if disk::mounted(&self.work(&s.id)) {
+        if disk::xfs::ready(&self.work(&s.id)) {
             return Err(Fault::conflict("预热实例工作盘已被占用"));
         }
         let dir = self.root.join("seeds").join(rule);

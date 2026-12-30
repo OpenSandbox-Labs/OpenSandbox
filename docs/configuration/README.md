@@ -8,6 +8,7 @@
 
 | What to change | Parameter or menu |
 | --- | --- |
+| [Workspace and data volumes](../volumes.md) | `keepWorkspace` `volumeMounts` `type` `shareable` `readOnly` |
 | [Gateway URL and workspace key](sandbox.md#connect-to-the-gateway) | `OPENSANDBOX_URL` `E2B_API_KEY` `apiUrl` `sandboxUrl` |
 | [Environment variables and labels](sandbox.md#create-a-sandbox-and-run-a-command) | `envs` `metadata` |
 | [Request, lease and command timeouts](sandbox.md#set-timeouts-and-expiry-behavior) | `request_timeout` `timeout` `requestTimeoutMs` `timeoutMs` |

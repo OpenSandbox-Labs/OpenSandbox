@@ -35,6 +35,7 @@ if (( ${#missing[@]} )); then
   apt-get install -y --no-install-recommends "${missing[@]}"
 fi
 OPENSANDBOX_DISTRIBUTION_MODE=$mode bash deploy/distribution.sh install
+bash deploy/volumes.sh install
 openssl pkey -pubin -in .state/distribution.pub -noout -text_pub | grep -qi '^ED25519' || fail '需要 Ed25519 分发公钥'
 install -d -m700 "$distribution"
 if ! grep -q '^OPENSANDBOX_ARTIFACT_ENDPOINT=' .state/artifacts.env; then
@@ -54,9 +55,14 @@ fi
 if grep -Fxq 'OPENSANDBOX_DRAGONFLY_PROXY=http://127.0.0.1:65001' .state/artifacts.env; then
   bash deploy/distribution.sh peer
 fi
-# NBD 为存活的挂载提供读服务，Worker 重启不能连带杀死 nbdkit。
+# 挂载进程需要跨 Worker 重启存活，避免连带终止 nbdkit 或 JuiceFS。
 kill_mode=mixed
 if [[ $mode == lazy ]]; then kill_mode=process; fi
+if grep -q '^OPENSANDBOX_JUICEFS_ROOT=' .state/artifacts.env; then
+  [[ -f .state/juicefs-pg && ! -L .state/juicefs-pg && -s .state/juicefs-pg ]] || fail '缺少共享卷元数据库凭据'
+  chmod 600 .state/juicefs-pg
+  kill_mode=process
+fi
 libs=$(ldd target/debug/opensandbox)
 [[ $libs != *'not found'* ]] || fail 'Worker 运行库缺失'
 .cache/runsc --version
@@ -66,7 +72,8 @@ unit=/etc/systemd/system/opensandbox-worker.service
 cat > "$unit" <<UNIT
 [Unit]
 Description=OpenSandbox Worker ($1)
-After=network.target
+After=network-online.target
+RequiresMountsFor=/opt/opensandbox-worker/.state
 StartLimitIntervalSec=0
 
 [Service]
@@ -79,7 +86,7 @@ Environment=OPENSANDBOX_NODE=$1 OPENSANDBOX_POOL_ID=$2 OPENSANDBOX_WORKER_PORT=$
 Environment=OPENSANDBOX_PG_PORT=$4 OPENSANDBOX_REDIS_PORT=$5 OPENSANDBOX_NAMESPACE=$6 OPENSANDBOX_REGION=$7
 UMask=0077
 LimitCORE=0
-ExecStart=/opt/opensandbox-worker/target/debug/opensandbox worker --systemd
+ExecStart=/bin/bash deploy/volumes.sh worker
 Restart=always
 RestartSec=3
 KillMode=$kill_mode

@@ -55,7 +55,7 @@
 | 目标 | 配置与限制 |
 | --- | --- |
 | 找到状态文件 | Compose 的 `state` 卷挂到 API 的 `/state`。Worker 状态目录 `OPENSANDBOX_STATE` 在发行版默认为 `/var/lib/opensandbox/compose-worker`，源码 Compose 默认为 `.state/compose-worker`。备份时一并保留[数据库、密钥卷和制品数据](../compose.zh-CN.md) |
-| 挂载持久卷 | `OPENSANDBOX_JUICEFS_ROOT` 默认未设置，卷保存在节点本地。使用 [JuiceFS](../platform.zh-CN.md) 时先迁移已有卷，再填入 Worker 上已挂载的绝对路径 |
+| [配置存储卷](../volumes.zh-CN.md) · 主干未发布 | `OPENSANDBOX_XFS_ROOT` 指定本地卷根目录，`OPENSANDBOX_JUICEFS_ROOT` 指定共享卷根目录。在每台 Worker 检查两处挂载。 |
 | 调整制品地址 | 标准 Compose 用 `OPENSANDBOX_ARTIFACT_PORT` 拼出 `OPENSANDBOX_ARTIFACT_ENDPOINT`，默认 `http://127.0.0.1:19000`。`OPENSANDBOX_ARTIFACT_BUCKET` 固定为 `opensandbox`。直接在环境文件中改端点或桶名无效 |
 | 浏览器直传镜像 | `OPENSANDBOX_ARTIFACT_PUBLIC_ENDPOINT` 默认沿用内部地址。远程浏览器需要可达的 HTTPS 根地址和 [MinIO CORS 配置](../docker-images.zh-CN.md)。这里只改变分片上传地址 |
 | 自管 PostgreSQL、Redis | 自定义部署中，各进程优先读取 `OPENSANDBOX_DATABASE_URL`、`OPENSANDBOX_REDIS_URL`，其次读 `OPENSANDBOX_CONFIG_DIR` 下的 `database-url`、`redis-url` 文件。未指定目录时读状态目录。普通模式缺文件时回退到本机端口，[无状态 API](../ha.zh-CN.md) 要求提供地址。标准 Compose 未透传这些 URL |

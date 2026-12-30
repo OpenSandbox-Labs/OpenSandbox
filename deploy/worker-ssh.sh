@@ -69,9 +69,17 @@ key=$dir/key
 permit= forward=
 # 使用独立密钥，避免旧密钥的转发限制阻止新端口。只绑定远端回环。
 if [[ ${OPENSANDBOX_ARTIFACT_ENDPOINT:-} =~ ^http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})$ ]]; then
-  forward="-R 127.0.0.1:39000:127.0.0.1:${BASH_REMATCH[1]}"
+  origin=${BASH_REMATCH[1]}
+  forward="-R 127.0.0.1:39000:127.0.0.1:$origin"
   permit=',permitlisten="127.0.0.1:39000"'
   key=$dir/key-artifacts
+  # JuiceFS 格式化时固化了对象存储地址。仅为该端口增加回环转发，元数据仍走原 PostgreSQL 隧道。
+  if [[ -n ${OPENSANDBOX_JUICEFS_ROOT:-} && $origin != 39000 ]]; then
+    [[ $origin != 35432 && $origin != 36379 && $origin != "$local_port" ]] || exit 1
+    forward+=" -R 127.0.0.1:$origin:127.0.0.1:$origin"
+    permit+=",permitlisten=\"127.0.0.1:$origin\""
+    key=$dir/key-juicefs-$origin
+  fi
 fi
 if [[ ! -f $key ]];then ssh-keygen -q -t ed25519 -N '' -C "opensandbox-$node" -f "$key";fi
 # 专用密钥不提供 Shell，仅允许指定的本机转发端口。

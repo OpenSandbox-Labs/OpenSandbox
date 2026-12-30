@@ -33,7 +33,7 @@ Read `GET /sandboxes/{sandboxID}` using an authorized workspace API key. Inspect
 | `state=paused`, `pauseMode=full` | A checkpoint captures guest execution state and the work disk. Running capacity is released. | Reacquire capacity and restore the saved process state. Reconnect external streams. |
 | `state=paused`, `pauseMode=filesystem` | Only the work disk is saved. Interpreter variables and running processes are lost. | Explicitly connect to start a new runtime with the saved files. Auto-resume is disabled. |
 
-A mounted volume has a separate lifetime. Restoring an earlier session does not roll the volume back. A workflow that requires consistent versions across both should store the expected volume version in the work disk and verify it on resume.
+Resuming the same sandbox after a full pause remounts the original volumes, including any at `/home/user`. Later writes survive.
 
 The following example shows selected fields of an HTTP create request.
 
@@ -58,11 +58,11 @@ If the adapter is missing, busy or has exited, new operations use the runsc CLI.
 
 ## Fork from a running session
 
-The [snapshot handler](../../src/storage.rs) briefly freezes an ordinary running sandbox, saves memory with `runsc checkpoint --leave-running` and seals both memory and the work disk before thawing the parent. The outer freeze prevents background writers from changing files after memory capture. The parent keeps its processes and generation. Browser, desktop and proxy sessions keep the existing pause and restore path, subject to their snapshot restrictions. Transparent networking cannot capture memory.
+The [snapshot handler](../../src/storage.rs) briefly freezes an ordinary running sandbox, saves memory with `runsc checkpoint --leave-running` and seals both memory and the contents of `/home/user` before thawing the parent. The freeze stops writers in the source sandbox only. The parent keeps its processes and generation. Browser, desktop and proxy sessions keep the existing pause and restore path, subject to their snapshot restrictions. Transparent networking cannot capture memory.
 
 The [Worker](../../src/checkpoint/remote.rs) transfers the two encrypted parts concurrently when artifact storage is enabled. It uploads the manifest last. On a cache miss it verifies the manifest first and installs the replacement only after both parts pass their digest checks. A disk-only restore needs just the work archive. With `OPENSANDBOX_INCREMENTAL=1`, each part retains its own block index.
 
-Branches can pin immutable encrypted files locally with hard links. Overlapping restores of the same snapshot on a Worker share one verified, decrypted checkpoint for read-only use by runsc. The last reader drops the temporary directory. Each branch authenticates and unpacks the work disk separately. They restore private memory and separate writable tmpfs disks. Shared volumes remain references. The default Python context launches its interpreter on first execution, so command-only sessions avoid checkpointing an unused interpreter. For timings see [diagnostics](../diagnostics.md).
+Branches can pin immutable encrypted files locally with hard links. Overlapping restores of the same snapshot on a Worker share one verified, decrypted checkpoint for read-only use by runsc. The last reader drops the temporary directory. Each branch authenticates and unpacks the private work disk separately. Branches have independent memory. Fork and named snapshots give each new sandbox a private copy of `/home/user` and drop its original volume mount. Mounts under `/mnt` still reference live volumes. See [volume semantics](../volumes.md). The default Python context launches its interpreter on first execution, so command-only sessions avoid checkpointing an unused interpreter. For timings see [diagnostics](../diagnostics.md).
 
 ## Local resource decisions
 

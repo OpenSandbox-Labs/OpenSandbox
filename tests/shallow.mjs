@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync,statSync,unlinkSync,writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Sandbox } from '@e2b/code-interpreter'
-import { assert,client,request,root,sleep,testReplica,until } from './runtime.mjs'
+import { assert,client,request,root,sleep,testReplica,until,workPath } from './runtime.mjs'
 
 const {OPENSANDBOX_NAMESPACE:ns,OPENSANDBOX_STATE:state,OPENSANDBOX_NODE:node='node-local'}=process.env
 assert.match(ns,/^opensandbox_test_[a-f0-9]{12}$/)
@@ -30,7 +30,7 @@ async function create(options={}){
 async function remove(sid){
   await u.remove(sid)
   ids.delete(sid)
-  assert.ok(!existsSync(join(dir,sid)))
+  assert.ok(!existsSync(join(dir,sid)) && !existsSync(workPath(sid)))
 }
 function runtime(sid,op='state'){
   assert.ok(ids.has(sid))
@@ -50,7 +50,7 @@ try{
   const sid=await create()
   const box=await Sandbox.connect(sid,u.opts)
   assert.equal(await js(box,'let retained=41;retained'),'41')
-  const counter=join(dir,sid,'work','ticks')
+  const counter=join(workPath(sid),'ticks')
   await u.ui('sandboxes/'+sid+'/tool',{type:'background',code:'while true; do echo x >> /home/user/ticks; sleep 0.15; done'})
   await until(()=>existsSync(counter)&&statSync(counter).size>3,'后台写入')
   const awake=await inspect(sid)
@@ -102,7 +102,7 @@ try{
   await pause(sid)
   await denied(submit(sid,'echo unexpected > side-effect'),409)
   assert.equal(runtime(sid),'paused')
-  assert.ok(!existsSync(join(dir,sid,'work','side-effect')))
+  assert.ok(!existsSync(join(workPath(sid),'side-effect')))
   await u.api(api(sid)+'/resume',{})
   assert.equal(await js(box,'retained'),'42')
   await pause(sid)
@@ -200,7 +200,7 @@ try{
     return r?.completedAt&&r
   },'到期释放浅休眠实例')
   assert.equal(receipt.cause,'lease_end')
-  assert.ok(!existsSync(join(dir,expiring)))
+  assert.ok(!existsSync(join(dir,expiring)) && !existsSync(workPath(expiring)))
   ids.delete(expiring)
   console.log('PASS 浅休眠的空闲与租期按原策略转深停或释放，手动调整期限不解冻')
 

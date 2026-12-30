@@ -99,7 +99,7 @@ pub struct Engine {
     channels: first::Channels,
     freezer: freezer::Freezer,
     pub root: PathBuf,
-    pub(crate) volumes: PathBuf,
+    pub(crate) local: PathBuf,
     cache: PathBuf,
     pub image: String,
     pub image_bytes: u64,
@@ -114,42 +114,11 @@ impl Engine {
         }
         let root = run_root().join("worker").join(node);
         let cache = home().join(".cache");
-        // 仅将持久卷置于预挂载的 JuiceFS。卷租约仍归原逻辑节点，替换 Worker 时须沿用节点 ID。
-        let volumes = if let Some(path) = std::env::var_os("OPENSANDBOX_JUICEFS_ROOT") {
-            let mount = PathBuf::from(path);
-            let namespace = crate::store::scope();
-            if !mount.is_absolute()
-                || !safe_id(&namespace)
-                || !fs::read_to_string("/proc/self/mountinfo")?
-                    .lines()
-                    .any(|line| {
-                        line.split_whitespace().nth(4) == mount.to_str()
-                            && line.contains(" - fuse.juicefs ")
-                    })
-            {
-                return Err(Fault::worker("JuiceFS 未挂载，拒绝使用空目录"));
-            }
-            if root.join("volumes").is_dir() && fs::read_dir(root.join("volumes"))?.next().is_some()
-            {
-                return Err(Fault::worker("请先迁移本地卷至 JuiceFS"));
-            }
-            mount.join(namespace).join(node).join("volumes")
-        } else {
-            root.join("volumes")
-        };
-        let marker = root.join("juicefs-root");
-        if marker.try_exists()?
-            && serde_json::from_slice::<PathBuf>(&fs::read(&marker)?)? != volumes
-        {
-            return Err(Fault::worker(
-                "持久卷挂载路径发生变化，请先核对原 JuiceFS 数据",
-            ));
+        let namespace = crate::store::scope();
+        if !safe_id(&namespace) {
+            return Err(Fault::bad("工作区命名空间无效"));
         }
-        fs::create_dir_all(&volumes)?;
-        if volumes != root.join("volumes") && !marker.try_exists()? {
-            fs::create_dir_all(&root)?;
-            disk::atomic(&marker, &json!(volumes))?;
-        }
+        let local = disk::xfs::root().join(namespace).join(node);
         for p in ["runsc", "snapshots"] {
             fs::create_dir_all(root.join(p))?
         }
@@ -159,7 +128,7 @@ impl Engine {
             .ok_or_else(|| Fault::worker("基础镜像尚未挂载"))?;
         Ok(Self {
             root,
-            volumes,
+            local,
             cache,
             image,
             image_bytes,
@@ -171,7 +140,7 @@ impl Engine {
         self.root.join(sid)
     }
     pub fn work(&self, sid: &str) -> PathBuf {
-        self.bundle(sid).join("work")
+        self.local.join("work").join(sid)
     }
     pub fn snapshot(&self, sid: &str) -> PathBuf {
         self.bundle(sid).join("snapshot")
@@ -179,8 +148,25 @@ impl Engine {
     pub fn named(&self, id: &str) -> PathBuf {
         self.root.join("snapshots").join(id)
     }
-    pub fn volume(&self, id: &str) -> PathBuf {
-        self.volumes.join(id)
+    pub fn volume(&self, id: &str, shared: bool) -> Result<PathBuf> {
+        if !safe_id(id) {
+            return Err(Fault::bad("卷标识无效"));
+        }
+        let root = if shared {
+            disk::juice::root()?.join(crate::store::scope())
+        } else {
+            self.local.clone()
+        };
+        Ok(root.join("volumes").join(id))
+    }
+    // 统计、变配与重启恢复只有实例 ID。只在宿主机记录受信卷标识，不接受任意路径。
+    pub fn active_work(&self, sid: &str) -> Result<PathBuf> {
+        let file = self.bundle(sid).join("home-volume");
+        if !file.try_exists()? {
+            return Ok(self.work(sid));
+        }
+        let (id, shared): (String, bool) = serde_json::from_slice(&fs::read(file)?)?;
+        self.volume(&id, shared)
     }
     pub fn runtime_available(&self) -> bool {
         use std::os::unix::fs::PermissionsExt;
@@ -462,7 +448,7 @@ impl Engine {
             json!({"destination":"/dev/pts","type":"devpts","source":"devpts","options":["nosuid","noexec","newinstance","ptmxmode=0666","mode=0620","gid=5"]}),
             json!({"destination":"/proc","type":"proc","source":"proc"}),
             json!({"destination":"/tmp","type":"tmpfs","source":"tmpfs","options":["nosuid","nodev","mode=1777","size=16m"]}),
-            json!({"destination":HOME,"type":"bind","source":self.work(&s.id),"options":["rbind","rw","nodev","nosuid"]}),
+            json!({"destination":HOME,"type":"bind","source":self.active_work(&s.id)?,"options":["rbind","rw","nodev","nosuid"]}),
         ];
         if c.mounts.iter().any(|m| !m.path.starts_with("/mnt/live/")) {
             // 卷名在构建时未知，使用实例私有的只读挂载点目录，避免改写模板或泄露卷名。
@@ -495,13 +481,13 @@ impl Engine {
             mounts.push(json!({"type":"bind","source":hot,"destination":"/mnt/live",
                 "options":["rbind","rw","nodev","nosuid"]}));
         }
-        for m in &c.mounts {
+        for m in c.mounts.iter().filter(|m| m.path != HOME) {
             if m.path.starts_with("/mnt/live/") {
                 crate::hotmount::bind(self, &s.id, m)?;
                 continue;
             }
-            let mut volume = self.volume(&m.id).join("disk");
-            if !disk::mounted(&volume) {
+            let mut volume = self.volume(&m.id, m.shared)?;
+            if !volume.is_dir() {
                 return Err(Fault::worker("存储卷未就绪"));
             }
             if !m.sub_path.is_empty() {
@@ -578,7 +564,9 @@ impl Engine {
     fn cold_start(&self, s: &Session) -> Result<()> {
         let (_spec, root) = self.configure(s)?;
         let sampling = prefetch::start_at(root, &s.cfg.image);
-        disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
+        if !s.cfg.mounts.iter().any(|m| m.path == HOME) {
+            disk::xfs::create(&self.work(&s.id), s.cfg.shape.disk)?;
+        }
         let bundle = format!("--bundle={}", self.bundle(&s.id).display());
         let mut args = vec!["run", "--detach", &bundle];
         let mut data = vec![];
@@ -641,12 +629,16 @@ impl Engine {
         }
     }
     pub fn resize(&self, sid: &str, target: Shape) -> Result<Stats> {
+        let work = self.active_work(sid)?;
+        if work != self.work(sid) && disk::usage(sid, &work)?.shape.disk != target.disk {
+            return Err(Fault::conflict("工作目录使用已有卷，不能随实例调整容量"));
+        }
         // 只挂起客体任务。冻结整个 cgroup 会同时挂起 systrap 工作线程，
         // 后续快照可能无法完成。重启时复用已挂起的安全点，避免二次暂停。
         if !self.is_paused(sid)? {
             self.invoke(&["pause", sid], &[], 8, false)?;
         }
-        let result = disk::apply_limits(sid, &self.work(sid), target);
+        let result = disk::apply_limits(sid, &work, target);
         self.invoke(&["resume", sid], &[], 8, false)?;
         result
     }
@@ -679,7 +671,12 @@ impl Engine {
             }
             fs::remove_dir(&binds)?;
         }
-        disk::detach(&self.work(sid))
+        let file = self.bundle(sid).join("home-volume");
+        if file.try_exists()? {
+            fs::remove_file(file)?;
+        }
+        // 只销毁自动创建的项目目录，命名卷必须由独立的卷删除操作回收。
+        disk::xfs::remove(&self.work(sid))
     }
     pub fn checkpoint(&self, s: &Session) -> Result<u64> {
         let bundle = self.bundle(&s.id);
@@ -717,8 +714,8 @@ impl Engine {
     }
     pub fn publish(&self, s: &Session) -> Result<u64> {
         let stage = self.bundle(&s.id).join("captured");
-        let disk = self.work(&s.id);
-        if !disk::mounted(&disk) {
+        let disk = self.active_work(&s.id)?;
+        if !disk.is_dir() {
             return Err(Fault::worker("原工作盘已丢失"));
         }
         let temp = self.bundle(&s.id).join("pending");
@@ -765,8 +762,8 @@ impl Engine {
         Ok(())
     }
     pub fn capture_copy(&self, s: &Session, dest: &Path, memory: bool) -> Result<u64> {
-        let work = self.work(&s.id);
-        if !disk::mounted(&work) {
+        let work = self.active_work(&s.id)?;
+        if !work.is_dir() {
             return Err(Fault::worker("原工作盘已丢失"));
         }
         // 另存快照要解冻原进程。显式只盘暂停则保持冻结直到原子发布，失败由对账解冻。
@@ -814,7 +811,13 @@ impl Engine {
         generation: u64,
         memory: bool,
     ) -> Result<()> {
-        disk::mount(&self.work(&s.id), s.cfg.shape.disk)?;
+        // 恢复原会话时工作目录卷可能已经由其他用户更新，绝不把旧快照覆盖回去。
+        let work = (!s.cfg.mounts.iter().any(|m| m.path == HOME)).then(|| self.work(&s.id));
+        if let Some(path) = &work {
+            disk::xfs::create(path, s.cfg.shape.disk)?;
+        }
+        // 新分支的运行目录和配额目录分别创建，不能依赖源实例的目录已存在。
+        fs::create_dir_all(self.bundle(&s.id))?;
         let temp = tempfile::Builder::new()
             .prefix("unsealing-")
             .tempdir_in(self.bundle(&s.id))?;
@@ -826,7 +829,7 @@ impl Engine {
         .load(
             source,
             memory,
-            Some(&self.work(&s.id)),
+            work.as_deref(),
             memory.then_some(temp.path()),
         )?;
         if !memory {

@@ -25,7 +25,7 @@ The [worker](../../src/builds/image.rs) prepares the selected runtime image by d
 | --- | --- | --- |
 | [PostgreSQL](../../src/schema.sql) | Accounts, teams, session assignments, resource reservations, node heartbeats and events | Replicas coordinate writes through transactions. Database availability affects routing as well as creation. |
 | [Redis](../../src/auth.rs) | Short-lived state such as single-use credentials and [file watch history](../../src/filetools/watch.rs) | Losing this state can interrupt an interaction. Redis does not choose the session owner. |
-| [Worker](../../src/worker.rs) and [storage](../../src/storage.rs) | Live execution, workspace bytes and node-local artifacts | The scheduler respects volume and snapshot affinity. A metadata row alone cannot reconstruct local bytes on another node. |
+| [Worker](../../src/worker.rs) and [storage](../../src/storage.rs) | Live execution, workspace bytes and node-local artifacts | Local volumes pin a worker. Shared volumes require JuiceFS in the selected pool. A metadata row alone cannot reconstruct local bytes on another node. |
 
 **Capacity.** The [reservation path](../../src/scheduler.rs) locks the account, reads allocations and locks candidate node rows when placing work. Account and workspace [limits](../../src/quota.rs) govern admission even when different replicas race for the last slot. This serializes competing reservations for a busy account. CPU, memory and disk reservations describe committed capacity. Command concurrency has [separate limits](../../src/placement.rs).
 

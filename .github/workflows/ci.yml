@@ -54,6 +54,7 @@ jobs:
         run: |
           npm ci --prefix web --ignore-scripts
           npm run --prefix web build
+          OPENSANDBOX_CHROME="$(command -v google-chrome)" node tests/unified-volumes-web.mjs
           node tests/protocol.mjs
           npm install --prefix "$RUNNER_TEMP/sql" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.4
           NODE_PATH="$RUNNER_TEMP/sql/node_modules" node tests/distribution-control.mjs
@@ -69,7 +70,10 @@ jobs:
           PYO3_PYTHON: /usr/bin/python3.12
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3.12-dev
+          sudo apt-get install -y python3.12-dev xfsprogs e2fsprogs
+          if ! sudo modprobe -n xfs; then sudo apt-get install -y "linux-modules-extra-$(uname -r)"; fi
+          sudo modprobe xfs
+          sudo modprobe loop
           rustup toolchain install 1.99.1 --profile minimal
           bash deploy/deps.sh up
           export OPENSANDBOX_NAMESPACE=opensandbox_test_$(openssl rand -hex 6)
@@ -79,6 +83,9 @@ jobs:
           cargo test --locked --test scheduler_index --test distribution-control
           bash tests/event-shards-fdw.sh
           cargo test --locked --bin opensandbox -- --skip engine_tests::
+          test_bin=$(cargo test --locked --bin opensandbox --no-run --message-format=json |
+            jq -er 'select(.reason=="compiler-artifact" and .target.name=="opensandbox" and .profile.test and .executable) | .executable')
+          sudo bash tests/xfs.sh "$test_bin"
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
