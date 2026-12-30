@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} != --isolated ]]; then
   # 先由发布机挂载，避免临时命名空间退出后遗留映射设备。
-  root=$(RUST_LOG=off target/debug/opensandbox distribution mount public "$(<.cache/image)")
+  root=$(RUST_LOG=off OPENSANDBOX_DISTRIBUTION_MODE=local target/debug/opensandbox distribution mount public "$(<.cache/image)")
   exec unshare -m --propagation private bash "$0" --isolated "$root"
 fi
 root=$2

@@ -46,7 +46,9 @@
 
 ## 本地缺块时从哪里取
 
-`local` 模式可从已配置的源站直接下载缺失的完整包，挂载前按签名清单核对整包长度和摘要。此时无需对端下载、NBD 或 dm-clone。
+单机和多机采用同一挂载流程。默认的 `lazy` 模式遇到完整的本地包时，直接挂载到 dm-verity。只有缺包时才会建立 NBD 和 dm-clone 映射。P2P 只影响缺块的来源。
+
+显式选用 `local` 时，Worker 先从源站取齐缺失的包，再核对整包长度和摘要。独立运行 `distribution mount` 命令时需要显式设置 `OPENSANDBOX_DISTRIBUTION_MODE=local`，因为这个命令退出后无法继续提供按需读取服务。
 
 `lazy` 模式下，[传输服务](../../src/distribution/transport/fetch.rs)在宿主机处理范围请求。不同窗口可从不同来源并发获取，同一个窗口会按顺序尝试允许的来源。
 

@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [简体中文](distribution.zh-CN.md)
 
-**The main branch requires signed images.** A new installation prepares them automatically. Single-host workers use `local` (complete packs). Enrolled workers with an S3 origin default to `lazy` (read missing blocks on demand). Both [loading modes](lazy.md) verify the same images. E2B clients keep using the template ID. For the published v2.0.0 release, see its [opt-in setup](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/v2.0.0/docs/distribution.md).
+**The main branch requires signed images.** A new installation prepares them automatically. Workers on one or more hosts default to [on-demand reads](lazy.md) (`lazy`). They read complete packs from local disk, fetch missing blocks from MinIO or S3 and fill the cache in the background. Multiple hosts can also share data over P2P. E2B clients keep using the template ID. For the published v2.0.0 release, see its [opt-in setup](https://github.com/OpenSandbox-Labs/OpenSandbox/blob/v2.0.0/docs/distribution.md).
 
 | Goal | Shortest path |
 | --- | --- |
@@ -37,6 +37,8 @@ du -sh /var/lib/opensandbox/distribution/scoped "$volume"
 ### One host
 
 The installer prepares the tools and an Ed25519 key pair on the publisher. Back up `/etc/opensandbox/distribution.key` securely, keep it on the publisher with mode `0600` and distribute only `distribution.pub` to workers. If only the public key remains, restore the original private key.
+
+Upgrades preserve an explicit `local` setting. Before switching to `lazy`, [check the dependencies](#host-and-disk-checks) and drain the worker. Reserve `127.0.0.1:65111` on each host for the worker’s loopback read service. Keep this port private.
 
 The [host settings](configuration/host.md) control `OPENSANDBOX_DISTRIBUTION_MODE` and `OPENSANDBOX_DISTRIBUTION_DIR`. The directory defaults to `$OPENSANDBOX_STATE/distribution` from source and `/var/lib/opensandbox/distribution` in a packaged installation. Load the [publisher environment](#publish-and-inspect) for these checks. On an existing source publisher with missing dependencies, run `bash deploy/distribution.sh publisher` in that environment first.
 

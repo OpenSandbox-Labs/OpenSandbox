@@ -72,7 +72,7 @@ Check that `database` is `ok`, `node` identifies the local Worker and `workers` 
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `OPENSANDBOX_DISTRIBUTION_MODE` | `local` on one host, `lazy` for enrolled workers with S3 | [Complete packs or on-demand reads](../lazy.md). Both require signed images. Provision NBD and dm-clone for `lazy`. |
+| `OPENSANDBOX_DISTRIBUTION_MODE` | `lazy` on one or more hosts | [On-demand reads](../lazy.md) require NBD and dm-clone. Set `local` to fetch complete packs before mounting. Offline enrollment without an origin uses `local`. |
 | `OPENSANDBOX_DISTRIBUTION_DIR` | `$OPENSANDBOX_STATE/distribution` from source, `/var/lib/opensandbox/distribution` for packages | Use an absolute, worker-owned directory. [Reserve space](../distribution.md#host-and-disk-checks) for the full packs in either mode. |
 | `OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY` | `/etc/opensandbox/distribution.pub` | Enrolled workers use `/opt/opensandbox-worker/.state/distribution.pub` and `OPENSANDBOX_REMOTE_WORKER=1` for verification only. |
 | `OPENSANDBOX_DISTRIBUTION_SIGNING_KEY` | `/etc/opensandbox/distribution.key` | [Publisher only](../distribution.md#one-host). Keep the Ed25519 private key at an absolute path with mode `0600`. |

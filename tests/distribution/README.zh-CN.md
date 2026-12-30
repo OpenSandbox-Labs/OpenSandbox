@@ -7,7 +7,7 @@
 ## 准备测试环境
 
 - 准备一台 Ubuntu 24.04 x86-64 发布机、三台独立 gVisor Worker、一个节点池和专用网络。按运维文档安装，用 `npm ci --prefix tests` 安装测试依赖。以下命令默认以 root 在服务工作目录执行。发布机需要 Node.js 22 以上、jq、umoci、mkcomposefs，`.cache/oci/` 下保留签名基础镜像对应的 OCI 布局。建议每台至少留出 40 GiB 空间。
-- 冷启动、节点互传和断点恢复测试要求**三台 Worker** 在安装和启动前均设置 `OPENSANDBOX_DISTRIBUTION_MODE=lazy`。在各节点加载服务环境后运行 `bash deploy/distribution.sh check`，检查 NBD 和 dm-clone。签名私钥只保留在发布机，接入的 Worker 只接收验签公钥。
+- 冷启动、节点互传和断点恢复测试要求**三台 Worker** 都使用默认的 `lazy` 模式。检查原有配置没有显式指定 `local`。在各节点加载服务环境后运行 `bash deploy/distribution.sh check`，检查 NBD 和 dm-clone。签名私钥只保留在发布机，接入的 Worker 只接收验签公钥。
 - 在各主机执行脚本时，显式导出测试服务的 `OPENSANDBOX_STATE` 和 `OPENSANDBOX_DISTRIBUTION_DIR` 绝对路径，使用默认缓存目录时也需导出。发布机与 Worker 指向同一测试桶。
 - 使用独立的测试命名空间，名称以 `opensandbox_test_` 开头，后接 12 个小写十六进制字符。按 [runtime.mjs](../runtime.mjs) 所需配置连接测试 API 和状态目录，准备 demo、other、admin、viewer 测试身份，保证前两个身份分属不同工作区。使用凭据前核对测试机身份。以下变量 A、B、C 分别填三台 Worker 的 ID。
 - 编译 Linux 程序，运行 `cargo test --locked --bin opensandbox distribution::` 和 `cargo test --locked --test distribution-control`。再在有挂载权限的隔离主机上运行 `cargo test --locked --bin opensandbox distribution::build::tests -- --ignored --nocapture`，真实挂载文件系统并构建 100 个相似模板。

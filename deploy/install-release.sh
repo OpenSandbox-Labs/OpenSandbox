@@ -180,7 +180,7 @@ if [[ $action != rollback ]]; then
 fi
 # 仅按需加载时让 nbdkit 跨进程重启继续服务已挂载的只读包。
 kill_mode=mixed
-if [[ ${OPENSANDBOX_DISTRIBUTION_MODE:-local} == lazy ]]; then kill_mode=process; fi
+if [[ ${OPENSANDBOX_DISTRIBUTION_MODE:-lazy} == lazy ]]; then kill_mode=process; fi
 cat >"/etc/systemd/system/$service" <<UNIT
 [Unit]
 Description=OpenSandbox Compose worker

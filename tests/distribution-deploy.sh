@@ -61,7 +61,7 @@ for key in pg-user redis-token session.key worker.key artifact-access artifact-s
 if bash deploy/worker-pack.sh --check 2>/dev/null; then exit 1; fi
 [[ ! -e private.pem && ! -e public.pem ]]
 
-# 模拟内核探针。本地检查没有 NBD 和 dm-clone 也必须成功，按需模式则必须拒绝。
+# 模拟只有 verity 的主机。单机和远端默认都要求按需加载，只有显式 local 才允许缺少 dm-clone。
 echo 'MOCK kernel devices, filesystems and dmsetup targets'
 mkdir tools
 printf '%s\n' erofs overlay >filesystems
@@ -70,9 +70,13 @@ for tool in mkcomposefs mkfs.erofs losetup veritysetup mount umount nbd-client n
 printf '%s\n' '#!/bin/sh' 'echo verity' >tools/dmsetup
 chmod +x tools/dmsetup
 export PATH="$PWD/tools:$PATH"
-bash deploy/probe.sh check
+if bash deploy/probe.sh check 2>/dev/null; then echo '未配置模式时绕过了 dm-clone 检查' >&2; exit 1; fi
+if OPENSANDBOX_REMOTE_WORKER=1 bash deploy/probe.sh check 2>/dev/null; then exit 1; fi
 if OPENSANDBOX_DISTRIBUTION_MODE=lazy bash deploy/probe.sh check 2>/dev/null; then exit 1; fi
 if OPENSANDBOX_DISTRIBUTION_MODE=invalid bash deploy/probe.sh check 2>/dev/null; then exit 1; fi
+# 以下只验收独立的密钥初始化流程，不依赖测试机的真实设备。
+export OPENSANDBOX_DISTRIBUTION_MODE=local
+bash deploy/probe.sh check
 if ! openssl genpkey -algorithm ed25519 >private.pem 2>/dev/null; then
   echo 'SKIP Ed25519 trust setup (unsupported OpenSSL), MOCK PEM with EC'
   openssl ecparam -name prime256v1 -genkey -noout >private.pem
@@ -97,6 +101,7 @@ else
   if OPENSANDBOX_DISTRIBUTION_PUBLIC_KEY=$PWD/other.pem bash deploy/probe.sh init >/dev/null 2>&1; then exit 1; fi
 fi
 
+unset OPENSANDBOX_DISTRIBUTION_MODE
 # 空盘在线接入仅携带基础与桌面摘要和验签公钥。源机不需要完整解包目录。
 bash deploy/worker-pack.sh >default.tgz
 tar xOf default.tgz .state/artifacts.env >actual
@@ -166,4 +171,4 @@ done
 [[ $(grep -Fxc "scoped/public/packs/$pack.erofs" inventory) == 1 ]]
 grep -Fxq "scoped/public/verity/$tree.verity" inventory
 if grep -Eq 'secret|artifact-access|unrelated|^\.cache/(oci|images)|private.pem|admin.key|distribution.key' inventory; then exit 1; fi
-echo 'PASS 本机与按需加载、信任根、远端验签配置和离线包范围'
+echo 'PASS 单机和远端默认按需加载、显式整包、信任根、远端验签配置和离线包范围'

@@ -16,7 +16,7 @@
 cat /sys/fs/cgroup/cgroup.controllers
 ```
 
-下方两种源码安装都会准备[签名发布机](../distribution.zh-CN.md#单机)，单机默认使用 `local`。接入 `lazy` 节点前先检查[主机要求](../distribution.zh-CN.md#宿主机与磁盘检查)。
+下方两种源码安装都会准备[签名发布机](../distribution.zh-CN.md#单机)，每台 Worker 默认按需加载镜像。安装前先检查[主机要求](../distribution.zh-CN.md#宿主机与磁盘检查)。
 
 ## A. Compose 与宿主机 Worker
 

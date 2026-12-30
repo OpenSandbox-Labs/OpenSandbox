@@ -106,8 +106,14 @@ pub(crate) fn check_scope(id: &str) -> Result<()> {
 pub(crate) fn publisher() -> bool {
     trust::publisher()
 }
+// 节点数和 P2P 都不决定读盘策略。与安装脚本一致，空配置也使用按需模式。
+fn mode() -> std::ffi::OsString {
+    env::var_os("OPENSANDBOX_DISTRIBUTION_MODE")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "lazy".into())
+}
 fn lazy() -> bool {
-    env::var("OPENSANDBOX_DISTRIBUTION_MODE").as_deref() == Ok("lazy")
+    mode() == "lazy"
 }
 fn base() -> PathBuf {
     env::var_os("OPENSANDBOX_DISTRIBUTION_DIR")
@@ -150,11 +156,11 @@ fn guard(dir: &Path, name: &str) -> Result<File> {
     Ok(f)
 }
 
-// 单机从完整本地包建立只读视图；只有未补全的块需要网络设备。
+// 按需模式须能读取未缓存的内容包，避免只在第一次缺页时才发现宿主能力不足。
 fn check_host() -> Result<()> {
-    let mode = env::var("OPENSANDBOX_DISTRIBUTION_MODE").unwrap_or_else(|_| "local".into());
+    let mode = mode();
     ensure!(
-        matches!(mode.as_str(), "local" | "lazy"),
+        mode == "local" || mode == "lazy",
         "OPENSANDBOX_DISTRIBUTION_MODE 必须为 local 或 lazy"
     );
     ensure!(
@@ -172,7 +178,7 @@ fn check_host() -> Result<()> {
             "缺少镜像内核模块 {name}"
         );
     }
-    if lazy() {
+    if mode == "lazy" {
         ensure!(
             Path::new("/dev/nbd0").exists()
                 && Path::new("/sys/module/dm_clone").exists()
@@ -413,8 +419,11 @@ pub(crate) async fn command(args: &[String]) -> Result<()> {
             serde_json::to_value(verify(domain, image)?.context("未找到已发布的清单")?)?
         }
         [op, domain, image] if op == "mount" => {
+            ensure!(
+                !lazy(),
+                "按需挂载由 Worker 管理。独立挂载请设置 OPENSANDBOX_DISTRIBUTION_MODE=local"
+            );
             check_host()?;
-            ensure!(!lazy(), "独立挂载需要 local 模式，lazy 模式由 Worker 管理");
             let root = if domain == "public" && inputs::builtin(image)? {
                 inputs::bootstrap_image(image)?
             } else {

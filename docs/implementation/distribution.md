@@ -46,7 +46,9 @@ Two sandboxes reading the same underlying read-only file on one worker can reuse
 
 ## Where missing blocks come from
 
-In `local` mode the worker can fetch a missing pack directly from the configured origin. Before mounting, it verifies the full pack against the signed length and digest. This path skips peer downloads, NBD and dm-clone.
+The mount path is the same on one host and across a cluster. In the default `lazy` mode, the worker maps complete local packs directly through dm-verity. Only missing packs need NBD and dm-clone mappings. Enabling peer transfers changes where the worker can fetch missing blocks.
+
+Choosing `local` makes the worker fetch any missing packs from the origin and verify their full length and digest before mounting. Set `OPENSANDBOX_DISTRIBUTION_MODE=local` when running the standalone `distribution mount` command. It cannot serve on-demand reads after it exits.
 
 In `lazy` mode the host [transfer service](../../src/distribution/transport/fetch.rs) handles range requests. Different windows can come from different sources concurrently. For a single window the worker tries eligible sources in order.
 

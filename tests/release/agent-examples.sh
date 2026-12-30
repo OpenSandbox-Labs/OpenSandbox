@@ -26,6 +26,10 @@ base=$(<"$release/.cache/image")
 view=$OPENSANDBOX_DISTRIBUTION_DIR/scoped/public/roots/$base
 findmnt -n --mountpoint "$view" -t overlay -O ro >/dev/null
 test -x "$view/bin/opensandbox-guest"
+# 全新安装应具备按需读缺块的能力，已有完整包时无需创建 NBD 映射。
+[[ ${OPENSANDBOX_DISTRIBUTION_MODE:-lazy} == lazy ]]
+[[ $(systemctl show -p KillMode --value opensandbox-compose-worker.service) == process ]]
+ss -Hlnt 'sport = :65111' | grep -Fq '127.0.0.1:65111'
 unset E2B_DEBUG OPENSANDBOX_VOLUME
 work=$(mktemp -d /tmp/o.XXXXXXXX)
 trap 'rm -rf --one-file-system -- "$work"' EXIT
@@ -57,7 +61,8 @@ cp "$release"/deploy/{worker-pack.sh,worker-install.sh,distribution.sh} deploy/
 ln -s "$repo/tests/node_modules" tests/node_modules
 cp "$repo"/tests/{accept.sh,manual-examples.mjs,worker-artifacts.sh,worker-clean.sh,worker-takeover.sh,worker-takeover.mjs,recovery-points.mjs,runtime.mjs} tests/
 cp "$repo/examples/recovery/index.mjs" examples/recovery/
-export OPENSANDBOX_STATE="$work/.state" OPENSANDBOX_EXECUTOR=local
+# 同机接管和手册用例共用完整包。本机的按需端口已由上面的真实服务占用。
+export OPENSANDBOX_STATE="$work/.state" OPENSANDBOX_EXECUTOR=local OPENSANDBOX_DISTRIBUTION_MODE=local
 for key in pg-user redis-token session.key worker.key artifact-access artifact-secret admin.key demo.key other.key; do
   api cat "/state/$key" > ".state/$key"
   test -s ".state/$key"

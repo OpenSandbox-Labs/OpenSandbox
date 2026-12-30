@@ -349,7 +349,7 @@ pub(super) fn fetch_object(
     Ok(meta)
 }
 pub(super) async fn start(store: Store) -> Result<()> {
-    // 整包回源只需要限流和统计，单机无需 NBD 监听端口或认证文件。
+    // 按需读取只用本机回环端口，是否启用跨节点分发由下方的代理配置独立决定。
     let local = if super::lazy() {
         Some(TcpListener::bind(LOCAL).await?)
     } else {

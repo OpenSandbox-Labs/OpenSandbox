@@ -61,7 +61,7 @@ docker compose exec api opensandbox admin
 sudo bash install.sh compose-worker
 ```
 
-源码安装器会准备[签名发布机](distribution.zh-CN.md#单机)，默认使用本地完整包。签名私钥与 Worker 状态分开保管。
+源码安装器会准备[签名发布机](distribution.zh-CN.md#单机)，默认从 MinIO 按需读取缺块。多机可选开启节点互传。签名私钥与 Worker 状态分开保管。
 
 **回到终端 A**，等待 Worker 构建并注册。
 
