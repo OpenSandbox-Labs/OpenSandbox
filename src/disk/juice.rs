@@ -150,14 +150,31 @@ impl<'a> Volume<'a> {
         Ok(Some((ino, bytes)))
     }
     fn read(&self) -> Result<(u64, u64)> {
-        let (_, bytes) = self
+        let (ino, bytes) = self
             .saved()?
             .ok_or_else(|| Fault::conflict("JuiceFS 卷未登记"))?;
-        let (total, free) = super::space(self.path)?;
-        if bytes == 0 || total != bytes {
+        if bytes == 0 {
             return Err(Fault::worker("JuiceFS 目录配额尚未生效"));
         }
-        Ok((total, free))
+        // 发布节点的配额记录会先于其他客户端的心跳到达。命中时直接返回，落后时只等本节点刷新。
+        self.wait_quota(ino, bytes, Duration::from_secs(5))
+    }
+
+    fn wait_quota(&self, ino: u64, bytes: u64, timeout: Duration) -> Result<(u64, u64)> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.path.symlink_metadata()?.ino() != ino {
+                return Err(Fault::conflict("JuiceFS 卷目录已变更"));
+            }
+            let space = super::space(self.path)?;
+            if space.0 == bytes {
+                return Ok(space);
+            }
+            if Instant::now() >= deadline {
+                return Err(Fault::worker("等待 JuiceFS 客户端刷新配额超时"));
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
     }
     fn set(&self, mb: i64, create: bool) -> Result<()> {
         let bytes = mb
@@ -217,19 +234,7 @@ impl<'a> Volume<'a> {
                 "16384",
             ],
         )?;
-        let deadline = Instant::now() + Duration::from_secs(25);
-        loop {
-            if self.path.symlink_metadata()?.ino() != ino {
-                return Err(Fault::conflict("JuiceFS 卷目录已变更"));
-            }
-            if super::space(self.path)?.0 == bytes {
-                break;
-            }
-            if Instant::now() >= deadline {
-                return Err(Fault::worker("等待 JuiceFS 客户端刷新配额超时"));
-            }
-            std::thread::sleep(Duration::from_millis(150));
-        }
+        self.wait_quota(ino, bytes, Duration::from_secs(25))?;
         super::atomic(&self.marker, &serde_json::json!([ino, bytes]))
     }
 }
@@ -292,8 +297,23 @@ mod tests {
         fs::File::open(p.join("kept")).unwrap().sync_all().unwrap();
         create(&p, 17).unwrap();
         assert!(resize(&p, 1).is_err());
-        resize(&p, 33).unwrap();
-        assert_eq!(space(&p).unwrap().0, 33 * MIB);
+        // 模拟管理节点先发布新容量，当前节点下一次心跳才看到更新。实际配额由真实 CLI 修改。
+        let volume = Volume::open(&p, false).unwrap();
+        let ino = p.symlink_metadata().unwrap().ino();
+        super::super::atomic(&volume.marker, &serde_json::json!([ino, 33 * MIB])).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(250));
+                resize(&p, 33).unwrap();
+            });
+            assert_eq!(space(&p).unwrap().0, 33 * MIB);
+        });
+        assert!(volume.wait_quota(ino, 17 * MIB, Duration::ZERO).is_err());
+        assert!(
+            volume
+                .wait_quota(ino + 1, 33 * MIB, Duration::ZERO)
+                .is_err()
+        );
         assert_eq!(fs::read(p.join("kept")).unwrap().len(), 2 * MIB as usize);
         remove(&p).unwrap();
         remove(&p).unwrap();

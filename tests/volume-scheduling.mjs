@@ -49,6 +49,7 @@ async function post(origin,path,params){
   if(r.ok && path==='/sandboxes')sessions.add(body.sandboxID)
   return {ok:r.ok,status:r.status,body}
 }
+const failures=[]
 function winner(results){
   assert.equal(results.filter(r=>r.ok).length,1)
   const lost=results.find(r=>!r.ok)
@@ -183,8 +184,13 @@ try {
       }finally{await mode(source.id,'ready')}
     }else console.log('未执行共享卷迁移，需同一恢复密钥域下的两个 JuiceFS 节点')
   }
+}catch(error){
+  failures.push(error)
 }finally{
-  for(const id of sessions)await user.remove(id)
-  for(const id of volumes)await user.ui('volumes/'+id,undefined,'DELETE')
-  await Promise.all([user.logout(),other.logout(),admin.logout()])
+  // 创建失败的实例仍可能占用卷。回收冲突不能掩盖首个错误，也不能阻止其余资源清理。
+  const record=error=>failures.push(error)
+  for(const id of sessions)await user.remove(id).catch(record)
+  for(const id of volumes)await user.ui('volumes/'+id,undefined,'DELETE').catch(record)
+  for(const account of [user,other,admin])await account.logout().catch(record)
 }
+if(failures.length)throw new AggregateError(failures,'卷验收或清理失败')
